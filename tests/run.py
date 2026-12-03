@@ -95,9 +95,12 @@ def packaging(atom, work, env):
 def cli(atom, work, env):
     formatted = work / "formatted.atom"
     source, _ = command(atom, "fmt", TESTS / "language.atom", env=env)
-    formatted.write_text(source + "\n")
+    formatted.write_bytes((source + "\n").encode("utf-8"))
     assert command(atom, "fmt", formatted, env=env)[0] == source
     assert command(atom, "check", formatted, env=env)[0] == ""
+    crlf = work / "crlf.atom"
+    crlf.write_bytes(b"assert('''a\r\nb''' == 'a\\r\\nb')\r\n")
+    command(atom, "run", crlf, "--vm", env=env)
     bytecode = work / "formatted.atomb"
     command(atom.with_name(f"atomc{EXE}"), formatted, "-o", bytecode, env=env)
     assert "RETURN" in command(atom, "disassemble", bytecode, env=env)[0]

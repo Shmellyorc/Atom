@@ -1,0 +1,2 @@
+# Multiline literals preserve source line endings.
+*.atom -text
