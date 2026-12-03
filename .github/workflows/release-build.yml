@@ -1,0 +1,90 @@
+name: Build release packages
+run-name: Package Atom ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (for example, v0.1.0)
+        type: string
+        required: true
+      commit:
+        description: Full commit SHA that the release tag must resolve to
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout || 30 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: x86_64, runner: ubuntu-24.04, cc: gcc }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, cc: gcc }
+          - { os: windows, arch: x86_64, runner: windows-2025, cc: clang, msystem: CLANG64 }
+          - { os: windows, arch: arm64, runner: windows-11-arm, cc: clang, msystem: CLANGARM64, timeout: 45 }
+          - { os: macos, arch: x86_64, runner: macos-15-intel, cc: clang }
+          - { os: macos, arch: arm64, runner: macos-26, cc: clang }
+    env:
+      ATOM_RELEASE_TAG: ${{ inputs.tag }}
+      ATOM_RELEASE_COMMIT: ${{ inputs.commit }}
+      ATOM_RELEASE_OS: ${{ matrix.os }}
+      ATOM_RELEASE_ARCH: ${{ matrix.arch }}
+      ATOM_RELEASE_CC: ${{ matrix.cc }}
+      GC_MARKERS: '1'
+
+    steps:
+      - name: Check out packaging script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: release-tools
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Check out release source
+        id: release-source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: source
+          persist-credentials: false
+
+      - name: Set up native Windows toolchain
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: ${{ matrix.msystem }}
+          install: make perl
+          pacboy: clang:p cmake:p ninja:p python:p openssl:p
+
+      - name: Build and validate release archive on Unix
+        if: runner.os != 'Windows'
+        shell: bash
+        working-directory: source
+        env:
+          ATOM_RELEASE_CHECKOUT: ${{ steps.release-source.outputs.commit }}
+        run: python3 ../release-tools/.github/scripts/package-release.py
+
+      - name: Build and validate release archive on Windows
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        working-directory: source
+        env:
+          ATOM_RELEASE_CHECKOUT: ${{ steps.release-source.outputs.commit }}
+        run: python3 ../release-tools/.github/scripts/package-release.py
+
+      - name: Upload validated archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.os }}-${{ matrix.arch }}
+          path: release-assets/Atom-${{ inputs.tag }}-${{ matrix.os }}-${{ matrix.arch }}.*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
