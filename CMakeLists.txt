@@ -160,6 +160,8 @@ endif()
 
 function(atom_library target kind)
     add_library(${target} ${kind} ${atom_sources})
+    # Compile against the bundled dependency headers even when CPATH has other versions.
+    set_property(TARGET ${target} PROPERTY NO_SYSTEM_FROM_IMPORTED TRUE)
     target_include_directories(${target} PUBLIC
         "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
