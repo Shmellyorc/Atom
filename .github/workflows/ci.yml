@@ -46,7 +46,7 @@ jobs:
             arch: x86_64
             config: Release
             cc: clang
-          - runner: macos-15
+          - runner: macos-26
             arch: arm64
             config: Release
             cc: clang

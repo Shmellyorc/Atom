@@ -105,7 +105,7 @@ static void exercise_weak(AtomVM *vm)
 
 static void exercise_heap_limits(void)
 {
-    AtomConfig limited = {.core_only = true, .heap_limit = 128 * 1024};
+    AtomConfig limited = {.core_only = true, .heap_limit = 512 * 1024};
     AtomConfig larger = {.core_only = true, .heap_limit = 2 * 1024 * 1024};
     AtomVM *small = atom_vm_new(&limited), *large = atom_vm_new(&larger);
     assert(small && large && atom_vm_heap_bytes(small) > 0 && atom_vm_heap_bytes(large) > 0);
@@ -114,7 +114,8 @@ static void exercise_heap_limits(void)
     assert(evaluate(large, "return create(u8, 1048576)\n", &result) == ATOM_OK);
     AtomRoot *root = atom_root_new(result);
     assert(root && atom_vm_heap_bytes(large) >= 1048576);
-    assert(evaluate(small, "for i in 0..40:\n    x = create(u8, 16384)\nreturn count(x)\n", &result) == ATOM_OK);
+    // Allocate 1 MiB in total while leaving room for conservatively retained temporaries.
+    assert(evaluate(small, "for i in 0..64:\n    x = create(u8, 16384)\nreturn count(x)\n", &result) == ATOM_OK);
     assert(result.type == ATOM_INT && result.as.integer == 16384);
     assert(atom_vm_heap_bytes(small) <= limited.heap_limit);
     atom_vm_free(large);

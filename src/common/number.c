@@ -1,6 +1,9 @@
 #include "common.h"
 #include <locale.h>
 #include <stdio.h>
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
 
 double parse_real(const char *text, char **end)
 {
