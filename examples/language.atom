@@ -1,0 +1,14 @@
+// Group events by severity and report the most recent message.
+func bucket():
+    events = {}
+    func record(severity, message):
+        if events[severity] == null:
+            events[severity] = []
+        add(events[severity], message)
+        return count(events[severity])
+    return record
+
+record = bucket()
+for message in ['worker started', 'configuration loaded', 'worker stopped']:
+    number = record('info', message)
+    print('Event {number} {message}')

@@ -1,0 +1,100 @@
+use './graphics.atom' as gfx
+use ffi
+use math
+use os
+use random
+
+const width = 600
+const height = 440
+const left = 263
+const right = 262
+const retry = 32
+
+func scatter(piece, index):
+    piece.x = random.int(15, width - 35)
+    piece.y = -35 - index * 72
+
+func play(ray, mode):
+    random.seed(4173)
+    player = gfx.rectangle(width / 2, height - 48, 52, 17)
+    pieces = create(gfx.Rectangle, 7)
+    for i, piece in pieces:
+        piece.width = 20
+        piece.height = 22
+        scatter(piece, i)
+
+    if mode == '--verify':
+        target = gfx.rectangle(player.x + 2, player.y, 10, 7)
+        assert(ray.CheckCollisionRecs(player, target))
+        gfx.save_to_dictionary(ray, {}, 'score', '0')
+        print('Raylib packed records and callback passed')
+        return
+
+    background = gfx.color(13, 18, 35)
+    ink = gfx.color(222, 239, 252)
+    blue = gfx.color(76, 210, 213)
+    orange = gfx.color(255, 143, 105)
+    record = {}
+    score = 0
+    best = 0
+    crashed = false
+
+    if mode == '--verify-window':
+        ray.SetConfigFlags(128) // Raylib FLAG_WINDOW_HIDDEN
+    ray.InitWindow(width, height, 'Meteor Lane')
+    assert(ray.IsWindowReady())
+    try:
+        ray.SetTargetFPS(60)
+        frames = 0
+        while not ray.WindowShouldClose() and (mode != '--verify-window' or frames < 3):
+            if crashed and ray.IsKeyPressed(retry):
+                for i, piece in pieces:
+                    scatter(piece, i)
+                player.x = width / 2
+                score = 0
+                crashed = false
+            if not crashed:
+                delta = math.min(ray.GetFrameTime(), 0.05)
+                movement = 0
+                if ray.IsKeyDown(left):
+                    movement -= 1
+                if ray.IsKeyDown(right):
+                    movement += 1
+                player.x = math.clamp(player.x + movement * 340 * delta, 12, width - player.width - 12)
+                for piece in pieces:
+                    piece.y += (180 + math.min(score * 9, 240)) * delta
+                    if piece.y > height:
+                        score += 1
+                        best = math.max(score, best)
+                        scatter(piece, 0)
+                    if ray.CheckCollisionRecs(player, piece):
+                        crashed = true
+                        gfx.save_to_dictionary(ray, record, 'best', '{best}')
+                        break
+
+            ray.BeginDrawing()
+            try:
+                ray.ClearBackground(background)
+                ray.DrawRectangleRec(player, blue)
+                for piece in pieces:
+                    ray.DrawRectangleRec(piece, orange)
+                ray.DrawText('Meteor Lane', 20, 16, 24, ink)
+                ray.DrawText('Score {score}   Best {best}', 20, 47, 18, ink)
+                if crashed:
+                    ray.DrawText('Press Space to try again', 170, 204, 22, ink)
+                else:
+                    ray.DrawText('Arrow keys to steer', 20, height - 22, 16, ink)
+            finally:
+                ray.EndDrawing()
+            frames += 1
+        if mode == '--verify-window':
+            assert(frames == 3)
+            print('Meteor Lane rendered three frames')
+    finally:
+        ray.CloseWindow()
+
+ray = gfx.open_library(get(os.args, 0, 'libraylib.so'))
+try:
+    play(ray, get(os.args, 1, ''))
+finally:
+    ffi.close(ray)

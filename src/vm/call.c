@@ -1,0 +1,167 @@
+#include "frame.h"
+#include "task/coroutine.h"
+#ifdef ATOM_WITH_JIT
+#include "jit/jit.h"
+#endif
+
+static AtomStatus closure(const ProgramData *program, const Prototype *proto, AtomValue *out)
+{
+    Function *fun = mem_alloc(sizeof(*fun) + proto->capture_count * sizeof(*fun->captures));
+    if (!fun) return ATOM_NO_MEMORY;
+    fun->prototype = proto;
+    fun->program = program;
+    fun->capture_count = proto->capture_count;
+    *out = value_object(ATOM_FUNCTION, fun);
+    return ATOM_OK;
+}
+
+AtomStatus vm_closure(Frame *frame, unsigned index, AtomValue *out)
+{
+    const ProgramData *program = frame->function->program;
+    const Prototype *proto = program->functions[index];
+    AtomStatus status = closure(program, proto, out);
+    if (status != ATOM_OK) return status;
+    Function *fun = (Function *)out->as.object;
+    for (size_t i = 0; i < proto->capture_count; ++i) {
+        Capture cap = proto->captures[i];
+        if (cap.parent_cell) fun->captures[i] = &frame->cells[cap.slot];
+        else fun->captures[i] = frame->function->captures[cap.slot];
+    }
+    return ATOM_OK;
+}
+
+AtomStatus vm_native(AtomNative callback, void *context, AtomValue *out)
+{
+    Function *function = mem_alloc(sizeof(*function));
+    if (!function) return ATOM_NO_MEMORY;
+    function->native = callback;
+    function->context = context;
+    *out = value_object(ATOM_FUNCTION, function);
+    return ATOM_OK;
+}
+
+AtomStatus vm_member(AtomVM *vm, AtomValue receiver, AtomValue member, AtomValue *out)
+{
+    if (!value_table(receiver))
+        return vm_fail(vm, ATOM_RUNTIME_ERROR, NULL, (Location){0},
+                       "cannot access a member of %s", value_name(receiver));
+    table_lookup(receiver, member, out);
+    if (receiver.type != ATOM_MODULE && out->type == ATOM_FUNCTION) {
+        Function *function = (Function *)out->as.object;
+        if (function->prototype && function->prototype->receiver) {
+            Function *bound = mem_alloc(sizeof(*bound));
+            if (!bound) return ATOM_NO_MEMORY;
+            bound->target = *out;
+            bound->receiver = receiver;
+            *out = value_object(ATOM_FUNCTION, bound);
+        }
+    }
+    return ATOM_OK;
+}
+
+AtomStatus vm_run_frame(AtomVM *vm, Frame *frame, AtomValue *out)
+{
+    if (!frame->native) {
+        const Function *function = frame->function;
+        if (vm->native_program == function->program)
+            frame->native = vm->native_entries[function->prototype->index];
+        else if (function->program->native_entries)
+            frame->native = function->program->native_entries[function->prototype->index];
+#ifdef ATOM_WITH_JIT
+        else if (vm->config.jit) {
+            frame->native = jit_entry(vm, function->prototype, false);
+            frame->jit = frame->native != NULL;
+        }
+#endif
+    }
+    return frame->native ? vm_native_entry(vm, frame, frame->native, frame->jit, out) :
+                           vm_dispatch(vm, frame, out);
+}
+
+static AtomStatus run_frame(AtomVM *vm, Function *function, AtomValue exports, size_t argc,
+                            const AtomValue *args, AtomValue *out)
+{
+    const Prototype *proto = function->prototype;
+    size_t fixed = proto->parameters - proto->variadic;
+    if (argc < proto->required || (!proto->variadic && argc > fixed))
+        return vm_fail(vm, ATOM_RUNTIME_ERROR, NULL, (Location){0},
+                       "%s received %zu arguments, expected %u to %zu%s", proto->name,
+                       argc, proto->required, fixed, proto->variadic ? " or more" : "");
+
+    Frame local_frame;
+    bool suspendable = vm->coroutine && vm->yield_barrier == 0;
+    Frame *frame = suspendable ? mem_alloc(sizeof(*frame)) : &local_frame;
+    AtomValue small[32];
+    AtomValue *regs = !suspendable && proto->registers <= 32 ? small :
+                      mem_alloc((proto->registers ? proto->registers : 1) * sizeof(*regs));
+    Cell *cells = proto->cells ? mem_alloc(proto->cells * sizeof(*cells)) : NULL;
+    if (!frame || !regs || (proto->cells && !cells)) return ATOM_NO_MEMORY;
+    size_t passed = argc < fixed ? argc : fixed;
+    if (passed) memcpy(regs, args, passed * sizeof(*regs));
+    for (size_t i = passed; i < proto->registers; ++i) regs[i] = value_unset();
+    if (proto->variadic) {
+        AtomStatus status = table_new(ATOM_ARRAY, &regs[fixed]);
+        for (size_t i = fixed; i < argc && status == ATOM_OK; ++i)
+            status = table_append(vm, regs[fixed], args[i]);
+        if (status != ATOM_OK) return status;
+    }
+    if (cells) {
+        for (unsigned i = 0; i < proto->cells; ++i) cells[i].value = value_unset();
+        for (unsigned i = 0; i < proto->parameters; ++i)
+            if (proto->parameter_cells[i] != UINT8_MAX) cells[proto->parameter_cells[i]].value = regs[i];
+    }
+
+    *frame = (Frame){.caller = vm->frame, .function = function, .exports = exports,
+                     .regs = regs, .cells = cells};
+    if (suspendable) frame->coroutine_depth = vm->depth - vm->coroutine_base;
+    frame->handlers = frame->local_handlers;
+    frame->handler_capacity = sizeof(frame->local_handlers) / sizeof(*frame->local_handlers);
+    vm->frame = frame;
+    AtomStatus status = vm_run_frame(vm, frame, out);
+    if (status != ATOM_OK && status != ATOM_SUSPENDED) vm_trace(vm);
+    vm->frame = frame->caller;
+    return status;
+}
+
+AtomStatus vm_execute(AtomVM *vm, AtomValue value, size_t argc, const AtomValue *args, AtomValue *out)
+{
+    if (value.type != ATOM_FUNCTION)
+        return vm_fail(vm, ATOM_RUNTIME_ERROR, NULL, (Location){0}, "cannot call %s", value_name(value));
+    if (vm->depth >= vm->config.call_limit)
+        return vm_fail(vm, ATOM_LIMIT, NULL, (Location){0}, "call depth limit exceeded");
+    Function *func = (Function *)value.as.object;
+    ++vm->depth;
+    AtomStatus status;
+    if (func->target.type == ATOM_FUNCTION) {
+        AtomValue small[16];
+        AtomValue *argv = argc < 16 ? small :
+                          argc >= SIZE_MAX / sizeof(*argv) ? NULL : mem_alloc((argc + 1) * sizeof(*argv));
+        if (argv) {
+            argv[0] = func->receiver;
+            if (argc) memcpy(argv + 1, args, argc * sizeof(*argv));
+            status = vm_execute(vm, func->target, argc + 1, argv, out);
+        } else status = ATOM_NO_MEMORY;
+    } else if (func->native) {
+        *out = atom_null();
+        ++vm->yield_barrier;
+        status = func->native(vm, func->context, argc, args, out);
+        --vm->yield_barrier;
+    } else status = run_frame(vm, func, atom_null(), argc, args, out);
+    --vm->depth;
+    return status;
+}
+
+AtomStatus vm_program(AtomVM *vm, const ProgramData *data, AtomValue exports, AtomValue *out)
+{
+    if (vm->depth >= vm->config.call_limit)
+        return vm_fail(vm, ATOM_LIMIT, NULL, (Location){0}, "call depth limit exceeded");
+    AtomValue root;
+    AtomStatus status = closure(data, data->functions[0], &root);
+    if (status != ATOM_OK) return status;
+    ++vm->depth;
+    ++vm->yield_barrier;
+    status = run_frame(vm, (Function *)root.as.object, exports, 0, NULL, out);
+    --vm->yield_barrier;
+    --vm->depth;
+    return status;
+}

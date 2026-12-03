@@ -1,0 +1,52 @@
+use runtime
+
+func accumulate(n, current, scale, step):
+    total = 0.0
+    i = -1
+    for i in 0..n:
+        current = (current * scale + i) % 97
+        total += step
+    return [current, total, i]
+
+func paint(values, n, scale):
+    i = -1
+    for i in 0..n:
+        values[i] = (i % 13) * scale + 1.0
+    return i
+
+fast = accumulate(30000, -19, 3, 0.5)
+assert(fast[1] == 15000 and fast[2] == 29999)
+empty = accumulate(0, 4, 3, 0.5)
+assert(empty[0] == 4 and empty[1] == 0.0 and empty[2] == -1)
+runtime.profile(true)
+ordinary = accumulate(30000, -19, 3, 0.5)
+assert(fast[0] == ordinary[0] and fast[1] == ordinary[1] and fast[2] == ordinary[2])
+runtime.profile(false)
+
+values = create(f64, 20002)
+window = values[1..20001]
+assert(paint(window, 20000, 0.25) == 19999)
+assert(values[0] == 0.0 and values[1] == 1.0 and values[20000] == (19999 % 13) * 0.25 + 1.0)
+assert(values[20001] == 0.0)
+try:
+    paint(window, 20001, 0.5)
+    assert(false)
+catch error:
+    assert(error == 'packed index is out of bounds')
+assert(values[20000] == (19999 % 13) * 0.5 + 1.0 and values[20001] == 0.0)
+
+func overflow():
+    total = 9223372036854755807
+    completed = 0
+    i = -1
+    try:
+        for i in 0..30000:
+            completed += 1
+            total += 1
+        assert(false)
+    catch error:
+        assert(error == 'signed integer overflow')
+    assert(total == 9223372036854775807 and completed == 20001 and i == 20000)
+
+overflow()
+print('native range paths passed')

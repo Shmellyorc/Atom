@@ -1,0 +1,50 @@
+#ifndef ATOM_PARSER_H
+#define ATOM_PARSER_H
+
+#include "lexer/lexer.h"
+#include "runtime/runtime.h"
+
+typedef enum {
+    N_VALUE, N_NAME, N_UNARY, N_BINARY, N_CALL, N_INDEX, N_MEMBER, N_OPTIONAL,
+    N_ARRAY, N_DICT, N_ENTRY, N_SPREAD, N_FUNCTION, N_INTERPOLATE,
+    N_ASSIGN, N_CONST, N_BIND_FUNCTION, N_IF, N_WHILE, N_FOR,
+    N_RETURN, N_BREAK, N_CONTINUE, N_EXPR, N_PASS, N_USE, N_EXPORT, N_THROW, N_TRY, N_YIELD
+} NodeKind;
+
+typedef struct Node Node;
+struct Node {
+    NodeKind kind;
+    Location loc;
+    TokenKind op;
+    Node *left, *right, *body, *extra, *next;
+    AtomValue value;
+    const char *name;
+    bool flag;
+    struct Binding *binding;
+    struct Scope *scope;
+    uint8_t capture;
+};
+
+typedef struct {
+    AtomVM *vm;
+    const char *filename;
+    Tokens tokens;
+    size_t pos;
+    unsigned depth;
+    AtomStatus status;
+} Parser;
+
+Node *node(Parser *parser, NodeKind kind, Location loc);
+Token current(const Parser *parser);
+bool take(Parser *parser, TokenKind kind);
+Token expect(Parser *parser, TokenKind kind, const char *message);
+void parse_error(Parser *parser, Location loc, const char *message);
+const char *token_name(Parser *parser, Token token);
+bool layout(Parser *parser);
+Node *expression(Parser *parser, int precedence);
+Node *text_literal(Parser *parser, Token token);
+Node *function_expr(Parser *parser, Location loc);
+Node *suite(Parser *parser);
+AtomStatus parse(AtomVM *vm, const AtomSource *source, Node **out);
+
+#endif

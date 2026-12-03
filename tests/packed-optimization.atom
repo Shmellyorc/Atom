@@ -1,0 +1,153 @@
+use binary
+use task
+use runtime
+
+record = { position = { x = f64, y = f64 }, velocity = { x = f64, y = f64 } }
+
+func update(p):
+    p.position.x += p.velocity.x
+    p.position.y *= p.velocity.y
+    p.position.y -= p.velocity.x
+    return p.position.x + p.position.y
+
+p = create(record)
+p.position.x = 1.0
+p.position.y = 1.0
+p.velocity.x = 0.5
+p.velocity.y = 1.0
+for i in 0..100:
+    assert(update(p) == 2.0)
+assert(p.position.x == 51.0 and p.position.y == -49.0)
+
+// Packed field stores can be unaligned.
+vector = binary.layout({ prefix = u8, x = f64 }, 1)
+uneven = create(binary.layout({ position = vector, velocity = vector }, 1))
+uneven.position.x = 1.0
+uneven.velocity.x = 0.5
+for n in 0..100:
+    uneven.position.x += uneven.velocity.x
+assert(uneven.position.x == 51.0 and binary.offset(vector, 'x') == 1)
+
+cells = { position = { x = 1.0, y = 1.0 }, velocity = { x = 0.5, y = 1.0 } }
+for n in 0..100:
+    assert(update(cells) == 2.0)
+assert(cells.position.x == 51.0)
+
+values = create(f64, 1)
+values[0] = 5
+sum = 0
+for index, item in values:
+    assert(type(item) == f64)
+    if index == 0:
+        add(values, 7)
+    sum += item
+assert(sum == 12)
+
+// Iterator data follows a moved buffer, and invalidated views fail before reads.
+view = values[0..2]
+for k in 0..256:
+    add(values, 9)
+assert(view[1] == 7)
+removed = false
+try:
+    for value in view:
+        remove(values, 0)
+catch error:
+    removed = error == 'packed view was invalidated by removal'
+assert(removed)
+
+func delayed():
+    yield 'waiting'
+    return 1
+func write_later(p):
+    p.position.x += delayed()
+array = create(record, 1)
+job = create(coroutine, write_later, array[0])
+assert(task.resume(job) == 'waiting')
+add(array, create(record))
+task.resume(job)
+assert(array[0].position.x == 1.0)
+job = create(coroutine, write_later, array[0])
+assert(task.resume(job) == 'waiting')
+remove(array, 0)
+rejected = false
+try:
+    task.resume(job)
+catch error:
+    rejected = error == 'packed view was invalidated by removal'
+assert(rejected)
+
+for i in 0..100:
+    if i == 20:
+        runtime.profile(true)
+    if i == 70:
+        assert(runtime.profile().instructions > 0)
+        runtime.profile(false)
+
+func fold(source, total):
+    item = 'empty'
+    for item in source:
+        total += item
+    return [total, item]
+
+terms = create(f64, 1025)
+for i in 0..1025:
+    terms[i] = 0.5
+totals = fold(terms, 0.0)
+assert(totals[0] == 512.5 and totals[1] == 0.5 and type(totals[1]) == f64)
+totals = fold(terms[12..522], 1.0)
+assert(totals[0] == 256.0 and totals[1] == 0.5)
+totals = fold(create(f64, 0), 7.0)
+assert(totals[0] == 7.0 and totals[1] == 'empty')
+assert(fold(terms, 0)[0] == 512.5 and fold([1, 2], 3)[0] == 6)
+terms[0] = 10000000000000000.0
+terms[1] = 1.0
+terms[2] = -10000000000000000.0
+assert(fold(terms[0..3], 0.0)[0] == 0.0)
+runtime.profile(true)
+assert(fold(terms[12..522], 1.0)[0] == 256.0)
+runtime.profile(false)
+
+func step_all(records):
+    particle = 'empty'
+    for particle in records:
+        particle.position.x += particle.velocity.x
+        particle.velocity.x *= particle.position.x
+    return particle
+
+group = create(record, 130)
+for p in group:
+    p.position.x = 1.0
+    p.velocity.x = 2.0
+last = step_all(group[1..129])
+assert(group[0].position.x == 1.0 and group[1].position.x == 3.0 and group[1].velocity.x == 6.0)
+assert(group[129].position.x == 1.0 and last.position.x == 3.0)
+last.position.x = 9.0
+assert(group[128].position.x == 9.0 and group[127].position.x == 3.0)
+assert(step_all(create(record, 0)) == 'empty')
+ordinary = { position = { x = 1.0 }, velocity = { x = 2.0 } }
+assert(step_all([ordinary]) == ordinary and ordinary.velocity.x == 6.0)
+
+try:
+    for p in group:
+        p.position.x += p.velocity.x
+        p.position.missing += p.velocity.x
+    assert(false)
+catch error:
+    assert(error == 'unknown packed field')
+assert(group[0].position.x == 3.0 and group[1].position.x == 3.0)
+
+func unbound(log):
+    func effect():
+        add(log, 1)
+        return 2
+    try:
+        later += effect()
+    catch error:
+        assert(error == 'binding has no value yet')
+    later = 0
+log = []
+unbound(log)
+assert(count(log) == 0)
+
+print('packed paths passed')

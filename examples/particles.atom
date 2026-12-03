@@ -1,0 +1,30 @@
+use binary
+use math
+use random
+use time
+
+vec2 = { x = f32, y = f32 }
+particle = { position = vec2, velocity = vec2, life = f32 }
+particles = create(particle, 10000)
+
+random.seed(42)
+for p in particles:
+    p.position.x = random.float() * 1280
+    p.position.y = random.float() * 720
+    p.velocity.x = random.float() * 20 - 10
+    p.velocity.y = random.float() * 20 - 10
+    p.life = 1.0
+
+func update(dt):
+    for p in particles:
+        p.position.x += p.velocity.x * dt
+        p.position.y += p.velocity.y * dt
+        p.life = math.max(0, p.life - dt)
+
+start = time.monotonic()
+for frame in 0..1000:
+    update(1.0 / 60.0)
+
+elapsed = time.monotonic() - start
+bytes = binary.size(particles)
+print('Updated {count(particles)} particles in {elapsed} seconds using {bytes} packed bytes')

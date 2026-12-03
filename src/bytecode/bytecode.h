@@ -1,0 +1,87 @@
+#ifndef ATOM_BYTECODE_H
+#define ATOM_BYTECODE_H
+
+#include "runtime/runtime.h"
+#include "atom_native.h"
+
+#define OPERATIONS(X) \
+    X(NULL) X(LOAD) X(MOVE) X(READ) X(LOCAL_GET) X(LOCAL_SET) X(UP_GET) X(UP_SET) \
+    X(BUILTIN) X(CLOSURE) X(CALL) X(CALL_LIST) X(RETURN) X(RETURN_MODULE) \
+    X(JUMP) X(JFALSE) X(JTRUE) X(JNULL) X(JSET) \
+    X(ADD) X(SUB) X(MUL) X(DIV) X(MOD) X(POW) X(NEG) X(POS) \
+    X(EQ) X(NE) X(LT) X(LE) X(GT) X(GE) X(NOT) \
+    X(BAND) X(BOR) X(BXOR) X(BNOT) X(SHL) X(SHR) \
+    X(ARRAY) X(DICT) X(TABLE) X(APPEND) X(SPREAD) X(GET) X(SET) X(MEMBER) \
+    X(RANGE) X(REST) X(ITER) X(NEXT) X(TEXT) X(JOIN) X(IMPORT) X(IMPORT_FILE) X(EXPORT) \
+    X(TRY) X(END_TRY) X(CATCH) X(THROW) X(YIELD) X(SESSION_STORE) X(SESSION_CONST) X(RETHROW) \
+    X(MEMBER_CHAIN) X(MEMBER_TARGET) X(TARGET_GET) X(TARGET_SET) X(NEXT_VALUE) \
+    X(RECORD_ADD) X(RECORD_SUB) X(RECORD_MUL) X(SUM_F64) X(RECORD_BATCH)
+
+typedef enum {
+#define OPCODE(name) OP_##name,
+    OPERATIONS(OPCODE)
+#undef OPCODE
+    OP_COUNT
+} Op;
+
+typedef uint32_t Word;
+enum { RECORD_BATCH_MAX = 4 };
+static inline Word abc(Op op, unsigned a, unsigned b, unsigned c)
+{
+    return (Word)op | ((Word)a << 8) | ((Word)b << 16) | ((Word)c << 24);
+}
+static inline Word abx(Op op, unsigned a, unsigned x) { return abc(op, a, x & 255, x >> 8); }
+static inline Op op_of(Word w) { return (Op)(w & 255); }
+static inline unsigned a_of(Word w) { return (w >> 8) & 255; }
+static inline unsigned b_of(Word w) { return (w >> 16) & 255; }
+static inline unsigned c_of(Word w) { return w >> 24; }
+static inline unsigned x_of(Word w) { return w >> 16; }
+static inline bool native_poll_at(Word word, size_t pc)
+{
+    Op op = op_of(word);
+    return pc % 32 == 0 || ((op >= OP_JUMP && op <= OP_JSET) && x_of(word) <= pc);
+}
+
+static inline bool integer_arithmetic(Op op, int64_t a, int64_t b, int64_t *out)
+{
+    switch (op) {
+    case OP_ADD: return atom_add_i64(a, b, out);
+    case OP_SUB: return atom_sub_i64(a, b, out);
+    case OP_MUL: return atom_mul_i64(a, b, out);
+    case OP_MOD: return atom_mod_i64(a, b, out);
+    default: return false;
+    }
+}
+
+typedef struct { uint8_t slot; bool parent_cell; } Capture;
+
+struct Prototype {
+    const char *name;
+    uint16_t parent, index;
+    uint8_t registers, parameters, required, cells, capture_count, iterators;
+    bool variadic, receiver;
+    uint8_t *parameter_cells;
+    Word *code;
+    Location *locations;
+    size_t length, capacity, location_capacity;
+    AtomValue *constants;
+    size_t constant_count, constant_capacity;
+    Capture *captures;
+};
+
+struct ProgramData {
+    const char *filename;
+    bool interactive;
+    Prototype **functions;
+    size_t count, capacity;
+    const AtomNativeEntry *native_entries;
+};
+
+struct AtomProgram { ProgramData *data; };
+
+AtomStatus bytecode_validate(AtomVM *vm, const ProgramData *program);
+AtomStatus program_handle(AtomVM *vm, ProgramData *data, AtomProgram **result);
+AtomStatus bytecode_binary(AtomVM *vm, Op op, AtomValue a, AtomValue b, AtomValue *out);
+AtomStatus bytecode_unary(AtomVM *vm, Op op, AtomValue a, AtomValue *out);
+
+#endif

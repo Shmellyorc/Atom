@@ -1,0 +1,63 @@
+use binary
+use fs
+use os
+use path
+use runtime
+use task
+use text
+use time
+
+bytes = create(u8, 4)
+window = binary.view(bytes, 1..3)
+window[0] = 42
+assert(count(window) == 2 and bytes[1] == 42)
+assert(path.name('/work/game.atom', 'unix') == 'game.atom')
+assert(path.stem('/work/game.atom', 'unix') == 'game')
+assert(path.extension('/work/game.atom', 'unix') == 'atom')
+assert(path.parent('C:\\work\\game.atom', 'windows') == 'C:\\work')
+
+original = os.cwd()
+home = fs.temporary_directory()
+key = 'ATOM_LIBRARY_COVERAGE_TEST'
+old = os.getenv(key)
+try:
+    nested = path.join(home, 'one', 'two')
+    fs.mkdir(nested, true)
+    os.chdir(nested)
+    assert(path.absolute('.') == path.normalize(os.cwd()))
+    temporary = fs.temporary_file(path.join(os.cwd(), 'data-XXXXXX'))
+    assert(fs.info(temporary).kind == 'file' and fs.info(temporary).size == 0)
+    os.setenv(key, 'working')
+    assert(os.getenv(key) == 'working')
+    os.setenv(key, null)
+    assert(os.getenv(key) == null)
+finally:
+    os.setenv(key, old)
+    os.chdir(original)
+    fs.remove(home, true)
+assert(os.info().cpus > 0 and runtime.platform == os.platform)
+assert(count(runtime.version) > 0 and count(runtime.architecture) > 0 and count(os.arch) > 0)
+delay = os.platform == 'windows' and ['powershell.exe', '-NoProfile', '-Command', 'Start-Sleep -Seconds 20'] or ['sleep', '20']
+child = os.spawn(delay)
+try:
+    os.kill(child, true)
+    os.wait(child, 5)
+finally:
+    os.close(child)
+
+func print_then_return():
+    print('captured output')
+    return 21
+
+func second():
+    return 42
+
+job = task.spawn(print_then_return)
+assert(task.wait(job, 3) == 21)
+assert(text.trim(task.output(job)) == 'captured output')
+assert(task.group([print_then_return, second], 2)[1] == 42)
+start = time.monotonic()
+time.sleep(0.002)
+assert(time.monotonic() - start >= 0.002)
+
+print('additional library checks passed')

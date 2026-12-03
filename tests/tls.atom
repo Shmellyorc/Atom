@@ -1,0 +1,64 @@
+use task
+use net
+use http
+use binary
+use os
+
+cert = os.args[0]
+key = os.args[1]
+
+func echo(ports):
+    server = net.listen('127.0.0.1', 0, {certificate = cert, key = key, timeout = 2})
+    write(ports, net.local(server).port)
+    sock = net.accept(server)
+    assert(binary.text(read(sock)) == 'abc')
+    write(sock, 'xyz')
+    net.shutdown(sock)
+    net.close(sock)
+    net.close(server)
+
+ports = task.channel()
+worker = task.spawn(echo, ports)
+port = read(ports, 2)
+client = net.connect('localhost', port, {tls = true, ca = cert, timeout = 2})
+assert(net.peer(client).port == port)
+write(client, 'abc')
+assert(binary.text(read(client)) == 'xyz')
+net.close(client)
+task.wait(worker, 3)
+
+func response(request):
+    return {status = 200, body = request.target}
+func serve(ports):
+    server = http.listen('127.0.0.1', 0, {certificate = cert, key = key, timeout = 2})
+    write(ports, net.local(server).port)
+    http.serve(server, response, 1)
+    net.close(server)
+worker = task.spawn(serve, ports)
+port = read(ports, 2)
+reply = http.request({url = 'https://localhost:{port}/good', ca = cert, timeout = 2})
+assert(reply.status == 200 and reply.body == '/good')
+task.wait(worker, 3)
+
+func rejected_peer(ports):
+    server = net.listen('127.0.0.1', 0, {certificate = cert, key = key, timeout = 2})
+    write(ports, net.local(server).port)
+    try:
+        peer = net.accept(server)
+        net.close(peer)
+        return false
+    catch error:
+        return true
+    finally:
+        net.close(server)
+
+worker = task.spawn(rejected_peer, ports)
+port = read(ports, 2)
+verified = true
+try:
+    wrong_host = net.connect('127.0.0.1', port, {tls = true, ca = cert, timeout = 2})
+    net.close(wrong_host)
+catch error:
+    verified = false
+assert(not verified and task.wait(worker, 3))
+print('TLS passed')

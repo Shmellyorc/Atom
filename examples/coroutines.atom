@@ -1,0 +1,13 @@
+use task
+
+func counter(limit):
+    try:
+        for n in 0..limit:
+            yield n
+        return 'complete'
+    finally:
+        print('Counter closed')
+
+stepper = create(coroutine, counter, 4)
+while task.status(stepper) != 'returned':
+    print(task.resume(stepper))

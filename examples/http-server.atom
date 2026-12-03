@@ -1,0 +1,24 @@
+use http
+use net
+use os
+
+func route(request):
+    if request.target == '/':
+        return {
+            headers = {['content-type'] = 'text/plain; charset=utf-8'}
+            body = 'Hello from Atom\n'
+        }
+    return {status = 404, body = 'Page not found\n'}
+
+port = convert(i64, get(os.args, 0, '8080'))
+requests = convert(i64, get(os.args, 1, '0'))
+listener = http.listen('127.0.0.1', port)
+try:
+    address = net.local(listener)
+    print('Listening on http://127.0.0.1:{address.port}')
+    if requests == 0:
+        http.serve(listener, route)
+    else:
+        http.serve(listener, route, requests)
+finally:
+    net.close(listener)

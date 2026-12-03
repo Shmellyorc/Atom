@@ -1,0 +1,105 @@
+use binary
+use ffi
+use os
+use runtime
+
+library = ffi.load(os.args[0])
+pair = { api = i32, value = i32 }
+ffi.bind(library, 'pair_add', [pair, pair], pair)
+a = create(pair)
+a.api = 10
+a.value = 100
+r = library.pair_add(a, a)
+assert(r.api == 20 and r.value == 200)
+
+ffi.bind(library, 'set_output', [ptr], void)
+assert(type(ffi.symbol(library, 'set_output')) == ptr)
+owned = ffi.alloc(4)
+try:
+    assert(type(owned) == ptr)
+    library.set_output(owned)
+finally:
+    ffi.free(owned)
+buffer = create(u32, 1)
+pointer = ffi.address(buffer)
+try:
+    library.set_output(pointer)
+    assert(buffer[0] == 0xcafebabe)
+    blocked = false
+    try:
+        add(buffer, 0)
+    catch error:
+        blocked = true
+    assert(blocked)
+finally:
+    ffi.free(pointer)
+add(buffer, 0)
+assert(count(buffer) == 2)
+
+func check_iteration(chars):
+    value = null
+    try:
+        for value in chars:
+            pass
+    catch error:
+        return value
+    return null
+
+chars = create(char, 2)
+chars[0] = convert(char, 65)
+pointer = ffi.address(chars[1..2])
+try:
+    library.set_output(pointer)
+    for i in 0..20:
+        assert(check_iteration(chars) == convert(char, 65))
+finally:
+    ffi.free(pointer)
+
+ffi.bind(library, 'invoke', [ptr, i64], i64)
+ffi.bind(library, 'foreign_thread', [ptr], i64)
+func make_counter():
+    delta = 1
+    func increment(value):
+        if value == -1:
+            throw 'callback error'
+        delta += 1
+        return value + delta
+    return increment
+callback = ffi.callback(make_counter(), [i64], i64)
+try:
+    assert(library.foreign_thread(callback) == 0)
+    for n in 0..1000:
+        if n % 50 == 0:
+            runtime.collect()
+        assert(library.invoke(callback, n) == 2 * n + 2)
+    rejected = false
+    try:
+        library.invoke(callback, -1)
+    catch error:
+        rejected = error == 'callback error'
+    assert(rejected)
+    func reenter(value):
+        return library.invoke(callback, value)
+    nested = ffi.callback(reenter, [i64], i64)
+    try:
+        assert(library.invoke(nested, 1000) == 2002)
+    finally:
+        ffi.free(nested)
+finally:
+    ffi.free(callback)
+
+try:
+    formatter = ffi.bind(library, 'format_numbers', [ptr, u64, cstring, i32, f64], i32, 3)
+    dest = create(u8, 64)
+    size = formatter(dest, 64, '%d %.2f', 42, 0.25)
+    assert(binary.text(dest[0..size]) == '42 0.25')
+finally:
+    ffi.close(library)
+if count(os.args) > 1:
+    extension = ffi.extension(os.args[1])
+    try:
+        copies = extension.repeat('extension', 3)
+        assert(count(copies) == 3 and copies[2] == 'extension')
+    finally:
+        ffi.close(extension)
+print('interop passed')

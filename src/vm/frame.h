@@ -1,0 +1,38 @@
+#ifndef ATOM_FRAME_H
+#define ATOM_FRAME_H
+
+#include "vm.h"
+#include "bytecode/bytecode.h"
+#include "packed/packed.h"
+
+struct Frame {
+    Frame *caller;
+    Function *function;
+    AtomValue exports;
+    AtomValue *regs;
+    Cell *cells;
+    Iterator *iterators;
+    size_t pc, current;
+    uint32_t coroutine_depth;
+    uint32_t local_handlers[8], *handlers;
+    size_t handler_count, handler_capacity;
+    AtomValue pending;
+    Packed member_target;
+    AtomNativeEntry native;
+    bool jit;
+    bool has_pending, done;
+};
+
+AtomStatus vm_closure(Frame *frame, unsigned index, AtomValue *out);
+AtomStatus vm_native_entry(AtomVM *vm, Frame *frame, AtomNativeEntry entry, bool jit, AtomValue *out);
+AtomStatus vm_accept_error(AtomVM *vm, Frame *frame, AtomStatus status);
+AtomStatus vm_dispatch(AtomVM *vm, Frame *frame, AtomValue *out);
+AtomStatus vm_run_frame(AtomVM *vm, Frame *frame, AtomValue *out);
+AtomStatus vm_spread(AtomVM *vm, AtomValue dest, AtomValue source);
+AtomStatus vm_join(AtomVM *vm, AtomValue list, AtomValue *out);
+AtomStatus vm_rest(AtomVM *vm, AtomValue source, size_t offset, AtomValue *out);
+AtomStatus vm_record_update(AtomVM *vm, AtomValue base, const AtomValue *keys, Op op);
+AtomStatus vm_record_batch(AtomVM *vm, Frame *frame, unsigned iterator, unsigned item, unsigned count);
+void vm_sum_f64(AtomVM *vm, Iterator *iterator, AtomValue *sum, AtomValue *item);
+
+#endif

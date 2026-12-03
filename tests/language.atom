@@ -1,0 +1,141 @@
+use binary
+use collection
+use math
+use task
+use text
+
+// Literals, precedence, promotion and Unicode.
+assert(-9223372036854775808 == convert(i64, '-9223372036854775808'))
+assert(-2 ** 2 == -4 and (2 ** 3) ** 2 == 64)
+assert(0xff + 0b11 == 258 and (1 << 5 | 3) == 35)
+assert(9223372036854775807 < convert(u64, '9223372036854775808'))
+assert(9007199254740993 > 9007199254740992.0)
+assert(math.nan != math.nan and not (math.nan < 0))
+assert(type(convert(i32, '15')) == i32 and type(convert(i32, '15') + 1) == i64)
+assert((null ?? 5) == 5 and (false ?? 5) == false)
+assert((false and nil_value) == false and (true or nil_value) == true)
+assert(count('é🐈') == 2 and 'é🐈'[1] == '🐈')
+assert('one🐈'[1..3] == 'ne' and text.codepoint('🐈') == 128008)
+assert(text.normalize('e\u{301}') == 'é')
+assert(type('🐈') == char and type('') == string)
+assert('Hello {1 + 2}' == 'Hello 3')
+assert(text.valid_utf8(binary.utf8('A🐈')) and not text.valid_utf8(binary.unhex('eda080')))
+assert(count('''Across
+lines''') == 12)
+/* A comment /* may contain */ another comment. */
+
+// Tables, methods, extraction, and alias-preserving deep copy.
+state = { 'a', 'b', [10] = 'ten', unit = null }
+assert(count(state) == 4 and state[10] == 'ten')
+assert(collection.contains(state, 'unit') and state.missing == null)
+for i in 2..11:
+    add(state, i)
+assert(state[10] == 10 and count(state) == 12)
+assert(remove(state, 1) == 'b' and state[1] == 2)
+array_data = [3, 1, 2]
+add(array_data, 1, 4)
+assert(count(array_data) == 4 and array_data[1] == 4)
+first, second, ...remaining = [7, 8, ...array_data]
+assert(first == 7 and second == 8 and remaining[1] == 4)
+{x, y} = { y = 9, x = 7 }
+assert(x == 7 and y == 9)
+func bump(self, increment = 1):
+    self.value += increment
+    return self.value
+obj = { value = 2, bump = bump }
+bound = obj.bump
+assert(bound() == 3 and obj.bump(3) == 6 and obj['bump'](obj, 2) == 8)
+cyclic = {}
+cyclic.next = cyclic
+snapshot = copy(cyclic, true)
+assert(snapshot != cyclic and snapshot.next == snapshot)
+indexed = {}
+indexed[1] = 'equal integer'
+assert(indexed[1.0] == 'equal integer' and indexed[convert(u8, 1)] == 'equal integer')
+assert(null?.missing == null)
+
+// Closures, variadics, recursion, default parameters, and cleanup.
+func capture(initial):
+    func next(delta = 1):
+        initial += delta
+        return initial
+    return next
+next = capture(3)
+assert(next() == 4 and next(5) == 9)
+func sum(first, ...values):
+    for value in values:
+        first += value
+    return first
+assert(sum(1, ...[2, 3, 4]) == 10)
+func fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+assert(fib(9) == 34)
+log = []
+func checkpoint(log):
+    for n in 0..4:
+        try:
+            if n == 1:
+                continue
+            if n == 3:
+                return n
+            add(log, n)
+        finally:
+            add(log, 10 + n)
+assert(checkpoint(log) == 3 and count(log) == 6 and log[5] == 13)
+
+func overflow(a, b):
+    return a + b
+for i in 0..20:
+    assert(overflow(i, 3) == i + 3)
+try:
+    overflow(9223372036854775807, 1)
+    assert(false)
+catch error:
+    assert(error == 'signed integer overflow')
+func product(a, b):
+    return a * b
+func remainder(a, b):
+    return a % b
+for i in 0..20:
+    assert(product(i, -3) == i * -3 and remainder(-i, 3) == -i % 3)
+try:
+    product(9223372036854775807, 2)
+    assert(false)
+catch error:
+    assert(error == 'signed integer overflow')
+assert(remainder(-9223372036854775808, -1) == 0)
+assert(product(2.0, 1.5) == 3.0 and product(convert(u32, 2), 3) == 6)
+func mixed(a, b):
+    return [a + b, a - b, b - a, a * b]
+for i in 0..40:
+    results = mixed(3.5, -2)
+    assert(results[0] == 1.5 and results[1] == 5.5 and results[2] == -5.5 and results[3] == -7.0)
+    results = mixed(-2, 3.5)
+    assert(results[0] == 1.5 and results[1] == -5.5 and results[2] == 5.5 and results[3] == -7.0)
+try:
+    throw { message = 'example' }
+catch error:
+    assert(error.message == 'example')
+
+func accumulate(n, factor):
+    value = 0.0
+    for i in 0..n:
+        value += factor * factor - factor
+    return value
+assert(accumulate(1000, 1.5) == 750.0)
+
+func generator(log):
+    try:
+        for n in 0..200:
+            yield n
+        return -1
+    finally:
+        add(log, 'finished')
+co = create(coroutine, generator, log)
+for n in 0..100:
+    assert(task.resume(co) == n)
+assert(task.cancel(co))
+assert(task.status(co) == 'cancelled' and log[6] == 'finished')
+print('language passed')

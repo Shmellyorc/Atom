@@ -1,0 +1,114 @@
+use archive
+use binary
+use fs
+use os
+use path
+use runtime
+use sqlite
+use task
+use text
+use time
+
+layout_spec = { id = u8, values = binary.fixed(i16, 4) }
+layout_type = binary.layout(layout_spec, 1)
+record = create(layout_type)
+layout_spec.id = i32
+record.id = 7
+record.values[0] = -123
+assert(binary.size(layout_type) == 9 and binary.offset(layout_type, 'values') == 1)
+assert(binary.align(layout_type) == 1 and binary.stride(layout_type) == 9)
+raw = binary.pack(layout_type, record, 'big')
+assert(binary.hex(raw) == '07ff85000000000000')
+assert(binary.unpack(layout_type, raw, 'big').values[0] == -123)
+assert(binary.text(binary.unbase64(binary.base64('é🐈'))) == 'é🐈')
+integer = create(u32, 1)
+integer[0] = 0x12345678
+assert(binary.swap(integer)[0] == 0x78563412)
+assert(binary.hex(binary.pack(u32, 0x12345678, 'big')) == '12345678')
+assert(binary.unpack(u32, binary.pack(u32, 0x12345678, 'little'), 'little') == 0x12345678)
+assert(not text.valid_utf8(binary.unhex('c080')))
+records = create(layout_type, 1)
+records[0] = record
+view = records[0].values
+for n in 0..100:
+    add(records, record)
+assert(view[0] == -123 and count(records) == 101 and binary.size(records) == 909)
+remove(records, 100)
+try:
+    count(view)
+    assert(false)
+catch error:
+    assert(error == 'packed view was invalidated by removal')
+
+packed = archive.zip({ ['nested/data'] = raw, empty = '' })
+assert(count(archive.list(packed)) == 2)
+decoded = archive.unzip(packed)
+assert(binary.hex(decoded['nested/data']) == binary.hex(raw) and count(decoded.empty) == 0)
+assert(binary.text(archive.decompress(archive.compress('example'))) == 'example')
+limited = false
+try:
+    archive.decompress(archive.compress('example'), 2)
+catch error:
+    limited = true
+assert(limited)
+
+db = sqlite.open()
+sqlite.exec(db, 'CREATE TABLE item (id INTEGER, name TEXT, data BLOB)')
+sqlite.exec(db, 'INSERT INTO item VALUES (?, ?, ?)', [5, 'value', raw])
+func rollback(handle):
+    sqlite.exec(handle, 'INSERT INTO item VALUES (2, NULL, NULL)')
+    throw 'undo'
+try:
+    sqlite.transaction(db, rollback)
+catch error:
+    assert(error == 'undo')
+rows = sqlite.query(db, 'SELECT id, name, data FROM item')
+assert(count(rows) == 1 and rows[0].id == 5 and rows[0].name == 'value')
+assert(binary.hex(rows[0].data) == binary.hex(raw))
+sqlite.close(db)
+
+assert(path.normalize('/usr/./bin/../share', 'unix') == '/usr/share')
+assert(path.normalize('C:\\test\\..\\out', 'windows') == 'C:\\out')
+assert(path.relative('/usr/share/bin', '/usr/share/other', 'unix') == '../bin')
+assert(time.format(-0.5, 60) == '1970-01-01T00:59:59.500000+01:00')
+assert(time.parse('1970-01-01T00:59:59.500000+01:00') == -0.5)
+dir = fs.temporary_directory()
+try:
+    target = path.join(dir, 'data')
+    link = path.join(dir, 'link')
+    assert(task.wait(task.write(target, raw), 3) == count(raw))
+    fs.chmod(target, 384)
+    assert(fs.info(target).kind == 'file' and count(fs.list(dir)) == 1)
+    if os.platform != 'windows':
+        assert(fs.info(target).mode == 384)
+    opened = fs.open(target, 'rb+')
+    try:
+        assert(binary.hex(read(opened, 1)) == '07')
+        assert(fs.seek(opened, -1, 'end') == count(raw) - 1)
+        assert(binary.hex(read(opened)) == '00')
+        fs.truncate(opened, count(raw) - 1)
+        fs.flush(opened)
+    finally:
+        fs.close(opened)
+    assert(fs.info(target).size == count(raw) - 1)
+    assert(fs.copy(target, path.join(dir, 'copy')) == null)
+    fs.move(path.join(dir, 'copy'), path.join(dir, 'moved'))
+    assert(fs.exists(path.join(dir, 'moved')))
+    if os.platform != 'windows':
+        fs.symlink('data', link)
+        assert(fs.readlink(link) == 'data')
+        assert(binary.hex(task.wait(task.read(link, 'rb'), 3)) == binary.hex(raw[0..count(raw)-1]))
+    else:
+        assert(binary.hex(task.wait(task.read(target, 'rb'), 3)) == binary.hex(raw[0..count(raw)-1]))
+finally:
+    fs.remove(dir, true)
+assert(not fs.exists(dir))
+printing = os.platform == 'windows' and ['powershell.exe', '-NoProfile', '-Command', '[Console]::Write(\'literal &\')'] or ['printf', '%s', 'literal &']
+echoing = os.platform == 'windows' and ['powershell.exe', '-NoProfile', '-Command', '[Console]::Write([Console]::In.ReadToEnd())'] or ['cat']
+result = os.exec(printing)
+assert(result.code == 0 and result.stdout == 'literal &')
+process = os.spawn(echoing, { input = 'echo', timeout = 5 })
+assert(os.wait(process).stdout == 'echo')
+os.close(process)
+assert(runtime.configure({call_limit = 100}).call_limit == 100)
+print('storage passed')

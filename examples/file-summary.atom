@@ -1,0 +1,15 @@
+use os
+use text
+
+if count(os.args) != 1:
+    print('Usage: atom run examples/file-summary.atom -- FILE')
+    os.exit(2)
+
+filename = os.args[0]
+contents = read(filename)
+lines = count(text.split(contents, '\n'))
+if count(contents) == 0:
+    lines = 0
+elif text.ends(contents, '\n'):
+    lines -= 1
+print('{filename}: {lines} lines, {count(contents)} Unicode scalars')

@@ -1,0 +1,13 @@
+use ffi
+use os
+
+if count(os.args) != 1:
+    print('Usage: atom run examples/native.atom -- PATH_TO_C_MATH_LIBRARY')
+    os.exit(2)
+
+mathlib = ffi.load(os.args[0])
+try:
+    cosine = ffi.bind(mathlib, 'cos', [f64], f64)
+    print(cosine(0))
+finally:
+    ffi.close(mathlib)

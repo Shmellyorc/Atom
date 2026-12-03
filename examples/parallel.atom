@@ -1,0 +1,10 @@
+use task
+
+func sum_squares(limit):
+    result = 0
+    for n in 0..limit:
+        result += n * n
+    return result
+
+for result in task.parallel([500, 1000, 1500, 2000], sum_squares, 4):
+    print(result)

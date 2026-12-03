@@ -1,0 +1,72 @@
+#ifndef ATOM_COMPILER_H
+#define ATOM_COMPILER_H
+
+#include "parser/parser.h"
+#include "bytecode/bytecode.h"
+#include "vm/vm.h"
+
+typedef struct Scope Scope;
+typedef struct Binding {
+    Scope *owner;
+    const char *name;
+    uint8_t reg, cell;
+    bool constant;
+} Binding;
+
+struct Scope {
+    Scope *parent;
+    Binding *locals[255];
+    Binding *captured[255];
+    Capture captures[255];
+    uint8_t local_count, capture_count, cell_count;
+};
+
+typedef struct {
+    AtomVM *vm;
+    ProgramData *program;
+    AtomStatus status;
+} Compiler;
+
+typedef struct Loop Loop;
+typedef struct Cleanup Cleanup;
+struct Cleanup {
+    Cleanup *parent;
+    Node *body;
+    Loop *loop;
+};
+
+struct Loop {
+    Loop *parent;
+    Cleanup *cleanup;
+    unsigned start;
+    size_t *breaks;
+    size_t count, capacity;
+};
+
+typedef struct {
+    Compiler *compiler;
+    Scope *scope;
+    Prototype *proto;
+    uint16_t index;
+    unsigned next, iterators;
+    Loop *loop;
+    Cleanup *cleanup;
+} Emitter;
+
+void compile_error(Compiler *compiler, Location loc, const char *message);
+Scope *resolve(Compiler *compiler, Scope *parent, Node *parameters, Node *body);
+unsigned alloc_regs(Emitter *emitter, unsigned count, Location loc);
+size_t emit_word(Emitter *emitter, Word instruction, Location loc);
+void patch(Emitter *emitter, size_t instruction, unsigned target);
+unsigned literal(Emitter *emitter, AtomValue value, Location loc);
+unsigned named_literal(Emitter *emitter, const char *name, Location loc);
+void emit_expr(Emitter *emitter, Node *node, unsigned dest);
+void emit_stmts(Emitter *emitter, Node *body);
+unsigned local_register(const Emitter *emitter, const Node *node);
+void emit_read(Emitter *emitter, Node *node, unsigned dest);
+void emit_write(Emitter *emitter, Node *node, unsigned src);
+unsigned emit_function(Compiler *compiler, Scope *scope, const char *name, Node *parameters,
+                       Node *body, uint16_t parent, Location loc);
+AtomStatus compile_source(AtomVM *vm, const AtomSource *source, bool interactive, ProgramData **out);
+
+#endif

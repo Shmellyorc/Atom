@@ -1,0 +1,5 @@
+SQLite 3.54.1
+https://sqlite.org/copyright.html
+
+SQLite's authors dedicate the source code to the public domain.
+The official amalgamation contains the authors' public-domain dedication.

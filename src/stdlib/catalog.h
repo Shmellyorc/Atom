@@ -1,0 +1,35 @@
+ATOM_MODULE(math, 0)
+ATOM_MODULE(collection, 0)
+ATOM_MODULE(binary, 0)
+ATOM_MODULE(runtime, 0)
+ATOM_MODULE(resource, ATOM_MODULE_RESOURCES)
+ATOM_MODULE(text, 0)
+ATOM_MODULE(task, 0)
+#ifdef ATOM_WITH_ARCHIVE
+ATOM_MODULE(archive, 0)
+#endif
+#ifdef ATOM_WITH_SQLITE
+ATOM_MODULE(sqlite, 0)
+#endif
+#ifdef ATOM_WITH_JSON
+ATOM_MODULE(json, 0)
+#endif
+#ifdef ATOM_WITH_RANDOM
+ATOM_MODULE(random, 0)
+#endif
+#ifdef ATOM_WITH_UV
+ATOM_MODULE(time, 0)
+ATOM_MODULE(os, 0)
+ATOM_MODULE(path, 0)
+ATOM_MODULE(fs, ATOM_MODULE_FILES)
+ATOM_MODULE(net, ATOM_MODULE_NETWORK)
+#endif
+#ifdef ATOM_WITH_HTTP
+ATOM_MODULE(http, ATOM_MODULE_NETWORK)
+#endif
+#ifdef ATOM_WITH_TLS
+ATOM_MODULE(crypto, 0)
+#endif
+#ifdef ATOM_WITH_FFI
+ATOM_MODULE(ffi, ATOM_MODULE_FFI)
+#endif

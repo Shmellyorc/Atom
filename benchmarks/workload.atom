@@ -1,0 +1,169 @@
+use os
+use task
+use text
+
+func numeric():
+    integer = 0
+    real = 0.0
+    for n in 0..400000:
+        integer = (integer * 33 + n) % 1000003
+        real += 0.25
+    return integer + convert(i64, real)
+
+func structures():
+    values = [2, 3, 5, 7, 11]
+    map = { left = 4, right = 6 }
+    total = 0
+    func add_to_total(n):
+        total += n
+    for n in 0..250000:
+        key = n % 2 == 0 and 'left' or 'right'
+        add_to_total(values[n % 5] + map[key])
+    return total
+
+func packed():
+    data = create(f64, 100000)
+    for i in 0..100000:
+        data[i] = (i % 512) * 0.25
+    result = 0.0
+    for pass_index in 0..5:
+        for value in data:
+            result += value
+    return convert(i64, result)
+
+func particles():
+    vector = { x = f64, y = f64 }
+    particles = create({ position = vector, velocity = vector }, 2000)
+    for i, p in particles:
+        p.position.x = i
+        p.position.y = i % 100
+        p.velocity.x = 0.5
+        p.velocity.y = 1.5
+    for step in 0..50:
+        for p in particles:
+            p.position.x += p.velocity.x
+            p.position.y += p.velocity.y
+    result = 0.0
+    for p in particles:
+        result += p.position.x + p.position.y
+    return convert(i64, result)
+
+func garbage():
+    sum = 0
+    for i in 0..75000:
+        node = { value = i }
+        node.next = node
+        sum += node.next.value
+    return sum
+
+func streaming():
+    func numbers():
+        for i in 0..50000:
+            yield i
+    sequence = create(coroutine, numbers)
+    total = 0
+    for i in 0..50000:
+        total += task.resume(sequence)
+    return total
+
+func dictionary():
+    keys = []
+    items = {}
+    for i in 0..256:
+        key = 'tile-{i}'
+        add(keys, key)
+        items[key] = i
+    total = 0
+    for i in 0..100000:
+        key = keys[(i * 13) % 256]
+        items[key] += 1
+        total += items[key]
+    return total
+
+func arrays():
+    values = []
+    for i in 0..40000:
+        add(values, i % 251)
+    total = 0
+    for i in 0..40000:
+        index = (i * 17) % 40000
+        values[index] += 2
+        total += values[index]
+    return total
+
+func call_left(value):
+    return value * 3 + 1
+
+func call_right(value):
+    return value * 5 + 2
+
+func calls():
+    operations = [call_left, call_right]
+    total = 0
+    for i in 0..100000:
+        total += operations[i % 2](i % 1000)
+    return total
+
+func counter(value):
+    func update(step):
+        value += step
+        return value
+    return update
+
+func closures():
+    counters = []
+    for i in 0..2000:
+        add(counters, counter(i))
+    total = 0
+    for i in 0..100000:
+        total += counters[i % 2000](i % 5 + 1)
+    return total
+
+func strings():
+    messages = ['tile:tile:coin', 'coin:tile:door', 'door:tile:door', 'wall:coin:tile']
+    total = 0
+    for i in 0..20000:
+        line = text.upper(text.replace(messages[i % 4], 'tile', 'wall'))
+        total += count(line) + text.codepoint(line[0])
+    return total
+
+func game_grid():
+    walls = []
+    for i in 0..4096:
+        add(walls, (i * 17 + 11) % 23 == 0)
+    xs = []
+    ys = []
+    for i in 0..240:
+        add(xs, i % 64)
+        add(ys, i % 32)
+    collisions = 0
+    for frame in 0..50:
+        for i in 0..240:
+            x = (xs[i] + i % 5 + 1) % 64
+            y = (ys[i] + i % 3 + 1) % 64
+            if walls[y * 64 + x]:
+                collisions += 1
+                xs[i] = (xs[i] + 63) % 64
+            else:
+                xs[i] = x
+                ys[i] = y
+    for i in 0..240:
+        collisions += xs[i] + ys[i] * 64
+    return collisions
+
+name = get(os.args, 0, 'start')
+if name == 'start':
+    print(0)
+else:
+    workloads = {
+        numeric = numeric, structures = structures, packed = packed
+        particles = particles, garbage = garbage, streaming = streaming
+        dictionary = dictionary, arrays = arrays, calls = calls, closures = closures
+        strings = strings, game_grid = game_grid
+    }
+    workload = workloads[name]
+    repetitions = convert(i64, get(os.args, 1, '1'))
+    checksum = 0
+    for repetition in 0..repetitions:
+        checksum += workload()
+    print(checksum)

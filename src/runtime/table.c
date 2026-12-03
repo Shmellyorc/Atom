@@ -1,0 +1,234 @@
+#include "runtime.h"
+#include "vm/vm.h"
+#include <math.h>
+
+enum { TABLE_EMBEDDED_ENTRIES = 2 };
+
+static bool index_of(AtomValue key, size_t *index)
+{
+    uint64_t number;
+    if (key.type == ATOM_INT && key.as.integer >= 0) number = (uint64_t)key.as.integer;
+    else if (key.type == ATOM_UINT) number = key.as.unsigned_integer;
+    else if (key.type == ATOM_FLOAT && key.as.real >= 0 && key.as.real < 0x1p64 &&
+             key.as.real == trunc(key.as.real)) number = (uint64_t)key.as.real;
+    else return false;
+    if (number > SIZE_MAX) return false;
+    *index = (size_t)number;
+    return true;
+}
+
+AtomStatus table_new(AtomType type, AtomValue *out)
+{
+    size_t embedded = type == ATOM_ARRAY ? 0 : TABLE_EMBEDDED_ENTRIES;
+    Table *table = mem_alloc(sizeof(*table) + embedded * sizeof(Entry));
+    if (!table) return ATOM_NO_MEMORY;
+    if (embedded) {
+        table->entries = table->embedded;
+        table->entry_capacity = embedded;
+    }
+    *out = value_object(type, table);
+    return ATOM_OK;
+}
+
+AtomStatus atom_array(AtomValue *out)
+{
+    mem_init();
+    return out ? table_new(ATOM_ARRAY, out) : ATOM_RUNTIME_ERROR;
+}
+
+AtomStatus atom_dict(AtomValue *out)
+{
+    mem_init();
+    return out ? table_new(ATOM_DICT, out) : ATOM_RUNTIME_ERROR;
+}
+
+static bool matches(const Entry *entry, AtomValue key, uint64_t hash)
+{
+    return entry->hash == hash &&
+           ((key.type == ATOM_STRING && entry->key.type == ATOM_STRING && entry->key.as.object == key.as.object) ||
+            value_equal(entry->key, key));
+}
+
+static uint64_t key_hash(AtomValue key)
+{
+    return key.type == ATOM_STRING ? ((const String *)key.as.object)->hash : value_hash(key);
+}
+
+static size_t slot_for(const Table *table, AtomValue key, uint64_t hash)
+{
+    size_t mask = table->slot_capacity - 1;
+    size_t slot = (size_t)hash & mask;
+    while (table->slots[slot]) {
+        Entry *entry = &table->entries[table->slots[slot] - 1];
+        if (matches(entry, key, hash)) break;
+        slot = (slot + 1) & mask;
+    }
+    return slot;
+}
+
+static void reindex(Table *table)
+{
+    if (!table->slot_capacity) return;
+    memset(table->slots, 0, table->slot_capacity * sizeof(*table->slots));
+    for (size_t i = 0; i < table->used; ++i) {
+        Entry entry = table->entries[i];
+        table->slots[slot_for(table, entry.key, entry.hash)] = i + 1;
+    }
+}
+
+static bool dense(AtomValue value) { return value.type == ATOM_ARRAY || value.type == ATOM_TABLE; }
+
+static size_t entry_for(const Table *table, AtomValue key, uint64_t hash)
+{
+    if (table->slot_capacity) {
+        size_t found = table->slots[slot_for(table, key, hash)];
+        return found ? found - 1 : SIZE_MAX;
+    }
+    for (size_t i = 0; i < table->used; ++i) {
+        const Entry *entry = table->entries + i;
+        if (matches(entry, key, hash)) return i;
+    }
+    return SIZE_MAX;
+}
+
+bool table_lookup(AtomValue value, AtomValue key, AtomValue *out)
+{
+    Table *table = (Table *)value.as.object;
+    size_t index;
+    if (dense(value) && index_of(key, &index) && index < table->length) {
+        *out = table->items[index];
+        return true;
+    }
+    if (table->used) {
+        size_t entry = entry_for(table, key, key_hash(key));
+        if (entry != SIZE_MAX) {
+            *out = table->entries[entry].value;
+            return true;
+        }
+    }
+    *out = atom_null();
+    return false;
+}
+
+static void erase_associative(Table *table, size_t index)
+{
+    --table->used;
+    memmove(table->entries + index, table->entries + index + 1,
+            (table->used - index) * sizeof(*table->entries));
+    table->entries[table->used] = (Entry){0};
+    reindex(table);
+}
+
+AtomStatus table_append(AtomVM *vm, AtomValue value, AtomValue item)
+{
+    if (!dense(value)) return atom_error(vm, "expected an array or hybrid table");
+    Table *table = (Table *)value.as.object;
+    if (table->length >= INT64_MAX ||
+        (table->length == table->capacity &&
+         !mem_grow((void **)&table->items, &table->capacity, table->length + 1,
+                   sizeof(*table->items), false))) return ATOM_NO_MEMORY;
+    if (table->used) {
+        AtomValue key = atom_int((int64_t)table->length);
+        size_t index = entry_for(table, key, value_hash(key));
+        if (index != SIZE_MAX) erase_associative(table, index);
+    }
+    table->items[table->length++] = item;
+    return ATOM_OK;
+}
+
+AtomStatus table_store(AtomVM *vm, AtomValue value, AtomValue key, AtomValue item)
+{
+    Table *table = (Table *)value.as.object;
+    size_t index;
+    if (dense(value) && index_of(key, &index)) {
+        if (index < table->length) { table->items[index] = item; return ATOM_OK; }
+        if (index == table->length && value.type == ATOM_TABLE) return table_append(vm, value, item);
+    }
+    if (value.type == ATOM_ARRAY) return atom_error(vm, "array index is out of bounds");
+    if (key.type == ATOM_FLOAT && isnan(key.as.real)) return atom_error(vm, "NaN cannot be a dictionary key");
+    uint64_t hash = key_hash(key);
+    size_t slot = table->slot_capacity ? slot_for(table, key, hash) : 0;
+    size_t found = table->slot_capacity ? table->slots[slot] - 1 : entry_for(table, key, hash);
+    if (found != SIZE_MAX) {
+        table->entries[found].value = item;
+        return ATOM_OK;
+    }
+    bool embedded = table->entries == table->embedded;
+    if (table->used >= INT64_MAX ||
+        !mem_grow((void **)&table->entries, &table->entry_capacity, table->used + 1,
+                  sizeof(*table->entries), false)) return ATOM_NO_MEMORY;
+    if (embedded && table->entries != table->embedded)
+        memset(table->embedded, 0, TABLE_EMBEDDED_ENTRIES * sizeof(*table->embedded));
+    if (table->used >= TABLE_EMBEDDED_ENTRIES && table->used >= table->slot_capacity / 2) {
+        size_t capacity = table->slot_capacity ? table->slot_capacity : 4;
+        if (capacity > SIZE_MAX / 2 / sizeof(*table->slots)) return ATOM_NO_MEMORY;
+        capacity *= 2;
+        size_t *slots = mem_atomic(capacity * sizeof(*slots));
+        if (!slots) return ATOM_NO_MEMORY;
+        table->slots = slots;
+        table->slot_capacity = capacity;
+        reindex(table);
+        slot = slot_for(table, key, hash);
+    }
+    table->entries[table->used] = (Entry){key, item, hash};
+    ++table->used;
+    if (table->slot_capacity) table->slots[slot] = table->used;
+    return ATOM_OK;
+}
+
+AtomStatus table_delete(AtomVM *vm, AtomValue value, AtomValue key, AtomValue *out)
+{
+    Table *table = (Table *)value.as.object;
+    size_t index;
+    if (dense(value) && index_of(key, &index) && index < table->length) {
+        *out = table->items[index];
+        --table->length;
+        memmove(table->items + index, table->items + index + 1,
+                (table->length - index) * sizeof(*table->items));
+        table->items[table->length] = atom_null();
+        return ATOM_OK;
+    }
+    if (value.type == ATOM_ARRAY) return atom_error(vm, "array index is out of bounds");
+    *out = atom_null();
+    if (table->used) {
+        size_t found = entry_for(table, key, key_hash(key));
+        if (found != SIZE_MAX) {
+            *out = table->entries[found].value;
+            erase_associative(table, found);
+        }
+    }
+    return ATOM_OK;
+}
+
+void table_clear(AtomValue value)
+{
+    Table *table = (Table *)value.as.object;
+    *table = (Table){0};
+    if (value.type != ATOM_ARRAY) {
+        memset(table->embedded, 0, TABLE_EMBEDDED_ENTRIES * sizeof(*table->embedded));
+        table->entries = table->embedded;
+        table->entry_capacity = TABLE_EMBEDDED_ENTRIES;
+    }
+}
+
+size_t table_count(AtomValue value)
+{
+    Table *table = (Table *)value.as.object;
+    return table->length + table->used;
+}
+
+bool table_next(AtomValue value, size_t *index, AtomValue *key, AtomValue *item)
+{
+    Table *table = (Table *)value.as.object;
+    if (*index < table->length) {
+        *key = atom_int((int64_t)*index);
+        *item = table->items[(*index)++];
+        return true;
+    }
+    size_t entry = *index - table->length;
+    if (entry >= table->used) return false;
+    ++*index;
+    *key = table->entries[entry].key;
+    *item = table->entries[entry].value;
+    return true;
+}

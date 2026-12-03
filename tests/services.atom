@@ -1,0 +1,141 @@
+use task
+use net
+use http
+use crypto
+use binary
+use math
+use text
+
+func step():
+    yield 3
+    throw 'done'
+func flow():
+    try:
+        step()
+    catch error:
+        assert(error == 'done')
+        yield 4
+    finally:
+        pass
+    return 42
+
+c = create(coroutine, flow)
+assert(task.status(c) == 'ready')
+assert(task.resume(c) == 3 and task.status(c) == 'suspended')
+assert(task.resume(c) == 4)
+assert(task.resume(c) == 42 and task.status(c) == 'returned')
+
+func multiply(n):
+    return math.sqrt(n) * 2
+assert(task.parallel([1, 4, 9], multiply, 2)[2] == 6)
+ch = task.channel()
+func send_one(c):
+    d = { value = 14 }
+    write(c, d)
+    d.value = 100
+    task.close(c)
+    return d
+
+w = task.spawn(send_one, ch)
+assert(read(ch, 2).value == 14)
+assert(task.receive(ch, 2).open == false)
+assert(task.wait(w, 2).value == 100)
+
+u = net.bind('127.0.0.1', 0, {timeout = 2})
+s = net.connect('127.0.0.1', net.local(u).port, {protocol = 'udp', timeout = 2})
+assert(net.poll(u) == false)
+write(s, 'hello')
+assert(net.poll(u, 2) == true)
+packet = read(u)
+assert(binary.text(packet.data) == 'hello')
+net.send(u, packet.address, packet.port, 'goodbye')
+assert(binary.text(read(s).data) == 'goodbye')
+net.close(s)
+net.close(u)
+
+func request_handler(request):
+    assert(request.method == 'PATCH')
+    assert(request.target == '/demo?a=hello%20world')
+    assert(request.body == 'payload')
+    return {status = 201, headers = {result = 'okay'}, body = 'done'}
+
+func serving(ports):
+    listener = http.listen('127.0.0.1', 0, {timeout = 4})
+    write(ports, net.local(listener).port)
+    answer = http.serve(listener, request_handler, 1)
+    net.close(listener)
+    return answer
+
+ports = task.channel()
+server = task.spawn(serving, ports)
+port = read(ports, 3)
+reply = http.request({
+    method = 'PATCH'
+    url = 'http://127.0.0.1:{port}/demo'
+    query = { a = 'hello world' }
+    body = 'payload'
+    timeout = 3
+})
+assert(reply.status == 201 and reply.headers.result == 'okay' and reply.body == 'done')
+assert(task.wait(server, 3) == 1)
+key = crypto.random(32)
+sealed = crypto.encrypt(key, 'plaintext', 'context')
+assert(binary.text(crypto.decrypt(key, sealed, 'context')) == 'plaintext')
+try:
+    crypto.decrypt(key, sealed, 'different')
+    assert(false)
+catch error:
+    assert(error == 'ciphertext authentication failed')
+assert(count(crypto.hash('sha512', 'abc')) == 64)
+assert(crypto.verify(crypto.hmac('sha256','xyz','message'), crypto.hmac('sha256','xyz','message')))
+assert(count(crypto.derive('password', '1234567890abcdef', 1000)) == 32)
+
+assert(count(net.resolve('localhost')) >= 1)
+ipv6 = net.bind('::1', 0, {timeout = 2})
+ipv6_sender = net.connect('::1', net.local(ipv6).port, {protocol = 'udp', timeout = 2})
+write(ipv6_sender, 'IPv6')
+assert(binary.text(read(ipv6).data) == 'IPv6')
+net.close(ipv6_sender)
+net.close(ipv6)
+
+func routing(request):
+    if request.target == '/redirect':
+        return {status = 302, headers = {location = '/routed'}}
+    if request.method == 'HEAD':
+        return {status = 200, body = 'hidden'}
+    if request.method == 'PUT':
+        return {status = 200, body = request.body}
+    return {status = 200, body = request.method}
+
+func serve_routes(ports):
+    listener = http.listen('127.0.0.1', 0, {timeout = 4})
+    write(ports, net.local(listener).port)
+    try:
+        return http.serve(listener, routing, 7)
+    finally:
+        net.close(listener)
+
+routes = task.spawn(serve_routes, ports)
+port = read(ports, 3)
+base = 'http://127.0.0.1:{port}'
+assert(http.request({url = base + '/redirect', redirects = 1, timeout = 3}).body == 'GET')
+assert(http.request({url = base, method = 'HEAD', timeout = 3}).body == '')
+assert(http.request({url = base, method = 'POST', timeout = 3}).body == 'POST')
+assert(http.request({url = base, method = 'DELETE', timeout = 3}).body == 'DELETE')
+assert(http.request({url = base, method = 'PROPFIND', timeout = 3}).body == 'PROPFIND')
+
+chunks = []
+func record_chunk(chunk):
+    add(chunks, binary.hex(chunk))
+raw = binary.unhex('00ff7f')
+received = http.request({
+    url = base
+    method = 'PUT'
+    body = raw
+    on_chunk = record_chunk
+    timeout = 3
+})
+assert(received.body == null)
+assert(text.join(chunks, '') == '00ff7f' and task.wait(routes, 3) == 7)
+
+print('services passed')

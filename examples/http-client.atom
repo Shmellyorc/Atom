@@ -1,0 +1,7 @@
+use http
+use os
+
+url = get(os.args, 0, 'https://example.com')
+response = http.request({url = url, timeout = 5, redirects = 3})
+print('HTTP {response.status}')
+print(response.body)

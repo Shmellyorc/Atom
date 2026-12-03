@@ -1,0 +1,71 @@
+use binary
+use collection
+use crypto
+use json
+use math
+use random
+use runtime
+use text
+use time
+
+assert(math.abs(-7) == 7 and math.clamp(7, 0, 5) == 5 and math.floor(1.9) == 1)
+assert(math.ceil(1.1) == 2 and math.round(-1.5) == -2 and math.trunc(-1.9) == -1)
+assert(math.max(1, 2, 3) == 3 and math.min(1, 2, 3) == 1)
+assert(math.sqrt(16) == 4 and math.abs(math.cbrt(27) - 3) < 1e-14 and math.log2(8) == 3)
+assert(math.log10(100) == 2 and math.lerp(2, 6, 0.5) == 4)
+assert(math.sin(0) == 0 and math.cos(0) == 1 and math.tan(0) == 0)
+assert(math.asin(0) == 0 and math.acos(1) == 0 and math.atan(0) == 0 and math.atan2(0, 1) == 0)
+assert(math.sinh(0) == 0 and math.cosh(0) == 1 and math.tanh(0) == 0)
+assert(math.log(1) == 0 and math.exp(0) == 1 and math.sign(-2) == -1)
+assert(math.isnan(math.nan) and math.isinf(math.inf) and math.isfinite(math.e))
+
+assert(text.trim('  café\t') == 'café' and text.upper('café') == 'CAFÉ')
+assert(text.lower('CAFÉ') == 'café' and text.join(text.split('a::b::c', '::'), '.') == 'a.b.c')
+assert(text.replace('xyxy', 'xy', 'a') == 'aa' and text.repeat('ab', 3) == 'ababab')
+assert(text.starts('cab', 'c') and text.ends('cab', 'ab'))
+assert(text.format('\{} : \{}', 1, 2) == '1 : 2')
+groups = text.match('café 123', '(\\p\{L\}+)\\s+(\\d+)')
+assert(groups[1] == 'café' and groups[2] == '123')
+
+func twice(x):
+    return x * 2
+func high(x):
+    return x > 2
+func fold(a, x):
+    return a + x
+data = [4, 1, 3, 1]
+assert(collection.sort(data)[0] == 1 and collection.reverse(data)[3] == 4)
+assert(collection.map(data, twice)[0] == 8 and count(collection.filter(data, high)) == 2)
+assert(collection.reduce(data, fold, 0) == 9 and count(collection.unique(data)) == 3)
+d = collection.merge({ name = 'a' }, { name = 'b', count = 3 })
+assert(d.name == 'b' and collection.keys(d)[0] == 'name' and collection.values(d)[1] == 3)
+
+document = json.decode(json.encode({ text = 'café', number = 9007199254740993, list = [true, null, 2.5] }, true))
+assert(document.text == 'café' and document.number == 9007199254740993 and document.list[2] == 2.5)
+rejected = false
+try:
+    json.decode('\{"x":1,"x":2}')
+catch error:
+    rejected = true
+assert(rejected)
+
+one = random.generator(123, 9)
+two = random.generator(123, 9)
+for n in 0..50:
+    assert(one.int(-9, 15) == two.int(-9, 15) and one.float() == two.float())
+random.seed(321)
+assert(random.pick([1]) == 1 and count(random.shuffle([1, 2, 3])) == 3)
+assert(time.now() > 0 and time.monotonic() >= 0 and runtime.memory().collections >= 1)
+
+assert(binary.hex(crypto.hash('sha256', 'abc')) == 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+assert(binary.hex(crypto.hmac('sha256', 'key', 'The quick brown fox jumps over the lazy dog')) == 'f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8')
+assert(count(crypto.derive('password', '1234567890abcdef', 1000)) == 32)
+key = crypto.random(32)
+payload = crypto.encrypt(key, 'value', 'meta')
+assert(crypto.verify(crypto.decrypt(key, payload, 'meta'), 'value'))
+try:
+    crypto.decrypt(key, payload, 'bad')
+    assert(false)
+catch error:
+    assert(error == 'ciphertext authentication failed')
+print('standard library passed')

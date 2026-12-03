@@ -1,0 +1,43 @@
+use './graphics.atom' as gfx
+use ffi
+use os
+
+ray = gfx.open_library(get(os.args, 0, 'libraylib.so'))
+try:
+    mode = get(os.args, 1, '')
+    settings = {}
+    gfx.save_to_dictionary(ray, settings, 'theme', 'dusk')
+    assert(settings.theme == 'dusk')
+    if mode == '--verify':
+        print('Raylib callback passed')
+        return
+
+    shade = gfx.color(18, 28, 40)
+    ink = gfx.color(224, 239, 249)
+    highlight = gfx.color(91, 181, 164)
+    banner = gfx.rectangle(32, 70, 416, 4)
+
+    if mode == '--verify-window':
+        ray.SetConfigFlags(128) // Raylib FLAG_WINDOW_HIDDEN
+    ray.InitWindow(480, 250, 'Atom window')
+    assert(ray.IsWindowReady())
+    try:
+        ray.SetTargetFPS(60)
+        frames = 0
+        while not ray.WindowShouldClose() and (mode != '--verify-window' or frames < 3):
+            ray.BeginDrawing()
+            try:
+                ray.ClearBackground(shade)
+                ray.DrawRectangleRec(banner, highlight)
+                ray.DrawText('Atom and raylib', 32, 36, 24, ink)
+                ray.DrawText('Press Escape to close.', 32, 110, 18, ink)
+            finally:
+                ray.EndDrawing()
+            frames += 1
+        if mode == '--verify-window':
+            assert(frames == 3)
+            print('Raylib window rendered three frames')
+    finally:
+        ray.CloseWindow()
+finally:
+    ffi.close(ray)

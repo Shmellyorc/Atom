@@ -1,0 +1,36 @@
+use binary
+use net
+use task
+
+func serve(ports):
+    listener = net.listen('127.0.0.1', 0, {timeout = 3})
+    try:
+        write(ports, net.local(listener).port)
+        peer = net.accept(listener)
+        try:
+            while true:
+                chunk = read(peer, 4096)
+                if count(chunk) == 0:
+                    break
+                write(peer, chunk)
+        finally:
+            net.close(peer)
+    finally:
+        net.close(listener)
+
+ports = task.channel()
+server = task.spawn(serve, ports)
+socket = net.connect('127.0.0.1', read(ports, 3), {timeout = 3})
+try:
+    write(socket, 'Echo through TCP')
+    net.shutdown(socket)
+    response = ''
+    while true:
+        chunk = read(socket, 4096)
+        if count(chunk) == 0:
+            break
+        response += binary.text(chunk)
+    print(response)
+finally:
+    net.close(socket)
+task.wait(server, 3)

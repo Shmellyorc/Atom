@@ -1,0 +1,38 @@
+use os
+use runtime
+use task
+use './native-module.atom' as implementation
+
+config = os.args[0]
+runtime.profile(true)
+before = runtime.profile()
+assert(implementation.calculate(10000) == 7500.0)
+after = runtime.profile()
+assert(implementation.enter() >= after.aot_entries)
+
+func generator():
+    for n in 0..100:
+        yield n
+    return -1
+cycle = create(coroutine, generator)
+for n in 0..101:
+    assert(task.resume(cycle) == (n < 100 and n or -1))
+profile = runtime.profile()
+assert(profile.instructions > 1000)
+if config == 'vm':
+    assert(profile.native_entries == 0 and profile.native_instructions == 0)
+elif config == 'jit':
+    assert(after.jit_entries > before.jit_entries and after.native_instructions > before.native_instructions)
+    assert(profile.jit_compilations > 0 and profile.jit_entries > 0 and profile.aot_entries == 0)
+    assert(profile.native_instructions > 0 and profile.runtime_steps > 0)
+else:
+    assert(profile.jit_entries == 0 and after.aot_entries > before.aot_entries)
+    assert(profile.aot_entries > after.aot_entries)
+    assert(profile.native_instructions > 0 and profile.runtime_steps > 0)
+    func worker_profile():
+        runtime.profile(true)
+        assert(implementation.calculate(500) == 375.0)
+        return runtime.profile().aot_entries
+    assert(task.wait(task.spawn(worker_profile), 5) > 0)
+print(config, profile.instructions, profile.jit_compilations, profile.jit_entries,
+    profile.aot_entries, profile.native_instructions, profile.runtime_steps)

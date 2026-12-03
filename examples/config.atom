@@ -1,0 +1,7 @@
+use json
+
+raw = '\{"project":"Atom","window":\{"width":1280,"height":720},"fullscreen":false}'
+settings = json.decode(raw)
+settings.window.width = 1920
+settings.window.height = 1080
+print(json.encode(settings, true))

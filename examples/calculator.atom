@@ -1,0 +1,22 @@
+use os
+
+if count(os.args) != 3:
+    print('Usage: calculator NUMBER OPERATOR NUMBER')
+    os.exit(2)
+
+left = convert(f64, os.args[0])
+operation = os.args[1]
+right = convert(f64, os.args[2])
+
+if operation == '+':
+    print(left + right)
+elif operation == '-':
+    print(left - right)
+elif operation == '*':
+    print(left * right)
+elif operation == '/':
+    print(left / right)
+elif operation == '**':
+    print(left ** right)
+else:
+    throw 'Unknown operator {operation}'

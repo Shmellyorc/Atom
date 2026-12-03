@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Install Atom into a scratch prefix and test the installed CLI and SDK."""
+import argparse
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+TESTS = ROOT / "tests"
+WINDOWS = sys.platform == "win32"
+LINUX = sys.platform.startswith("linux")
+PLATFORM = "windows" if WINDOWS else "linux" if LINUX else "macos"
+EXE = ".exe" if WINDOWS else ""
+LIBRARY = ".dll" if WINDOWS else ".so" if LINUX else ".dylib"
+SANITIZER_FLAGS = "-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+
+
+def command(*args, env=None, cwd=ROOT, expected=0):
+    args = [str(arg) for arg in args]
+    result = subprocess.run(args, encoding="utf-8", errors="replace", capture_output=True,
+                            env=env, cwd=cwd, timeout=180)
+    if (expected == 0 and result.returncode != 0) or (expected != 0 and result.returncode == 0):
+        raise AssertionError(f"{shlex.join(args)} returned {result.returncode}\n{result.stdout}{result.stderr}")
+    return result.stdout.strip(), result.stderr.strip()
+
+
+def conformance(atom, work, env, name, jit, arguments=()):
+    src = TESTS / f"{name}.atom"
+    expected = command(atom, "run", src, "--vm", "--", *arguments, env=env)[0]
+    bytecode = work / f"{name}.atomb"
+    native = work / f"{name}-native{EXE}"
+    command(atom, "compile", src, "-o", bytecode, env=env)
+    mode = "--jit" if jit else "--vm"
+    assert command(atom, "run", bytecode, mode, "--", *arguments, env=env)[0] == expected
+    command(atom, "build", src, "-o", native, env=env)
+    assert command(native, *arguments, env=env)[0] == expected
+    print(name, expected, flush=True)
+
+
+def native_execution(atom, work, env, jit):
+    src = TESTS / "native-execution.atom"
+    instruction_counts = []
+    for mode in (("vm", "jit") if jit else ("vm",)):
+        output = command(atom, "run", src, f"--{mode}", "--", mode, env=env)[0]
+        instruction_counts.append(int(output.split()[1]))
+        print(output, flush=True)
+    native = work / f"native-execution{EXE}"
+    command(atom, "build", src, "-o", native, env=env)
+    output = command(native, "aot", env=env)[0]
+    instruction_counts.append(int(output.split()[1]))
+    assert len(set(instruction_counts)) == 1, instruction_counts
+    print(output, flush=True)
+    objdump = shutil.which("objdump")
+    if LINUX and objdump:
+        listing = command(objdump, "-d", "--disassemble=function_1_1", native, env=env)[0]
+        assert re.search(r"\b(v?addsd|fadd)\b", listing), listing
+        assert "atom_native_tick" in listing
+        (work / "aot-machine-code.txt").write_text(listing + "\n")
+
+
+def packaging(atom, work, env):
+    project = work / "project source"
+    project.mkdir()
+    (project / "app.atom").write_text(
+        "use './middle.atom' as module\nuse binary\nuse resource\n"
+        "assert(binary.text(resource.read('title')) == module.answer())\nprint(module.answer())\n"
+    )
+    (project / "middle.atom").write_text("use './leaf.atom' as leaf\nexport func answer():\n    return leaf.name\n")
+    (project / "leaf.atom").write_text(
+        "use math\nassert(math.floor(1.5) == 1)\nexport const name = 'relocatable'\n"
+    )
+    asset = project / "title.txt"
+    asset.write_text("relocatable")
+    modes = ("build", "publish") if LINUX or WINDOWS else ("build",)
+    for mode in modes:
+        command(atom, mode, project / "app.atom", "-o", work / f"{mode}{EXE}",
+                "--resource", f"title={asset}", env=env)
+    project.rename(work / "moved-project")
+    standalone = dict(env, PATH="", ATOM_CC=str(work / "unavailable-compiler"))
+    for mode in modes:
+        assert command(work / f"{mode}{EXE}", env=standalone, cwd=work)[0] == "relocatable"
+    nm = shutil.which("nm")
+    if LINUX and nm:
+        symbols = command(nm, "--defined-only", work / "build", env=env)[0]
+        assert re.search(r"\bmath_module$", symbols, re.MULTILINE)
+        assert not re.search(r"\b(MIR_gen|SSL_new|sqlite3_open|curl_easy_init|pcre2_compile_8)$", symbols, re.MULTILINE)
+    print(f"packaging and relocation passed ({', '.join(modes)})", flush=True)
+
+
+def cli(atom, work, env):
+    formatted = work / "formatted.atom"
+    source, _ = command(atom, "fmt", TESTS / "language.atom", env=env)
+    formatted.write_text(source + "\n")
+    assert command(atom, "fmt", formatted, env=env)[0] == source
+    assert command(atom, "check", formatted, env=env)[0] == ""
+    bytecode = work / "formatted.atomb"
+    command(atom.with_name(f"atomc{EXE}"), formatted, "-o", bytecode, env=env)
+    assert "RETURN" in command(atom, "disassemble", bytecode, env=env)[0]
+    invalid = work / "invalid.atom"
+    for text in ("x =\n", "x = 9223372036854775808\n", "func f():\n pass\n  pass\n"):
+        invalid.write_text(text)
+        assert "error:" in command(atom, "check", invalid, env=env, expected=1)[1]
+    result = subprocess.run([atom, "repl"], input="n=21\nn*2\n", text=True, capture_output=True,
+                            env=env, timeout=15, check=True)
+    assert result.stdout.strip() == "42"
+    print("CLI, formatter, and diagnostics passed", flush=True)
+
+
+def installed_sdk(build, work, env, compiler, cache, sanitizers):
+    sdk = work / "sdk"
+    config = cache.get("CMAKE_BUILD_TYPE") or "Release"
+    command("cmake", "--install", build, "--config", config, "--prefix", sdk, env=env)
+    atom = sdk / "bin" / f"atom{EXE}"
+    env["PATH"] = str(atom.parent) + os.pathsep + env["PATH"]
+    generated = work / "config.c"
+    command(atom, "emit-c", ROOT / "examples" / "config.atom", "-o", generated, env=env)
+    consumer = work / "consumer"
+    flags = [f"-DCMAKE_C_FLAGS={SANITIZER_FLAGS}"] if sanitizers else []
+    command("cmake", "-S", TESTS / "consumer", "-B", consumer, "-G", cache["CMAKE_GENERATOR"],
+            f"-DCMAKE_BUILD_TYPE={config}", f"-DCMAKE_C_COMPILER={compiler}",
+            f"-DCMAKE_PREFIX_PATH={sdk}", f"-DATOM_GENERATED_APP={generated}", *flags, env=env)
+    command("cmake", "--build", consumer, "--config", config, "--parallel", "2", env=env)
+    products = consumer / "bin" / config
+    print(command(products / f"embed-static{EXE}", env=env)[0], flush=True)
+    assert command(products / f"embed-shared{EXE}", env=env)[0] == "12 squared is 144"
+    assert command(products / f"generated-app{EXE}", env=env)[0] == command(
+        atom, "run", ROOT / "examples" / "config.atom", "--vm", env=env)[0]
+    assert (sdk / "share/atom/LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()
+    for notice in (ROOT / "licenses").iterdir():
+        assert (sdk / "share/atom/licenses" / notice.name).read_bytes() == notice.read_bytes()
+    print("installed SDK, generated C consumer, and license installation passed", flush=True)
+    return atom, products
+
+
+def tls_fixture(work, env):
+    cert, private = work / "test-ca.pem", work / "test-key.pem"
+    config = work / "test-ca.cnf"
+    config.write_text("[req]\nprompt = no\ndistinguished_name = subject\nx509_extensions = extensions\n"
+                      "[subject]\nCN = localhost\n[extensions]\nsubjectAltName = DNS:localhost\n",
+                      encoding="ascii")
+    command("openssl", "req", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes", "-days", "2",
+            "-keyout", private, "-out", cert, "-config", config, env=env)
+    return cert, private
+
+
+def main():
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("build", type=Path, help="CMake build directory with all modules supported on this host")
+    args.add_argument("--work", type=Path, help="fresh directory for logs and test products")
+    args.add_argument("--cc", help="override the compiler executable recorded by CMake")
+    args.add_argument("--arch", choices=("x86_64", "arm64"), help="require the installed binary's target architecture")
+    args.add_argument("--no-jit", action="store_true", help="allow a Linux build configured without MIR")
+    args.add_argument("--sanitizers", action="store_true", help="instrument the SDK consumers and AOT code")
+    options = args.parse_args()
+    build = options.build.resolve()
+    work = options.work.resolve() if options.work else Path(tempfile.mkdtemp(prefix="atom-tests-", dir=build))
+    if options.work:
+        work.mkdir()
+    env = dict(os.environ, NO_PROXY="localhost,127.0.0.1,::1", no_proxy="localhost,127.0.0.1,::1")
+    cache_text = (build / "CMakeCache.txt").read_text(encoding="utf-8")
+    cache = dict(re.findall(r"^(CMAKE_[A-Z_]+):[^=]+=(.*)$", cache_text, re.MULTILINE))
+    cc = options.cc or cache["CMAKE_C_COMPILER"]
+    compiler = shutil.which(cc)
+    if compiler is None:
+        args.error(f"C compiler executable not found: {cc}")
+    env["ATOM_CC"] = compiler
+    if options.sanitizers:
+        if not LINUX:
+            args.error("this sanitizer configuration requires Linux")
+        env.setdefault("ASAN_OPTIONS", "detect_stack_use_after_return=0:detect_leaks=1")
+        env.setdefault("UBSAN_OPTIONS", "print_stacktrace=1")
+        wrapper = work / "aot-cc"
+        wrapper.write_text(f"#!/bin/sh\nexec {shlex.quote(compiler)} {SANITIZER_FLAGS} \"$@\"\n", encoding="ascii")
+        wrapper.chmod(0o755)
+        env["ATOM_CC"] = str(wrapper)
+
+    atom, products = installed_sdk(build, work, env, compiler, cache, options.sanitizers)
+    if options.arch:
+        target = work / "target.atom"
+        target.write_text("use runtime\n"
+                          f"assert(runtime.platform == '{PLATFORM}' and runtime.architecture == '{options.arch}')\n",
+                          encoding="ascii")
+        command(atom, "run", target, "--vm", env=env)
+    jit = LINUX and not options.no_jit
+    for name in ("language", "storage", "stdlib", "library-extra", "services", "stress", "packed-optimization", "native-range"):
+        conformance(atom, work, env, name, jit)
+    conformance(atom, work, env, "tls", jit, tls_fixture(work, env))
+    conformance(atom, work, env, "interop", jit,
+                (products / f"ffi-fixture{LIBRARY}", products / f"native-extension{LIBRARY}"))
+    native_execution(atom, work, env, jit)
+    packaging(atom, work, env)
+    cli(atom, work, env)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,23 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+if(@ATOM_WITH_FFI@ AND NOT TARGET Atom::FFI)
+    add_library(Atom::FFI STATIC IMPORTED)
+    set_target_properties(Atom::FFI PROPERTIES
+        IMPORTED_LOCATION "@PACKAGE_atom_private_libdir@/libffi.a")
+endif()
+if(@ATOM_WITH_TLS@ AND NOT TARGET Atom::Crypto)
+    add_library(Atom::Crypto STATIC IMPORTED)
+    add_library(Atom::SSL STATIC IMPORTED)
+    set_target_properties(Atom::Crypto PROPERTIES IMPORTED_LOCATION "@PACKAGE_atom_private_libdir@/libcrypto.a"
+        INTERFACE_LINK_LIBRARIES "@atom_crypto_system@")
+    set_target_properties(Atom::SSL PROPERTIES IMPORTED_LOCATION "@PACKAGE_atom_private_libdir@/libssl.a")
+endif()
+if(@ATOM_WITH_HTTP@ AND NOT TARGET Atom::Curl)
+    add_library(Atom::Curl STATIC IMPORTED)
+    set_target_properties(Atom::Curl PROPERTIES IMPORTED_LOCATION "@PACKAGE_atom_private_libdir@/libcurl.a"
+        INTERFACE_LINK_LIBRARIES "@atom_curl_system@")
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/AtomTargets.cmake")
+check_required_components(Atom)

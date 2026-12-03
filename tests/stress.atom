@@ -1,0 +1,60 @@
+use runtime
+use task
+use time
+
+func generate(seed):
+    value = { seed = seed }
+    value.cycle = value
+    func getter():
+        return value
+    return getter
+
+func producer(channel, base):
+    for n in 0..150:
+        get_value = generate(base + n)
+        packet = get_value()
+        task.send(channel, packet, 10)
+        packet.seed = -1
+        if n % 30 == 0:
+            runtime.collect()
+    return base
+
+channel = task.channel(7)
+jobs = []
+for worker in 0..6:
+    add(jobs, task.spawn(producer, channel, worker * 150))
+
+total = 0
+for n in 0..900:
+    item = task.receive(channel, 15).value
+    assert(item == item.cycle and item.seed >= 0)
+    total += item.seed
+    if n % 40 == 0:
+        runtime.collect()
+assert(total == 404550)
+for job in jobs:
+    task.wait(job, 10)
+assert(task.close(channel) and not task.receive(channel).open)
+
+value = generate(777)
+weak = runtime.weak(value)
+for n in 0..200:
+    tmp = generate(n)
+    assert(tmp().seed == n)
+    if n % 10 == 0:
+        runtime.collect()
+    assert(weak()() == value())
+timer = task.after(0.01)
+assert(task.wait(timer, 2) == null and task.status(timer) == 'returned')
+func blocked(channel):
+    read(channel)
+victim = task.spawn(blocked, task.channel())
+assert(task.cancel(victim))
+cancelled = false
+try:
+    task.wait(victim, 5)
+catch error:
+    cancelled = error == 'worker was cancelled'
+assert(cancelled)
+ignored = task.spawn(blocked, task.channel())
+print('stress passed')

@@ -1,0 +1,10 @@
+use runtime
+
+export func calculate(n):
+    total = 0.0
+    for i in 0..n:
+        total += 0.5 * 1.5
+    return total
+
+export func enter():
+    return runtime.profile().aot_entries

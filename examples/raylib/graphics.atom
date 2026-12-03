@@ -1,0 +1,57 @@
+use ffi
+
+export const Color = {r = u8, g = u8, b = u8, a = u8}
+export const Rectangle = {x = f32, y = f32, width = f32, height = f32}
+
+export func color(red, green, blue):
+    value = create(Color)
+    value.r = red
+    value.g = green
+    value.b = blue
+    value.a = 255
+    return value
+
+export func open_library(name):
+    ray = ffi.load(name)
+    try:
+        ffi.bind(ray, 'InitWindow', [i32, i32, cstring], void)
+        ffi.bind(ray, 'CloseWindow', [], void)
+        ffi.bind(ray, 'IsWindowReady', [], bool)
+        ffi.bind(ray, 'WindowShouldClose', [], bool)
+        ffi.bind(ray, 'SetTargetFPS', [i32], void)
+        ffi.bind(ray, 'SetConfigFlags', [u32], void)
+        ffi.bind(ray, 'GetFrameTime', [], f32)
+        ffi.bind(ray, 'BeginDrawing', [], void)
+        ffi.bind(ray, 'EndDrawing', [], void)
+        ffi.bind(ray, 'ClearBackground', [Color], void)
+        ffi.bind(ray, 'DrawRectangleRec', [Rectangle, Color], void)
+        ffi.bind(ray, 'DrawText', [cstring, i32, i32, i32, Color], void)
+        ffi.bind(ray, 'IsKeyDown', [i32], bool)
+        ffi.bind(ray, 'IsKeyPressed', [i32], bool)
+        ffi.bind(ray, 'CheckCollisionRecs', [Rectangle, Rectangle], bool)
+        ffi.bind(ray, 'SetSaveFileTextCallback', [ptr], void)
+        ffi.bind(ray, 'SaveFileText', [cstring, cstring], bool)
+        return ray
+    catch error:
+        ffi.close(ray)
+        throw error
+
+export func save_to_dictionary(ray, record, name, contents):
+    func save(key, value):
+        record[key] = value
+        return true
+    callback = ffi.callback(save, [cstring, cstring], bool)
+    try:
+        ray.SetSaveFileTextCallback(callback)
+        assert(ray.SaveFileText(name, contents))
+    finally:
+        ray.SetSaveFileTextCallback(null)
+        ffi.free(callback)
+
+export func rectangle(x, y, width, height):
+    value = create(Rectangle)
+    value.x = x
+    value.y = y
+    value.width = width
+    value.height = height
+    return value
