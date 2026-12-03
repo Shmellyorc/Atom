@@ -93,9 +93,9 @@ if(ATOM_WITH_HTTP)
     set(atom_http_shell_prefix "${atom_external_root}/curl")
     set(atom_http_source_dir src/atom_curl_build)
     set(atom_curl_archive "${atom_http_prefix}/lib/libcurl.a")
-    # curl treats its OpenSSL headers as system includes. Keep ambient SDKs out of those searches.
-    set(atom_curl_environment "${CMAKE_COMMAND}" -E env --unset=CPATH --unset=C_INCLUDE_PATH
-        "PKG_CONFIG_PATH=${atom_tls_shell_prefix}/lib/pkgconfig")
+    # curl converts -I flags to -isystem. Use the compiler's user include search for OpenSSL.
+    set(atom_curl_environment "${CMAKE_COMMAND}" -E env --unset=C_INCLUDE_PATH
+        "CPATH=${atom_tls_prefix}/include")
     file(MAKE_DIRECTORY "${atom_http_prefix}/include")
     ExternalProject_Add(atom_curl_build
         EXCLUDE_FROM_ALL TRUE
@@ -107,9 +107,10 @@ if(ATOM_WITH_HTTP)
         DOWNLOAD_EXTRACT_TIMESTAMP FALSE
         CONFIGURE_COMMAND ${atom_curl_environment}
             ${atom_transport_tools} ${atom_curl_env} "CFLAGS=${atom_tls_flags} -std=gnu17"
+            "CPPFLAGS=" "LDFLAGS=-L${atom_tls_shell_prefix}/lib" "PKG_CONFIG=no"
             "${ATOM_SH}" "${atom_http_shell_prefix}/${atom_http_source_dir}/configure" ${atom_curl_host}
             --prefix=${atom_http_shell_prefix} --libdir=${atom_http_shell_prefix}/lib
-            --disable-shared --enable-static --with-openssl=${atom_tls_shell_prefix}
+            --disable-shared --enable-static --with-openssl
             --without-zlib --without-brotli --without-zstd --without-libpsl --without-libidn2
             --without-nghttp2 --without-nghttp3 --without-ngtcp2 --without-quiche
             --without-libssh2 --without-libssh --without-libgsasl --without-libuv
