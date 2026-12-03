@@ -17,7 +17,7 @@ jobs:
   conformance:
     name: ${{ matrix.runner }} / ${{ matrix.config }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.timeout || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +42,7 @@ jobs:
             config: Release
             cc: clang
             msystem: CLANGARM64
+            timeout: 45
           - runner: macos-15-intel
             arch: x86_64
             config: Release
