@@ -58,6 +58,8 @@ if(WIN32 AND CMAKE_RC_COMPILER)
     list(APPEND atom_transport_tools "RC=${CMAKE_RC_COMPILER}")
 endif()
 set(atom_tls_prefix "${CMAKE_CURRENT_BINARY_DIR}/openssl")
+set(atom_tls_shell_prefix "${atom_external_root}/openssl")
+set(atom_tls_source_dir src/atom_openssl_build)
 set(atom_tls_ssl "${atom_tls_prefix}/lib/libssl.a")
 set(atom_tls_crypto "${atom_tls_prefix}/lib/libcrypto.a")
 file(MAKE_DIRECTORY "${atom_tls_prefix}/include")
@@ -65,12 +67,14 @@ set(atom_openssl_url "https://github.com/openssl/openssl/releases/download/opens
 ExternalProject_Add(atom_openssl_build
     EXCLUDE_FROM_ALL TRUE
     PREFIX "${atom_tls_prefix}"
+    SOURCE_DIR "${atom_tls_prefix}/${atom_tls_source_dir}"
     URL "${atom_openssl_url}"
     URL_HASH SHA256=cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
     DOWNLOAD_EXTRACT_TIMESTAMP FALSE
     CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env ${atom_transport_tools} "CFLAGS=${atom_tls_flags}"
-        "${ATOM_PERL}" <SOURCE_DIR>/Configure ${atom_tls_target} no-shared no-tests no-apps no-docs no-module
-        --prefix=${atom_tls_prefix} --libdir=lib --openssldir=${ATOM_OPENSSL_DIR}
+        "${ATOM_PERL}" "${atom_tls_shell_prefix}/${atom_tls_source_dir}/Configure"
+        ${atom_tls_target} no-shared no-tests no-apps no-docs no-module
+        --prefix=${atom_tls_shell_prefix} --libdir=lib --openssldir=${ATOM_OPENSSL_DIR}
     BUILD_COMMAND "${ATOM_BACKEND_MAKE}" -j4 build_libs
     INSTALL_COMMAND "${ATOM_BACKEND_MAKE}" install_dev
     INSTALL_BYPRODUCTS "${atom_tls_ssl}" "${atom_tls_crypto}"
@@ -86,18 +90,22 @@ set_property(TARGET atom_crypto PROPERTY INTERFACE_LINK_LIBRARIES "${atom_crypto
 
 if(ATOM_WITH_HTTP)
     set(atom_http_prefix "${CMAKE_CURRENT_BINARY_DIR}/curl")
+    set(atom_http_shell_prefix "${atom_external_root}/curl")
+    set(atom_http_source_dir src/atom_curl_build)
     set(atom_curl_archive "${atom_http_prefix}/lib/libcurl.a")
     file(MAKE_DIRECTORY "${atom_http_prefix}/include")
     ExternalProject_Add(atom_curl_build
         EXCLUDE_FROM_ALL TRUE
         PREFIX "${atom_http_prefix}"
+        SOURCE_DIR "${atom_http_prefix}/${atom_http_source_dir}"
         DEPENDS atom_openssl_build
         URL "https://curl.se/download/curl-8.23.0.tar.xz"
         URL_HASH SHA256=8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
         DOWNLOAD_EXTRACT_TIMESTAMP FALSE
         CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env ${atom_transport_tools} ${atom_curl_env} "CFLAGS=${atom_tls_flags} -std=gnu17"
-            "${ATOM_SH}" <SOURCE_DIR>/configure ${atom_curl_host} --prefix=${atom_http_prefix} --libdir=${atom_http_prefix}/lib
-            --disable-shared --enable-static --with-openssl=${atom_tls_prefix}
+            "${ATOM_SH}" "${atom_http_shell_prefix}/${atom_http_source_dir}/configure" ${atom_curl_host}
+            --prefix=${atom_http_shell_prefix} --libdir=${atom_http_shell_prefix}/lib
+            --disable-shared --enable-static --with-openssl=${atom_tls_shell_prefix}
             --without-zlib --without-brotli --without-zstd --without-libpsl --without-libidn2
             --without-nghttp2 --without-nghttp3 --without-ngtcp2 --without-quiche
             --without-libssh2 --without-libssh --without-libgsasl --without-libuv

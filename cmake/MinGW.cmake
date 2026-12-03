@@ -14,3 +14,10 @@ elseif(atom_mingw_target MATCHES "^(aarch64|arm64)-")
 else()
     message(FATAL_ERROR "Bundled Windows libraries require x86-64 or ARM64 MinGW (got ${atom_mingw_target}).")
 endif()
+
+if(CMAKE_HOST_WIN32)
+    # Autoconf treats the colon in a drive letter as a POSIX path separator.
+    find_program(ATOM_CYGPATH NAMES cygpath REQUIRED)
+    execute_process(COMMAND "${ATOM_CYGPATH}" -u "${CMAKE_CURRENT_BINARY_DIR}"
+        OUTPUT_VARIABLE atom_external_root OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+endif()

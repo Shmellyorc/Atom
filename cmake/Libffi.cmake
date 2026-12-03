@@ -29,19 +29,22 @@ if(CMAKE_CROSSCOMPILING)
     endif()
 endif()
 set(atom_ffi_prefix "${CMAKE_CURRENT_BINARY_DIR}/libffi")
+set(atom_ffi_shell_prefix "${atom_external_root}/libffi")
+set(atom_ffi_source_dir src/atom_libffi_build)
 set(atom_ffi_archive "${atom_ffi_prefix}/lib/libffi.a")
-set(atom_ffi_license "${atom_ffi_prefix}/src/atom_libffi_build/LICENSE")
 file(MAKE_DIRECTORY "${atom_ffi_prefix}/include")
 set(atom_ffi_url "https://github.com/libffi/libffi/releases/download/v3.8.2/libffi-3.8.2.tar.gz")
 ExternalProject_Add(atom_libffi_build
     PREFIX "${atom_ffi_prefix}"
+    SOURCE_DIR "${atom_ffi_prefix}/${atom_ffi_source_dir}"
     URL "${atom_ffi_url}"
     URL_HASH SHA256=a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92
     DOWNLOAD_EXTRACT_TIMESTAMP FALSE
     CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env
                       "CC=${CMAKE_C_COMPILER}" "CFLAGS=${atom_ffi_flags}" "AR=${CMAKE_AR}" "RANLIB=${CMAKE_RANLIB}"
-                      "${ATOM_SH}" <SOURCE_DIR>/configure ${atom_ffi_host_arg} --disable-shared --enable-static --disable-docs
-                      --prefix=${atom_ffi_prefix} --libdir=${atom_ffi_prefix}/lib
+                      "${ATOM_SH}" "${atom_ffi_shell_prefix}/${atom_ffi_source_dir}/configure"
+                      ${atom_ffi_host_arg} --disable-shared --enable-static --disable-docs
+                      --prefix=${atom_ffi_shell_prefix} --libdir=${atom_ffi_shell_prefix}/lib
     BUILD_COMMAND "${ATOM_MAKE}"
     INSTALL_COMMAND "${ATOM_MAKE}" install
     INSTALL_BYPRODUCTS "${atom_ffi_archive}"
