@@ -93,6 +93,9 @@ if(ATOM_WITH_HTTP)
     set(atom_http_shell_prefix "${atom_external_root}/curl")
     set(atom_http_source_dir src/atom_curl_build)
     set(atom_curl_archive "${atom_http_prefix}/lib/libcurl.a")
+    # curl treats its OpenSSL headers as system includes. Keep ambient SDKs out of those searches.
+    set(atom_curl_environment "${CMAKE_COMMAND}" -E env --unset=CPATH --unset=C_INCLUDE_PATH
+        "PKG_CONFIG_PATH=${atom_tls_shell_prefix}/lib/pkgconfig")
     file(MAKE_DIRECTORY "${atom_http_prefix}/include")
     ExternalProject_Add(atom_curl_build
         EXCLUDE_FROM_ALL TRUE
@@ -102,7 +105,8 @@ if(ATOM_WITH_HTTP)
         URL "https://curl.se/download/curl-8.23.0.tar.xz"
         URL_HASH SHA256=8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5
         DOWNLOAD_EXTRACT_TIMESTAMP FALSE
-        CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env ${atom_transport_tools} ${atom_curl_env} "CFLAGS=${atom_tls_flags} -std=gnu17"
+        CONFIGURE_COMMAND ${atom_curl_environment}
+            ${atom_transport_tools} ${atom_curl_env} "CFLAGS=${atom_tls_flags} -std=gnu17"
             "${ATOM_SH}" "${atom_http_shell_prefix}/${atom_http_source_dir}/configure" ${atom_curl_host}
             --prefix=${atom_http_shell_prefix} --libdir=${atom_http_shell_prefix}/lib
             --disable-shared --enable-static --with-openssl=${atom_tls_shell_prefix}
@@ -113,9 +117,9 @@ if(ATOM_WITH_HTTP)
             --disable-telnet --disable-tftp --disable-pop3 --disable-imap
             --disable-smtp --disable-gopher --disable-rtsp --disable-mqtt --disable-ipfs
             --disable-manual --disable-docs
-        BUILD_COMMAND "${ATOM_BACKEND_MAKE}" -j4 -C lib
-        INSTALL_COMMAND "${ATOM_BACKEND_MAKE}" -C include install
-            COMMAND "${ATOM_BACKEND_MAKE}" -C lib install
+        BUILD_COMMAND ${atom_curl_environment} "${ATOM_BACKEND_MAKE}" -j4 -C lib
+        INSTALL_COMMAND ${atom_curl_environment} "${ATOM_BACKEND_MAKE}" -C include install
+            COMMAND ${atom_curl_environment} "${ATOM_BACKEND_MAKE}" -C lib install
         INSTALL_BYPRODUCTS "${atom_curl_archive}"
         LOG_CONFIGURE TRUE LOG_BUILD TRUE LOG_INSTALL TRUE LOG_OUTPUT_ON_FAILURE TRUE)
     add_library(atom_curl STATIC IMPORTED GLOBAL)
