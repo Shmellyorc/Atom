@@ -133,6 +133,29 @@ AtomStatus vm_run_frame(AtomVM *vm, Frame *frame, AtomValue *out)
                          : vm_dispatch(vm, frame, out);
 }
 
+static const Function *guarded_call_target(const Function *function)
+{
+    unsigned capture = function->prototype->stack_call_capture;
+    if (!capture)
+    {
+        return NULL;
+    }
+    AtomValue value = function->captures[capture - 1]->value;
+    return value.type == ATOM_FUNCTION ? (const Function *)value.as.object : NULL;
+}
+
+static bool can_use_stack(const Function *function)
+{
+    if (function->prototype->stack_frame_safe)
+    {
+        return true;
+    }
+    const Function *target = guarded_call_target(function);
+    // A verified self-call or reciprocal pair cannot suspend or rewrite the checked captures.
+    return target == function || (target && target->prototype && target->program == function->program &&
+                                  guarded_call_target(target) == function);
+}
+
 static AtomStatus run_frame(
     AtomVM *vm, const Function *function, AtomValue exports, size_t argc, const AtomValue *args, AtomValue *out)
 {
@@ -158,7 +181,7 @@ static AtomStatus run_frame(
         AtomValue regs[];
     } SuspendedFrame;
     Frame local_frame;
-    bool suspendable = vm->coroutine && vm->yield_barrier == 0 && !proto->stack_frame_safe;
+    bool suspendable = vm->coroutine && vm->yield_barrier == 0 && !can_use_stack(function);
     AtomValue small[32];
     Frame *frame = &local_frame;
     AtomValue *regs = small;

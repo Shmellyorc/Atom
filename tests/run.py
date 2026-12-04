@@ -72,6 +72,7 @@ def native_bindings(atom, work, env, jit):
         (("budget", "1"), "50:14", "instruction limit exceeded", ("budget_binding",)),
         (("budget", "3"), "50:5", "instruction limit exceeded", ("budget_binding",)),
         (("depth",), "90:26", "call depth limit exceeded", ("heap_recursive",)),
+        (("guarded-depth",), "120:21", "call depth limit exceeded", ("guarded_self",)),
     )
     for args, position, message, frames in cases:
         for runtime in ((atom, "run", source, "--vm", "--"), (native,)):

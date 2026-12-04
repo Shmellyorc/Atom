@@ -172,7 +172,9 @@ static void verify_frame_plans(const ProgramData *program)
     {
         const Prototype *function = program->functions[i];
         bool stack = !strncmp(function->name, "stack_", 6);
-        if (!stack && strncmp(function->name, "heap_", 5))
+        bool guarded = !strncmp(function->name, "guarded_", 8);
+        bool unguarded = !strncmp(function->name, "unguarded_", 10);
+        if (!stack && !guarded && !unguarded && strncmp(function->name, "heap_", 5))
         {
             continue;
         }
@@ -181,9 +183,13 @@ static void verify_frame_plans(const ProgramData *program)
             fprintf(stderr, "unexpected suspension plan for %s\n", function->name);
         }
         assert(function->stack_frame_safe == stack);
+        if (stack || guarded || unguarded)
+        {
+            assert((function->stack_call_capture != 0) == guarded);
+        }
         ++checked;
     }
-    assert(checked == 10);
+    assert(checked == 15);
 }
 
 static void verify_plans_after_decode(const char *path, void (*verify)(const ProgramData *))

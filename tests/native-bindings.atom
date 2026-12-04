@@ -108,6 +108,52 @@ func cancel_through_frames(log):
     finally:
         log[1] = log[0] + 1
 
+func replacement(n):
+    yield n + 50
+    return n + 60
+
+func self_with_replacement():
+    again = null
+    func guarded_self(n):
+        if n == 0:
+            return 3
+        return again(n - 1) + 1
+    func replace(target):
+        again = target
+    again = guarded_self
+    return [guarded_self, replace]
+
+func mutual_with_replacement():
+    left = null
+    right = null
+    func guarded_left(n):
+        if n == 0:
+            return 10
+        return right(n - 1) + 1
+    func guarded_right(n):
+        if n == 0:
+            return 20
+        return left(n - 1) + 1
+    func replace_left(target):
+        left = target
+    left = guarded_left
+    right = guarded_right
+    return [guarded_left, replace_left]
+
+func self_with_internal_write():
+    again = null
+    func unguarded_write(n):
+        if n == 4:
+            again = replacement
+        if n == 0:
+            return 3
+        return again(n - 1) + 1
+    again = unguarded_write
+    return unguarded_write
+
+func unguarded_shadow(guarded_self, n):
+    return guarded_self(n)
+
 mode = get(os.args, 0, 'check')
 if mode == 'uncaught':
     uncaught_binding()
@@ -116,6 +162,10 @@ elif mode == 'budget':
 elif mode == 'depth':
     runtime.configure({call_limit = 16})
     bounded = create(coroutine, heap_recursive, 64, yielding_value)
+    task.resume(bounded)
+elif mode == 'guarded-depth':
+    runtime.configure({call_limit = 16})
+    bounded = create(coroutine, self_with_replacement()[0], 64)
     task.resume(bounded)
 else:
     runtime.profile(true)
@@ -155,4 +205,21 @@ else:
     cancelled = create(coroutine, cancel_through_frames, log)
     assert(task.resume(cancelled) == 59 and task.cancel(cancelled))
     assert(log[0] == 1 and log[1] == 2)
+    self = self_with_replacement()
+    assert(task.resume(create(coroutine, self[0], 4)) == 7)
+    replaced_self = create(coroutine, self[0], 4)
+    self[1](replacement)
+    assert(task.resume(replaced_self) == 53)
+    self[1](self[0])
+    runtime.collect()
+    assert(task.resume(replaced_self) == 64)
+    mutual = mutual_with_replacement()
+    assert(task.resume(create(coroutine, mutual[0], 4)) == 14)
+    replaced_mutual = create(coroutine, mutual[0], 3)
+    mutual[1](replacement)
+    assert(task.resume(replaced_mutual) == 51 and task.resume(replaced_mutual) == 63)
+    written = create(coroutine, self_with_internal_write(), 4)
+    assert(task.resume(written) == 53 and task.resume(written) == 64)
+    shadowed = create(coroutine, unguarded_shadow, replacement, 6)
+    assert(task.resume(shadowed) == 56 and task.resume(shadowed) == 66)
     print('native bindings passed', runtime.profile().instructions - before)

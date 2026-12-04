@@ -102,15 +102,22 @@ static Registers registers(Word word)
     }
 }
 
-static bool direct_calls_keep_stack(const ProgramData *program, const Prototype *function)
+typedef struct
+{
+    uint16_t child;
+    uint8_t capture;
+} CallTarget;
+
+static bool
+calls_keep_stack(const ProgramData *program, const Prototype *function, bool allow_guard, uint8_t *guard)
 {
     uint8_t *entries = native_entry_points(function);
     if (!entries)
     {
         return false;
     }
-    uint16_t targets[UINT8_MAX + 1] = { 0 };
-    bool safe = true;
+    CallTarget targets[UINT8_MAX + 1] = { 0 };
+    bool safe = true, direct_call = false;
     for (size_t pc = 0; safe && pc < function->length; ++pc)
     {
         Word word = function->code[pc];
@@ -124,16 +131,32 @@ static bool direct_calls_keep_stack(const ProgramData *program, const Prototype 
         switch (op)
         {
         case OP_CLOSURE:
-            targets[a] = (uint16_t)x_of(word);
+            targets[a] = (CallTarget){ .child = (uint16_t)x_of(word) };
+            break;
+        case OP_UP_GET:
+            targets[a] = (CallTarget){ .capture = (uint8_t)(b + 1) };
             break;
         case OP_MOVE:
         case OP_READ:
             targets[a] = targets[b];
             break;
         case OP_CALL:
-            safe = targets[b] && program->functions[targets[b]]->stack_frame_safe;
-            targets[a] = 0;
+        {
+            CallTarget target = targets[b];
+            if (target.capture)
+            {
+                // The guarded call group must use a single captured target and cannot enter other code.
+                safe = allow_guard && !direct_call && (!*guard || *guard == target.capture);
+                *guard = target.capture;
+            }
+            else
+            {
+                safe = !*guard && target.child && program->functions[target.child]->stack_frame_safe;
+                direct_call = true;
+            }
+            targets[a] = (CallTarget){ 0 };
             break;
+        }
         default:
         {
             Registers use = registers(word);
@@ -144,7 +167,7 @@ static bool direct_calls_keep_stack(const ProgramData *program, const Prototype 
             }
             else
             {
-                targets[use.output] = 0;
+                targets[use.output] = (CallTarget){ 0 };
             }
             break;
         }
@@ -154,21 +177,37 @@ static bool direct_calls_keep_stack(const ProgramData *program, const Prototype 
     return safe;
 }
 
-static bool stack_frame_safe(const ProgramData *program, const Prototype *function, bool analyze_calls)
+static void plan_stack_frame(const ProgramData *program, Prototype *function, bool analyze_calls)
 {
-    bool calls = false, creates_closure = false;
+    function->stack_frame_safe = false;
+    function->stack_call_capture = 0;
+    bool calls = false, creates_closure = false, reads_capture = false, writes_capture = false;
     for (size_t pc = 0; pc < function->length; ++pc)
     {
         Op op = op_of(function->code[pc]);
         if (op == OP_YIELD || op == OP_CALL_LIST || op == OP_CALL_METHOD || op == OP_IMPORT ||
             op == OP_IMPORT_FILE)
         {
-            return false;
+            return;
         }
         calls |= op == OP_CALL;
         creates_closure |= op == OP_CLOSURE;
+        reads_capture |= op == OP_UP_GET;
+        writes_capture |= op == OP_UP_SET;
     }
-    return !calls || (analyze_calls && creates_closure && direct_calls_keep_stack(program, function));
+    if (!calls)
+    {
+        function->stack_frame_safe = true;
+        return;
+    }
+    bool allow_guard = reads_capture && !writes_capture;
+    uint8_t guard = 0;
+    if (analyze_calls && (creates_closure || allow_guard) &&
+        calls_keep_stack(program, function, allow_guard, &guard))
+    {
+        function->stack_frame_safe = guard == 0;
+        function->stack_call_capture = guard;
+    }
 }
 
 void bytecode_plan_frames(const ProgramData *program, bool analyze_calls)
@@ -176,8 +215,7 @@ void bytecode_plan_frames(const ProgramData *program, bool analyze_calls)
     // Validation restricts OP_CLOSURE to child prototypes, so their proof is complete before a parent uses it.
     for (size_t i = program->count; i > 0; --i)
     {
-        Prototype *function = program->functions[i - 1];
-        function->stack_frame_safe = stack_frame_safe(program, function, analyze_calls);
+        plan_stack_frame(program, program->functions[i - 1], analyze_calls);
     }
 }
 
