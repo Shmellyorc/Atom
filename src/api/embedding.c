@@ -1,4 +1,5 @@
 #include "compiler/compiler.h"
+#include "vm/stack.h"
 #ifdef ATOM_WITH_JIT
 #include "jit/jit.h"
 #endif
@@ -297,6 +298,24 @@ void atom_program_free(AtomProgram *program)
     if (program)
     {
         mem_free(program);
+    }
+}
+
+void vm_begin(AtomVM *vm)
+{
+    if (vm->active++ == 0)
+    {
+        vm_clear(vm);
+        vm->remaining = vm->config.instruction_limit;
+        vm_prepare_stack(vm);
+    }
+}
+
+void vm_end(AtomVM *vm, AtomStatus status)
+{
+    if (--vm->active == 0 && status == ATOM_INTERRUPTED)
+    {
+        atomic_store_explicit(&vm->interrupted, false, memory_order_relaxed);
     }
 }
 

@@ -1,0 +1,37 @@
+use ffi
+use os
+use task
+
+func descend(depth):
+    if depth == 0:
+        return 1
+    return descend(depth - 1) + 1
+
+func suspend(depth):
+    yield 0
+    return descend(depth)
+
+func foreign(depth):
+    library = ffi.load(os.args[0])
+    invoke = ffi.bind(library, 'invoke', [ptr, i64], i64)
+    callback = null
+    func recurse(depth):
+        if depth == 0:
+            return 1
+        return invoke(callback, depth - 1) + 1
+    callback = ffi.callback(recurse, [i64], i64)
+    try:
+        return invoke(callback, depth)
+    finally:
+        ffi.free(callback)
+        ffi.close(library)
+
+depth = stack_depth()
+kind = stack_kind()
+if kind == 1:
+    stream = create(coroutine, suspend, depth)
+    assert(task.resume(stream) == 0)
+    return task.resume(stream)
+if kind == 2:
+    return foreign(depth)
+return descend(depth)

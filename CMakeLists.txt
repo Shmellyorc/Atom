@@ -123,8 +123,10 @@ set(atom_sources
     src/vm/collections.c
     src/vm/diagnostic.c
     src/vm/execute.c
+    src/vm/method.c
     src/vm/module.c
     src/vm/record.c
+    src/vm/stack.c
 )
 if(WIN32)
     list(APPEND atom_sources src/common/windows_entry.c)

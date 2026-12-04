@@ -62,6 +62,7 @@ struct AtomVM
     size_t native_module_count;
     atomic_bool interrupted;
     uint64_t remaining;
+    uintptr_t stack_limit;
     uint32_t depth, active;
     AtomValue raised;
     bool has_raised;

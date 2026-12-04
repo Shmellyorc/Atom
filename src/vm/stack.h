@@ -1,0 +1,29 @@
+#ifndef ATOM_VM_STACK_H
+#define ATOM_VM_STACK_H
+
+#include "vm.h"
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+
+static inline uintptr_t vm_stack_position(void)
+{
+    // Sanitizers can move local variables to a separate stack.
+#if defined(_MSC_VER)
+    return (uintptr_t)_AddressOfReturnAddress();
+#elif defined(__GNUC__) || defined(__clang__)
+    return (uintptr_t)__builtin_frame_address(0);
+#else
+    return 0;
+#endif
+}
+
+static inline bool vm_stack_available(const AtomVM *vm)
+{
+    return vm_stack_position() >= vm->stack_limit;
+}
+
+void vm_prepare_stack(AtomVM *vm);
+AtomStatus vm_stack_error(AtomVM *vm);
+
+#endif

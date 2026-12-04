@@ -1,4 +1,5 @@
 #include "coroutine.h"
+#include "vm/stack.h"
 
 typedef enum
 {
@@ -126,6 +127,10 @@ static AtomStatus resume_frames(AtomVM *vm, Frame *frame, bool cancelling, AtomV
 
 static AtomStatus run_coroutine(AtomVM *vm, Coroutine *coroutine, bool cancelling, AtomValue *out)
 {
+    if (!vm_stack_available(vm))
+    {
+        return vm_stack_error(vm);
+    }
     bool initial = coroutine->state == READY;
     Coroutine *saved = vm->coroutine;
     Frame *caller = vm->frame;

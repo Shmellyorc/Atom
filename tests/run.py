@@ -153,12 +153,15 @@ def installed_sdk(build, work, env, compiler, cache, sanitizers):
     command(atom, "emit-c", ROOT / "examples" / "config.atom", "-o", generated, env=env)
     dispatch = work / "dispatch-fixture.c"
     command(atom, "emit-c", TESTS / "dispatch-guarantees.atom", "-o", dispatch, env=env)
+    stack = work / "stack-fixture.c"
+    command(atom, "emit-c", TESTS / "stack-limit.atom", "-o", stack, env=env)
     consumer = work / "consumer"
     flags = [f"-DCMAKE_C_FLAGS={SANITIZER_FLAGS}"] if sanitizers else []
     command("cmake", "-S", TESTS / "consumer", "-B", consumer, "-G", cache["CMAKE_GENERATOR"],
             f"-DCMAKE_BUILD_TYPE={config}", f"-DCMAKE_C_COMPILER={compiler}",
             f"-DCMAKE_PREFIX_PATH={sdk}", f"-DATOM_TEST_PACKAGE_VERSION={cache['CMAKE_PROJECT_VERSION']}",
             f"-DATOM_GENERATED_APP={generated}", f"-DATOM_GENERATED_DISPATCH={dispatch}",
+            f"-DATOM_GENERATED_STACK={stack}",
             f"-DATOM_TEST_THREADED={cache.get('ATOM_COMPUTED_GOTO', 'OFF')}", *flags, env=env)
     command("cmake", "--build", consumer, "--config", config, "--parallel", "2", env=env)
     products = consumer / "bin" / config
@@ -227,6 +230,10 @@ def main():
     for mode in (("vm", "jit", "aot") if jit else ("vm", "aot")):
         runner = "dispatch-aot" if mode == "aot" else "dispatch-vm"
         print(command(products / f"{runner}{EXE}", dispatch_source, mode, env=env)[0], flush=True)
+    for mode in (("vm", "jit", "aot") if jit else ("vm", "aot")):
+        runner = "stack-aot" if mode == "aot" else "stack-vm"
+        print(command(products / f"{runner}{EXE}", TESTS / "stack-limit.atom",
+                      products / f"ffi-fixture{LIBRARY}", mode, env=env)[0], flush=True)
     print(command(products / f"fusion-vm{EXE}", TESTS / "packed-cursors.atom", TESTS / "native-bindings.atom",
                   env=env)[0], flush=True)
     for name in ("language", "storage", "stdlib", "library-extra", "services", "stress", "packed-optimization",

@@ -83,23 +83,6 @@ void vm_trace(AtomVM *vm)
     vm->diagnostic.trace = trace.data;
 }
 
-void vm_begin(AtomVM *vm)
-{
-    if (vm->active++ == 0)
-    {
-        vm_clear(vm);
-        vm->remaining = vm->config.instruction_limit;
-    }
-}
-
-void vm_end(AtomVM *vm, AtomStatus status)
-{
-    if (--vm->active == 0 && status == ATOM_INTERRUPTED)
-    {
-        atomic_store_explicit(&vm->interrupted, false, memory_order_relaxed);
-    }
-}
-
 void atom_interrupt(AtomVM *vm)
 {
     if (vm)

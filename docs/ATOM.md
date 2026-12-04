@@ -7929,6 +7929,10 @@ Install the SDK as shown under [Install the toolchain](#install-the-toolchain). 
 
 A VM has one owning thread. Call `atom_thread_attach` on a host-created thread before using the API there. Release its Atom resources and call `atom_thread_detach` before leaving the thread. Different VMs can run on separate attached threads. To request cancellation from elsewhere use `atom_interrupt`, while ensuring the VM remains live. Roots keep managed values reachable from native heap data. Do not store an unrooted managed object solely in an unscanned external allocation.
 
+Atom's garbage collector manages script objects and keeps values referenced by active frames alive. The operating system provides a separate native stack for each thread. `AtomConfig.call_limit` limits logical call depth and defaults to 256. The default is intended for ordinary use. An embedding host can set a lower limit when it needs to cap recursion further.
+
+On Linux, macOS, and Windows, Atom also checks the remaining native stack when the operating system can report its bounds. If execution reaches the reserved margin, Atom returns `ATOM_LIMIT` with a native stack diagnostic. The logical limit still applies and provides the fallback when stack bounds are unavailable. The amount of native stack used at a given logical depth depends on the backend, the platform, and the host code already on the stack. Hosts that use deliberately small threads or reenter Atom from native callbacks can exercise those paths on their target builds to verify that the stack has room.
+
 ### Configuration and ABI types
 
 Pass a zero-initialized `AtomConfig` with the desired fields filled in. A null config also takes defaults. Passing the struct copies its configuration. Keep the callback contexts it references valid for every call that can use them, including worker or allocator finalization when applicable. These are host settings.
