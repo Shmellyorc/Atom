@@ -133,12 +133,15 @@ def installed_sdk(build, work, env, compiler, cache, sanitizers):
         print(command(sys.executable, TESTS / "lsp" / "metadata.py", env=env)[0], flush=True)
     generated = work / "config.c"
     command(atom, "emit-c", ROOT / "examples" / "config.atom", "-o", generated, env=env)
+    dispatch = work / "dispatch-fixture.c"
+    command(atom, "emit-c", TESTS / "dispatch-guarantees.atom", "-o", dispatch, env=env)
     consumer = work / "consumer"
     flags = [f"-DCMAKE_C_FLAGS={SANITIZER_FLAGS}"] if sanitizers else []
     command("cmake", "-S", TESTS / "consumer", "-B", consumer, "-G", cache["CMAKE_GENERATOR"],
             f"-DCMAKE_BUILD_TYPE={config}", f"-DCMAKE_C_COMPILER={compiler}",
             f"-DCMAKE_PREFIX_PATH={sdk}", f"-DATOM_TEST_PACKAGE_VERSION={cache['CMAKE_PROJECT_VERSION']}",
-            f"-DATOM_GENERATED_APP={generated}", *flags, env=env)
+            f"-DATOM_GENERATED_APP={generated}", f"-DATOM_GENERATED_DISPATCH={dispatch}",
+            f"-DATOM_TEST_THREADED={cache.get('ATOM_COMPUTED_GOTO', 'OFF')}", *flags, env=env)
     command("cmake", "--build", consumer, "--config", config, "--parallel", "2", env=env)
     products = consumer / "bin" / config
     print(command(products / f"embed-static{EXE}", env=env)[0], flush=True)
@@ -178,7 +181,7 @@ def main():
         work.mkdir()
     env = dict(os.environ, NO_PROXY="localhost,127.0.0.1,::1", no_proxy="localhost,127.0.0.1,::1")
     cache_text = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-    cache = dict(re.findall(r"^(CMAKE_[A-Z_]+|ATOM_BUILD_LSP):[^=]+=(.*)$", cache_text, re.MULTILINE))
+    cache = dict(re.findall(r"^(CMAKE_[A-Z_]+|ATOM_BUILD_LSP|ATOM_COMPUTED_GOTO):[^=]+=(.*)$", cache_text, re.MULTILINE))
     cc = options.cc or cache["CMAKE_C_COMPILER"]
     compiler = shutil.which(cc)
     if compiler is None:
@@ -202,6 +205,11 @@ def main():
                           encoding="ascii")
         command(atom, "run", target, "--vm", env=env)
     jit = LINUX and not options.no_jit
+    dispatch_source = TESTS / "dispatch-guarantees.atom"
+    for mode in (("vm", "jit", "aot") if jit else ("vm", "aot")):
+        runner = "dispatch-aot" if mode == "aot" else "dispatch-vm"
+        print(command(products / f"{runner}{EXE}", dispatch_source, mode, env=env)[0], flush=True)
+    print(command(products / f"fusion-vm{EXE}", env=env)[0], flush=True)
     for name in ("language", "storage", "stdlib", "library-extra", "services", "stress", "packed-optimization", "native-range"):
         conformance(atom, work, env, name, jit)
     conformance(atom, work, env, "tls", jit, tls_fixture(work, env))

@@ -291,9 +291,56 @@ bool packed_record_pair(AtomVM *vm, AtomValue input, const AtomValue *keys, Atom
     return true;
 }
 
+AtomStatus packed_chain_get(AtomVM *vm, AtomValue input, const AtomValue *keys, AtomValue *out)
+{
+    Packed *packed = (Packed *)input.as.object;
+    Layout *layout = NULL;
+    size_t offset = 0;
+    AtomStatus status = locate(vm, packed, keys[0], &layout, &offset);
+    if (status != ATOM_OK)
+    {
+        return status;
+    }
+    if (layout->field_count)
+    {
+        Field field;
+        if (!find_field(vm, layout, keys[1], &field))
+        {
+            return atom_error(vm, "unknown packed field");
+        }
+        return read_at(packed, field.layout, offset + field.offset, out);
+    }
+
+    AtomValue receiver;
+    status = read_at(packed, layout, offset, &receiver);
+    return status == ATOM_OK ? value_get(vm, receiver, keys[1], true, out) : status;
+}
+
+static unsigned char *f64_element(const Packed *packed, AtomValue key)
+{
+    if (key.type != ATOM_INT || !packed->sequence || packed->layout->primitive != D_F64)
+    {
+        return NULL;
+    }
+    uint64_t index = (uint64_t)key.as.integer;
+    if (!valid(packed) || index >= length_of(packed))
+    {
+        return NULL;
+    }
+    return packed->storage->data + packed->offset + (size_t)index * sizeof(double);
+}
+
 AtomStatus packed_get(AtomVM *vm, AtomValue input, AtomValue key, AtomValue *out)
 {
     Packed *packed = (Packed *)input.as.object;
+    const unsigned char *element = f64_element(packed, key);
+    if (element)
+    {
+        double value;
+        memcpy(&value, element, sizeof(value));
+        *out = (AtomValue){ .type = ATOM_FLOAT, .representation = ATOM_F64_REPRESENTATION, .as.real = value };
+        return ATOM_OK;
+    }
     if (key.type == ATOM_RANGE && packed->sequence)
     {
         Range *range = (Range *)key.as.object;
@@ -352,6 +399,15 @@ static AtomStatus write_at(AtomVM *vm, Layout *layout, unsigned char *data, Atom
 AtomStatus packed_set(AtomVM *vm, AtomValue input, AtomValue key, AtomValue value)
 {
     Packed *packed = (Packed *)input.as.object;
+    if (value.type == ATOM_FLOAT)
+    {
+        unsigned char *element = f64_element(packed, key);
+        if (element)
+        {
+            memcpy(element, &value.as.real, sizeof(value.as.real));
+            return ATOM_OK;
+        }
+    }
     Layout *layout = NULL;
     size_t offset = 0;
     AtomStatus status = locate(vm, packed, key, &layout, &offset);

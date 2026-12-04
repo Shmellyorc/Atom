@@ -1,5 +1,58 @@
 #include "frame.h"
 
+static AtomStatus member_chain(AtomVM *vm, AtomValue base, const AtomValue *keys, AtomValue *out)
+{
+    if (base.type == ATOM_PACKED)
+    {
+        return packed_chain_get(vm, base, keys, out);
+    }
+    AtomValue receiver;
+    AtomStatus status = value_get(vm, base, keys[0], true, &receiver);
+    return status == ATOM_OK ? value_get(vm, receiver, keys[1], true, out) : status;
+}
+
+AtomStatus vm_field_access(AtomVM *vm, Frame *frame, Word word)
+{
+    AtomValue *regs = frame->regs;
+    AtomValue *result = &regs[a_of(word)];
+    const AtomValue *base = &regs[b_of(word)];
+    const AtomValue *key = &regs[c_of(word)];
+    Op op = op_of(word);
+    if (base->type == VALUE_UNSET || key->type == VALUE_UNSET ||
+        (op == OP_TARGET_SET && result->type == VALUE_UNSET))
+    {
+        return atom_error(vm, "binding has no value yet");
+    }
+    if (op == OP_MEMBER_CHAIN)
+    {
+        return member_chain(vm, *base, key, result);
+    }
+    if (op == OP_MEMBER_TARGET)
+    {
+        return packed_field_target(vm, *base, *key, &frame->member_target, result);
+    }
+    Packed *target = &frame->member_target;
+    if (op == OP_TARGET_SET)
+    {
+        AtomStatus status;
+        if (target->storage)
+        {
+            status = packed_set(vm, value_object(ATOM_PACKED, target), *base, *key);
+        }
+        else
+        {
+            status = value_set(vm, *result, *base, *key);
+        }
+        target->storage = NULL;
+        return status;
+    }
+    if (target->storage)
+    {
+        return packed_get(vm, value_object(ATOM_PACKED, target), *key, result);
+    }
+    return value_get(vm, *base, *key, false, result);
+}
+
 static void update_double(unsigned char *left, const unsigned char *right, Op op)
 {
     double a, b;

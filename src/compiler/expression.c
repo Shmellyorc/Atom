@@ -115,11 +115,24 @@ static void collection(Emitter *e, Node *n, unsigned dest)
             if (item->kind != N_ENTRY)
             {
                 op = OP_TABLE;
+                capacity = 0;
                 break;
             }
+            if (capacity <= TABLE_EMBEDDED_ENTRIES)
+            {
+                ++capacity;
+            }
+        }
+        if (capacity > TABLE_EMBEDDED_ENTRIES)
+        {
+            capacity = 0;
         }
     }
-    emit_word(e, abx(capacity ? OP_ARRAY_RESERVE : op, dest, capacity), n->loc);
+    if (op == OP_ARRAY && capacity)
+    {
+        op = OP_ARRAY_RESERVE;
+    }
+    emit_word(e, abx(op, dest, capacity), n->loc);
     if (!n->body)
     {
         return;

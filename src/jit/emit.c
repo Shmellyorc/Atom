@@ -22,6 +22,7 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
     MIR_item_t tick = MIR_new_import(context, "atom_tick");
     MIR_item_t call = MIR_new_import(context, "atom_call");
     MIR_item_t access = MIR_new_import(context, "atom_access");
+    MIR_item_t iterate = MIR_new_import(context, "atom_iterate");
     MIR_item_t pair = MIR_new_import(context, "atom_record_pair");
     MIR_item_t span = MIR_new_import(context, "atom_packed_span");
     MIR_type_t pointer_type = MIR_T_P;
@@ -475,10 +476,15 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         }
         APPEND(slow);
         MIR_item_t helper = step;
-        if (op == OP_GET || op == OP_MEMBER || op == OP_METHOD || op == OP_SET)
+        if (op == OP_GET || op == OP_MEMBER || op == OP_METHOD || op == OP_SET ||
+            (op >= OP_MEMBER_CHAIN && op <= OP_TARGET_SET))
         {
             // Keep native array indexing above and use the shared helper when its guard fails.
             helper = access;
+        }
+        if (op == OP_NEXT || op == OP_NEXT_VALUE)
+        {
+            helper = iterate;
         }
         APPEND(MIR_new_call_insn(context, 5, REF(step_proto), REF(helper), next, frame, IMM(i)));
         if (i + 1 < code->length)

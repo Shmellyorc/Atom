@@ -128,6 +128,10 @@ instruction(Output *out, const Prototype *f, size_t pc, const AtomValue *hints, 
     case OP_MEMBER:
     case OP_METHOD:
     case OP_SET:
+    case OP_MEMBER_CHAIN:
+    case OP_MEMBER_TARGET:
+    case OP_TARGET_GET:
+    case OP_TARGET_SET:
         runtime_step(out, pc, f->length, "atom_native_access");
         break;
     case OP_RECORD_ADD:
@@ -190,7 +194,7 @@ instruction(Output *out, const Prototype *f, size_t pc, const AtomValue *hints, 
              "    goto l%zu;\n        }\n    }\n",
              a,
              pc + 1);
-        fallback(out, pc, f->length);
+        runtime_step(out, pc, f->length, "atom_native_iterate");
         break;
     case OP_NULL:
     case OP_LOAD:

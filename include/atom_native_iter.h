@@ -8,7 +8,8 @@ enum
 {
     ATOM_ITER_GENERIC,
     ATOM_ITER_RANGE,
-    ATOM_ITER_F64
+    ATOM_ITER_F64,
+    ATOM_ITER_ARRAY
 };
 enum
 {
@@ -20,7 +21,11 @@ typedef struct AtomNativeIterator
     AtomValue iterable;
     size_t index;
     int64_t next, start, end;
-    unsigned char *const *data;
+    union
+    {
+        unsigned char *const *data;
+        AtomValue *const *items;
+    };
     const size_t *length, *generation;
     size_t offset, expected_generation;
     unsigned mode;
@@ -31,7 +36,7 @@ ATOM_API unsigned char *atom_native_f64_span(const AtomValue *value, int64_t fir
 
 static inline bool atom_iter_fast(const AtomNativeIterator *iterator)
 {
-    return iterator->mode == ATOM_ITER_RANGE ||
+    return iterator->mode == ATOM_ITER_RANGE || iterator->mode == ATOM_ITER_ARRAY ||
            (iterator->mode == ATOM_ITER_F64 &&
             (!iterator->generation || *iterator->generation == iterator->expected_generation));
 }
@@ -59,14 +64,21 @@ static inline bool atom_iter_advance(AtomNativeIterator *iterator, AtomValue *ke
     else if (iterator->index < *iterator->length)
     {
         size_t index = iterator->index++;
-        double number;
-        memcpy(&number, *iterator->data + iterator->offset + index * sizeof(number), sizeof(number));
         if (key)
         {
             *key = atom_iter_key(index);
         }
-        *value =
-            (AtomValue){ .type = ATOM_FLOAT, .representation = ATOM_F64_REPRESENTATION, .as.real = number };
+        if (iterator->mode == ATOM_ITER_ARRAY)
+        {
+            *value = (*iterator->items)[index];
+        }
+        else
+        {
+            double number;
+            memcpy(&number, *iterator->data + iterator->offset + index * sizeof(number), sizeof(number));
+            *value =
+                (AtomValue){ .type = ATOM_FLOAT, .representation = ATOM_F64_REPRESENTATION, .as.real = number };
+        }
         return true;
     }
     if (key)

@@ -225,6 +225,14 @@ AtomStatus iterator_begin(AtomVM *vm, AtomValue value, Iterator *iter)
         iter->next = iter->start = range->start;
         iter->end = range->end;
     }
+    else if (value.type == ATOM_ARRAY)
+    {
+        const Table *array = (const Table *)value.as.object;
+        // Reload the buffer and length after changes to the array during iteration.
+        iter->mode = ATOM_ITER_ARRAY;
+        iter->items = &array->items;
+        iter->length = &array->length;
+    }
     else if (value.type == ATOM_PACKED)
     {
         const Packed *packed = (const Packed *)value.as.object;

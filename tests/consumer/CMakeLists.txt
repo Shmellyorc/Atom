@@ -26,8 +26,26 @@ set_target_properties(ffi-fixture native-extension PROPERTIES PREFIX "")
 add_executable(generated-app "${ATOM_GENERATED_APP}")
 target_link_libraries(generated-app PRIVATE Atom::Static)
 
+add_executable(dispatch-vm ../dispatch-guarantees.c)
+target_compile_options(dispatch-vm PRIVATE -UNDEBUG)
+target_link_libraries(dispatch-vm PRIVATE Atom::Static Threads::Threads)
+
+get_filename_component(atom_dispatch_directory "${ATOM_GENERATED_DISPATCH}" DIRECTORY)
+add_executable(dispatch-aot ../dispatch-guarantees.c)
+target_compile_definitions(dispatch-aot PRIVATE DISPATCH_AOT)
+target_compile_options(dispatch-aot PRIVATE -UNDEBUG)
+target_include_directories(dispatch-aot PRIVATE "${atom_dispatch_directory}")
+target_link_libraries(dispatch-aot PRIVATE Atom::Static Threads::Threads)
+
+add_executable(fusion-vm ../fusion-vm.c ../../src/vm/execute.c)
+target_include_directories(fusion-vm PRIVATE ../../src)
+target_compile_definitions(fusion-vm PRIVATE ATOM_TEST_FUSION
+    $<$<BOOL:${ATOM_TEST_THREADED}>:ATOM_COMPUTED_GOTO>)
+target_compile_options(fusion-vm PRIVATE -UNDEBUG)
+target_link_libraries(fusion-vm PRIVATE Atom::Static Threads::Threads)
+
 if(MINGW)
-    foreach(target embed-static embed-shared ffi-fixture native-extension generated-app)
+    foreach(target embed-static embed-shared ffi-fixture native-extension generated-app dispatch-vm dispatch-aot fusion-vm)
         target_link_options(${target} PRIVATE -static)
     endforeach()
 endif()

@@ -24,6 +24,11 @@ typedef struct
     AtomValue key, value;
 } Entry;
 
+enum
+{
+    TABLE_EMBEDDED_ENTRIES = 2
+};
+
 typedef struct TableIndex TableIndex;
 
 typedef struct
@@ -146,6 +151,7 @@ AtomValue value_descriptor(AtomValue value);
 AtomStatus value_convert(AtomVM *vm, Descriptor type, AtomValue value, AtomValue *out);
 
 AtomStatus table_new(AtomType type, AtomValue *out);
+AtomStatus table_small_dict(AtomValue *out);
 AtomStatus table_array_reserve(size_t capacity, AtomValue *out);
 AtomStatus table_array_copy(const AtomValue *items, size_t count, AtomValue *out);
 bool table_lookup(AtomValue table, AtomValue key, AtomValue *out);

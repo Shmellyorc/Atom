@@ -34,6 +34,7 @@ AtomStatus vm_run_frame(AtomVM *vm, Frame *frame, AtomValue *out);
 AtomStatus vm_spread(AtomVM *vm, AtomValue dest, AtomValue source);
 AtomStatus vm_join(AtomVM *vm, AtomValue list, AtomValue *out);
 AtomStatus vm_rest(AtomVM *vm, AtomValue source, size_t offset, AtomValue *out);
+AtomStatus vm_field_access(AtomVM *vm, Frame *frame, Word word);
 AtomStatus vm_record_update(AtomVM *vm, AtomValue base, const AtomValue *keys, Op op);
 AtomStatus vm_record_batch(AtomVM *vm, Frame *frame, unsigned iterator, unsigned item, unsigned count);
 void vm_sum_f64(AtomVM *vm, Iterator *iterator, AtomValue *sum, AtomValue *item);

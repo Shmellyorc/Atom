@@ -32,8 +32,8 @@ AtomStatus atom_disassemble(const AtomProgram *program, AtomWrite write, void *c
             Op op = op_of(w);
             line.length = 0;
             bool wide = op == OP_LOAD || op == OP_CLOSURE || op == OP_BUILTIN || op == OP_ARRAY_RESERVE ||
-                        (op >= OP_JUMP && op <= OP_JSET) || (op >= OP_IMPORT && op <= OP_TRY) ||
-                        (op >= OP_RECORD_ADD && op <= OP_RECORD_MUL);
+                        op == OP_DICT || (op >= OP_JUMP && op <= OP_JSET) ||
+                        (op >= OP_IMPORT && op <= OP_TRY) || (op >= OP_RECORD_ADD && op <= OP_RECORD_MUL);
             if (!buf_format(&line, "%5zu  %4u:%-3u  %-14s %3u ", j, loc.line, loc.column, names[op], a_of(w)) ||
                 !(wide ? buf_format(&line, "%5u\n", x_of(w))
                        : buf_format(&line, "%3u %3u\n", b_of(w), c_of(w))))

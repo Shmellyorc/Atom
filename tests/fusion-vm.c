@@ -1,0 +1,145 @@
+#include "vm/frame.h"
+#include <assert.h>
+#include <pthread.h>
+#include <stdio.h>
+
+typedef struct
+{
+    size_t visits;
+    bool interrupt;
+} FusionProbe;
+
+static FusionProbe probe;
+
+static void *interrupt_vm(void *context)
+{
+    atom_interrupt(context);
+    return NULL;
+}
+
+void atom_test_fused_read(AtomVM *vm, Frame *frame, size_t pc)
+{
+    ++probe.visits;
+    assert(pc == 2);
+    assert(frame->current == 1 && frame->pc == 2);
+    assert(frame->regs[2].type == ATOM_INT && frame->regs[2].as.integer == 42);
+    assert(frame->regs[3].type == VALUE_UNSET);
+    if (probe.interrupt)
+    {
+        pthread_t thread;
+        assert(pthread_create(&thread, NULL, interrupt_vm, vm) == 0);
+        assert(pthread_join(thread, NULL) == 0);
+    }
+}
+
+typedef struct
+{
+    AtomVM *vm;
+    Prototype code;
+    ProgramData program;
+    Function function;
+    Frame frame;
+    Prototype *functions[1];
+    Word words[4];
+    AtomValue registers[4], result;
+} Fixture;
+
+static void prepare(Fixture *test, uint64_t budget, bool accounting)
+{
+    static Location positions[] = { { 100, 1 }, { 101, 3 }, { 102, 5 }, { 103, 7 } };
+
+    test->vm = atom_vm_new(&(AtomConfig){ .instruction_limit = budget, .core_only = true });
+    assert(test->vm);
+    test->registers[0] = atom_int(42);
+    test->registers[1] = atom_int(99);
+    test->registers[2] = test->registers[3] = value_unset();
+    test->words[0] = abx(OP_JUMP, 0, 2);
+    test->words[1] = abc(OP_READ, 2, 0, 0);
+    test->words[2] = abc(OP_READ, 3, 1, 0);
+    test->words[3] = abc(OP_RETURN, 3, 0, 0);
+    test->code = (Prototype){ .name = "pair",
+                              .parent = UINT16_MAX,
+                              .registers = 4,
+                              .code = test->words,
+                              .locations = positions,
+                              .length = 4 };
+    test->functions[0] = &test->code;
+    test->program = (ProgramData){ .filename = "fusion.atom", .functions = test->functions, .count = 1 };
+    assert(bytecode_validate(test->vm, &test->program) == ATOM_OK);
+    test->function = (Function){ .program = &test->program, .prototype = &test->code };
+    test->frame = (Frame){ .function = &test->function, .regs = test->registers, .pc = 1 };
+    test->vm->frame = &test->frame;
+    atom_profile_enable(test->vm, accounting);
+    vm_begin(test->vm);
+    probe = (FusionProbe){ 0 };
+}
+
+static void finish(Fixture *test, AtomStatus status)
+{
+    vm_end(test->vm, status);
+    test->vm->frame = NULL;
+    atom_vm_free(test->vm);
+}
+
+static void verify_failure(
+    uint64_t budget, unsigned unset, bool interrupt, bool accounting, AtomStatus expected, unsigned line)
+{
+    Fixture test = { 0 };
+    prepare(&test, budget, accounting);
+    if (unset < 2)
+    {
+        test.registers[unset] = value_unset();
+    }
+    probe.interrupt = interrupt;
+
+    assert(vm_dispatch(test.vm, &test.frame, &test.result) == expected);
+    const AtomDiagnostic *error = atom_diagnostic(test.vm);
+    assert(error->line == line && error->column == (line == 101 ? 3 : 5));
+    assert(probe.visits == (line == 102 ? 1 : 0));
+    assert(test.registers[2].type == (line == 102 ? ATOM_INT : VALUE_UNSET));
+    assert(test.registers[3].type == VALUE_UNSET);
+
+    AtomProfile profile;
+    assert(atom_profile_read(test.vm, &profile));
+    unsigned instructions = unset == 1 ? 2 : 1;
+    assert(profile.instructions == (accounting ? instructions : 0));
+    finish(&test, expected);
+}
+
+static void verify_branch_target(void)
+{
+    Fixture test = { 0 };
+    prepare(&test, 0, true);
+    test.frame.pc = 0;
+    assert(vm_dispatch(test.vm, &test.frame, &test.result) == ATOM_OK);
+    assert(probe.visits == 0 && test.registers[2].type == VALUE_UNSET);
+    assert(test.result.type == ATOM_INT && test.result.as.integer == 99);
+    finish(&test, ATOM_OK);
+}
+
+static void verify_native_fallback(void)
+{
+    Fixture test = { 0 };
+    prepare(&test, 0, true);
+    AtomNativeFrame native = { .vm = test.vm, .frame = &test.frame, .result = &test.result };
+    assert(atom_native_step(&native, 1) == 2);
+    assert(probe.visits == 0 && test.registers[2].type == ATOM_INT && test.registers[3].type == VALUE_UNSET);
+    assert(atom_native_step(&native, 2) == 3);
+    assert(test.registers[3].type == ATOM_INT && test.registers[3].as.integer == 99);
+    AtomProfile profile;
+    assert(atom_profile_read(test.vm, &profile));
+    assert(profile.instructions == 2 && profile.runtime_steps == 2);
+    finish(&test, ATOM_OK);
+}
+
+int main(void)
+{
+    verify_failure(1, UINT_MAX, false, true, ATOM_LIMIT, 102);
+    verify_failure(0, 0, false, true, ATOM_RUNTIME_ERROR, 101);
+    verify_failure(0, 1, false, true, ATOM_RUNTIME_ERROR, 102);
+    verify_failure(0, UINT_MAX, true, false, ATOM_INTERRUPTED, 102);
+    verify_failure(0, UINT_MAX, true, true, ATOM_INTERRUPTED, 102);
+    verify_branch_target();
+    verify_native_fallback();
+    puts("Fused read boundaries, state, profiling, branch targets, and native fallback passed.");
+}

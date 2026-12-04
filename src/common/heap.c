@@ -1,6 +1,5 @@
 #include "common.h"
-#define GC_NO_THREAD_REDIRECTS
-#include <gc.h>
+#include "gc_alloc.h"
 #include <stdatomic.h>
 
 struct HeapBudget
@@ -136,6 +135,12 @@ void *mem_alloc(size_t size)
 {
     return allocate(size, false);
 }
+void *mem_alloc_typed(size_t size, GC_descr descriptor)
+{
+    // Budgeted objects also carry a charge and its finalizer.
+    return active ? mem_alloc(size) : GC_malloc_explicitly_typed(size, descriptor);
+}
+
 void *mem_atomic(size_t size)
 {
     return allocate(size, true);

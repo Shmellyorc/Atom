@@ -1,10 +1,10 @@
 #include "runtime.h"
+#include "common/gc_alloc.h"
 #include "vm/vm.h"
 #include <math.h>
 
 enum
 {
-    TABLE_EMBEDDED_ENTRIES = 2,
     ARRAY_EMBEDDED_ITEMS = 8
 };
 
@@ -48,10 +48,8 @@ static bool index_of(AtomValue key, size_t *index)
     return true;
 }
 
-AtomStatus table_new(AtomType type, AtomValue *out)
+static AtomStatus table_value(AtomType type, Table *table, size_t embedded, AtomValue *out)
 {
-    size_t embedded = type == ATOM_ARRAY ? 0 : TABLE_EMBEDDED_ENTRIES;
-    Table *table = mem_alloc(sizeof(*table) + embedded * sizeof(Entry));
     if (!table)
     {
         return ATOM_NO_MEMORY;
@@ -63,6 +61,56 @@ AtomStatus table_new(AtomType type, AtomValue *out)
     }
     *out = value_object(type, table);
     return ATOM_OK;
+}
+
+AtomStatus table_new(AtomType type, AtomValue *out)
+{
+    size_t embedded = type == ATOM_ARRAY ? 0 : TABLE_EMBEDDED_ENTRIES;
+    Table *table = mem_alloc(sizeof(*table) + embedded * sizeof(Entry));
+    return table_value(type, table, embedded, out);
+}
+
+typedef struct
+{
+    Table table;
+    Entry entries[TABLE_EMBEDDED_ENTRIES];
+} SmallDictionary;
+
+static GC_descr small_dictionary_descriptor(void)
+{
+    static GC_descr descriptor;
+    static atomic_bool initialized;
+    static atomic_flag lock = ATOMIC_FLAG_INIT;
+    if (!atomic_load_explicit(&initialized, memory_order_acquire))
+    {
+        while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire))
+        {
+        }
+        if (!atomic_load_explicit(&initialized, memory_order_relaxed))
+        {
+            GC_word bitmap[GC_BITMAP_SIZE(SmallDictionary)] = { 0 };
+            GC_set_bit(bitmap, GC_WORD_OFFSET(SmallDictionary, table.items));
+            GC_set_bit(bitmap, GC_WORD_OFFSET(SmallDictionary, table.entries));
+            GC_set_bit(bitmap, GC_WORD_OFFSET(SmallDictionary, table.index));
+            for (unsigned i = 0; i < TABLE_EMBEDDED_ENTRIES; ++i)
+            {
+                size_t offset = i * GC_WORD_LEN(Entry);
+                GC_set_bit(bitmap, offset + GC_WORD_OFFSET(SmallDictionary, entries[0].key.as));
+                GC_set_bit(bitmap, offset + GC_WORD_OFFSET(SmallDictionary, entries[0].value.as));
+            }
+            descriptor = GC_make_descriptor(bitmap, GC_WORD_LEN(SmallDictionary));
+            atomic_store_explicit(&initialized, true, memory_order_release);
+        }
+        atomic_flag_clear_explicit(&lock, memory_order_release);
+    }
+    return descriptor;
+}
+
+AtomStatus table_small_dict(AtomValue *out)
+{
+    _Static_assert(offsetof(SmallDictionary, entries) == sizeof(Table), "inline entry layout must match");
+    Table *table = mem_alloc_typed(sizeof(SmallDictionary), small_dictionary_descriptor());
+    return table_value(ATOM_DICT, table, TABLE_EMBEDDED_ENTRIES, out);
 }
 
 AtomStatus table_array_reserve(size_t capacity, AtomValue *out)
@@ -255,9 +303,15 @@ bool table_lookup(AtomValue value, AtomValue key, AtomValue *out)
 void table_read_member(AtomVM *vm, AtomValue object, AtomValue key, AtomValue *out)
 {
     const Table *table = (const Table *)object.as.object;
-    if (key.type != ATOM_STRING || !table->index)
+    if (key.type != ATOM_STRING)
     {
         table_lookup(object, key, out);
+        return;
+    }
+    if (!table->index)
+    {
+        size_t index = linear_entry(table, key);
+        *out = index == SIZE_MAX ? atom_null() : table->entries[index].value;
         return;
     }
     const String *name = (const String *)key.as.object;

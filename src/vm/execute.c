@@ -3,6 +3,9 @@
 #ifdef ATOM_WITH_JIT
 #include "jit/jit.h"
 #endif
+#ifdef ATOM_TEST_FUSION
+void atom_test_fused_read(AtomVM *vm, Frame *frame, size_t pc);
+#endif
 
 static AtomStatus read_value(AtomVM *vm, AtomValue value, AtomValue *destination)
 {
@@ -168,6 +171,34 @@ static AtomStatus read_builtin(AtomVM *vm, const Frame *frame, AtomValue key, At
     return ATOM_OK;
 }
 
+static inline AtomStatus advance_iterator(AtomVM *vm, Frame *frame, Word word)
+{
+    if (!frame->iterators)
+    {
+        return atom_error(vm, "uninitialized iterator");
+    }
+    Iterator *iterator = &frame->iterators[b_of(word)];
+    AtomValue *regs = frame->regs;
+    unsigned output = c_of(word);
+    AtomStatus status;
+    bool more;
+    if (op_of(word) == OP_NEXT)
+    {
+        status = iterator_next(vm, iterator, &regs[output], &regs[output + 1], &more);
+    }
+    else
+    {
+        AtomValue item;
+        status = iterator_next(vm, iterator, NULL, &item, &more);
+        if (status == ATOM_OK && more)
+        {
+            regs[output] = item;
+        }
+    }
+    regs[a_of(word)] = (AtomValue){ .type = ATOM_BOOL, .as.boolean = more };
+    return status;
+}
+
 static AtomStatus dispatch(AtomVM *vm, Frame *frame, AtomValue *out, bool once)
 {
     const Prototype *proto = frame->function->prototype;
@@ -264,6 +295,15 @@ VM_CASE(MOVE)
     VM_NEXT();
 VM_CASE(READ)
     status = read_value(vm, r[B], &r[A]);
+    if (!once && status == ATOM_OK && pc < proto->length && op_of(proto->code[pc]) == OP_READ)
+    {
+        // Both reads keep their bytecode locations and use the normal instruction boundary.
+#ifdef ATOM_TEST_FUSION
+        atom_test_fused_read(vm, frame, pc);
+#endif
+        FETCH_OP();
+        status = read_value(vm, r[B], &r[A]);
+    }
     VM_NEXT();
 VM_CASE(LOCAL_GET)
     status = read_value(vm, frame->cells[B].value, &r[A]);
@@ -468,7 +508,7 @@ VM_CASE(ARRAY_RESERVE)
     status = table_array_reserve(X, &r[A]);
     VM_NEXT();
 VM_CASE(DICT)
-    status = table_new(ATOM_DICT, &r[A]);
+    status = X ? table_small_dict(&r[A]) : table_new(ATOM_DICT, &r[A]);
     VM_NEXT();
 VM_CASE(TABLE)
     status = table_new(ATOM_TABLE, &r[A]);
@@ -484,50 +524,28 @@ VM_CASE(SPREAD)
     status = vm_spread(vm, r[A], r[B]);
     VM_NEXT();
 VM_CASE(GET)
+    if (r[B].type == ATOM_ARRAY && r[C].type == ATOM_INT)
+    {
+        const Table *array = (const Table *)r[B].as.object;
+        uint64_t index = (uint64_t)r[C].as.integer;
+        if (index < array->length)
+        {
+            r[A] = array->items[index];
+            VM_NEXT();
+        }
+    }
+    status = get_registers(vm, r, word);
+    VM_NEXT();
 VM_CASE(MEMBER)
 VM_CASE(METHOD)
     status = get_registers(vm, r, word);
     VM_NEXT();
 VM_CASE(MEMBER_CHAIN)
-{
-    REQUIRE(B);
-    REQUIRE(C);
-    Packed cursor;
-    AtomValue receiver;
-    status = packed_field_target(vm, r[B], r[C], &cursor, &receiver);
-    if (status == ATOM_OK)
-    {
-        if (cursor.storage)
-        {
-            receiver = value_object(ATOM_PACKED, &cursor);
-        }
-        status = value_get(vm, receiver, r[C + 1], true, &r[A]);
-    }
-    VM_NEXT();
-}
 VM_CASE(MEMBER_TARGET)
-    REQUIRE(B);
-    REQUIRE(C);
-    status = packed_field_target(vm, r[B], r[C], &frame->member_target, &r[A]);
-    VM_NEXT();
 VM_CASE(TARGET_GET)
-{
-    REQUIRE(B);
-    REQUIRE(C);
-    AtomValue receiver = frame->member_target.storage ? value_object(ATOM_PACKED, &frame->member_target) : r[B];
-    status = value_get(vm, receiver, r[C], false, &r[A]);
-    VM_NEXT();
-}
 VM_CASE(TARGET_SET)
-{
-    REQUIRE(A);
-    REQUIRE(B);
-    REQUIRE(C);
-    AtomValue receiver = frame->member_target.storage ? value_object(ATOM_PACKED, &frame->member_target) : r[A];
-    status = value_set(vm, receiver, r[B], r[C]);
-    frame->member_target.storage = NULL;
+    status = vm_field_access(vm, frame, word);
     VM_NEXT();
-}
 VM_CASE(RECORD_ADD)
 VM_CASE(RECORD_SUB)
 VM_CASE(RECORD_MUL)
@@ -563,28 +581,7 @@ VM_CASE(ITER)
     VM_NEXT();
 VM_CASE(NEXT)
 VM_CASE(NEXT_VALUE)
-    if (!frame->iterators)
-    {
-        status = atom_error(vm, "uninitialized iterator");
-    }
-    else
-    {
-        bool more;
-        if (op == OP_NEXT)
-        {
-            status = iterator_next(vm, &frame->iterators[B], &r[C], &r[C + 1], &more);
-        }
-        else
-        {
-            AtomValue item;
-            status = iterator_next(vm, &frame->iterators[B], NULL, &item, &more);
-            if (status == ATOM_OK && more)
-            {
-                r[C] = item;
-            }
-        }
-        r[A] = (AtomValue){ .type = ATOM_BOOL, .as.boolean = more };
-    }
+    status = advance_iterator(vm, frame, word);
     VM_NEXT();
 VM_CASE(SUM_F64)
     if (frame->iterators)
@@ -837,15 +834,43 @@ int atom_native_access(AtomNativeFrame *native, unsigned pc)
     }
 
     Word instruction = frame->function->prototype->code[pc];
-    if (op_of(instruction) == OP_SET)
+    switch (op_of(instruction))
     {
+    case OP_SET:
         status = set_registers(vm, frame->regs, instruction);
-    }
-    else
-    {
+        break;
+    case OP_MEMBER_CHAIN:
+    case OP_MEMBER_TARGET:
+    case OP_TARGET_GET:
+    case OP_TARGET_SET:
+        status = vm_field_access(vm, frame, instruction);
+        break;
+    default:
         status = get_registers(vm, frame->regs, instruction);
+        break;
     }
 
+    if (status != ATOM_OK)
+    {
+        status = vm_accept_error(vm, frame, status);
+    }
+    return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
+}
+
+int atom_native_iterate(AtomNativeFrame *native, unsigned pc)
+{
+    AtomVM *vm = native->vm;
+    Frame *frame = native->frame;
+    if (vm->profile.enabled)
+    {
+        ++vm->profile.runtime_steps;
+    }
+    AtomStatus status = tick(vm, frame, pc);
+    if (status != ATOM_OK)
+    {
+        return -1 - (int)status;
+    }
+    status = advance_iterator(vm, frame, frame->function->prototype->code[pc]);
     if (status != ATOM_OK)
     {
         status = vm_accept_error(vm, frame, status);

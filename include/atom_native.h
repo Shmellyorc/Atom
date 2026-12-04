@@ -30,6 +30,7 @@ typedef int (*AtomNativeEntry)(AtomNativeFrame *);
 ATOM_API int atom_native_step(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_call(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_access(AtomNativeFrame *frame, unsigned pc);
+ATOM_API int atom_native_iterate(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_binding(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_return(AtomNativeFrame *frame, unsigned pc, AtomValue value);
 ATOM_API int atom_native_tick(AtomNativeFrame *frame, unsigned pc);

@@ -1,0 +1,38 @@
+func calculate(stop):
+    state = {total = 0}
+    for row in 0..stop:
+        if row % 9 == 0:
+            continue
+        for col in 0..7:
+            if col == 6:
+                break
+            state.total += (row * 3 + col) % 31
+        if row % 4 == 0:
+            checkpoint(row)
+    return state.total
+
+func throw_marker():
+    throw 'dispatch marker'
+
+func cleanup_order():
+    events = []
+    try:
+        try:
+            throw_marker()
+        finally:
+            add(events, 'inner cleanup')
+    catch issue:
+        add(events, issue)
+    finally:
+        add(events, 'outer cleanup')
+    return events
+
+func error_trace():
+    return throw_marker()
+
+scenario = dispatch_case()
+if scenario == 0:
+    return calculate(6000)
+if scenario == 1:
+    return cleanup_order()
+return error_trace()

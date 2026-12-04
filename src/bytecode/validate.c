@@ -38,13 +38,14 @@ static bool operand_valid(const ProgramData *p, size_t index, const Prototype *f
                p->functions[x]->parent == index;
     case OP_NULL:
     case OP_ARRAY:
-    case OP_DICT:
     case OP_TABLE:
     case OP_RETURN:
     case OP_CATCH:
     case OP_THROW:
     case OP_RETHROW:
         return a < registers && x == 0;
+    case OP_DICT:
+        return a < registers && x <= TABLE_EMBEDDED_ENTRIES;
     case OP_ARRAY_RESERVE:
         return a < registers && x > 0;
     case OP_YIELD:
