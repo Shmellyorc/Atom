@@ -6,9 +6,11 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests"
@@ -81,6 +83,89 @@ def native_bindings(atom, work, env, jit):
             assert all(f"at {frame} (" in error for frame in frames), error
 
 
+def build_control(atom, work, env, package, resource):
+    driver = work / f"build-control{EXE}"
+    command(env["ATOM_CC"], "-std=c17", str(TESTS / "build-control.c"), "-o", driver, env=env)
+    serial = work / "serial.atom"
+    serial.write_text("print('serial')\n", encoding="ascii")
+
+    def running(pid):
+        if WINDOWS:
+            import ctypes
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.OpenProcess.restype = ctypes.c_void_p
+            handle = kernel.OpenProcess(0x00100000, False, pid)
+            if not handle:
+                return ctypes.get_last_error() != 87
+            handle = ctypes.c_void_p(handle)
+            try:
+                return kernel.WaitForSingleObject(handle, 0) != 0
+            finally:
+                kernel.CloseHandle(handle)
+        result = subprocess.run(("ps", "-o", "stat=", "-p", str(pid)), capture_output=True, text=True)
+        status = result.stdout.strip()
+        return status and not status.startswith("Z")
+
+    for stage in ("compiler-error", "link-error", "serial", "compile", "linger", "link"):
+        directory = work / f"build-{stage}"
+        directory.mkdir()
+        output = directory / f"output{EXE}"
+        output.write_bytes(b"previous executable")
+        unrelated = directory / "unrelated"
+        unrelated.write_bytes(b"keep")
+        options = dict(env, ATOM_CC=str(driver), ATOM_BUILD_TEST=stage)
+        source, resources = (serial, ()) if stage == "serial" else (package, ("--resource", f"title={resource}"))
+        args = (atom, "build", source, "-o", output, *resources)
+        if stage.endswith("-error"):
+            command(*args, cwd=directory, env=options, expected=1)
+        else:
+            launch = ({"creationflags": subprocess.CREATE_NEW_CONSOLE} if WINDOWS else
+                      {"start_new_session": True})
+            affinity = os.sched_getaffinity(0) if LINUX else None
+            if affinity:
+                os.sched_setaffinity(0, sorted(affinity)[:2])
+            try:
+                process = subprocess.Popen(args, cwd=directory, env=options, text=True,
+                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, **launch)
+            finally:
+                if affinity:
+                    os.sched_setaffinity(0, affinity)
+            markers = (("link.pid", "child-link.pid") if stage in ("serial", "link") else
+                       ("child-0.pid", "1.pid", "child-1.pid") if stage == "linger" else
+                       ("0.pid", "child-0.pid"))
+            if stage == "compile" and affinity and len(affinity) > 1:
+                markers += ("1.pid", "child-1.pid")
+            deadline = time.monotonic() + 10
+            while process.poll() is None and time.monotonic() < deadline:
+                if all((directory / name).is_file() and (directory / name).stat().st_size for name in markers):
+                    break
+                time.sleep(0.01)
+            else:
+                process.kill()
+                _, errors = process.communicate(timeout=35)
+                raise AssertionError(f"{stage} did not reach the compiler checkpoint\n{errors}")
+            if WINDOWS:
+                sender = subprocess.run((driver, "--interrupt", str(process.pid)), timeout=10,
+                                        creationflags=subprocess.DETACHED_PROCESS)
+                assert sender.returncode == 0, stage
+            else:
+                for _ in range(2):
+                    os.killpg(process.pid, signal.SIGINT)
+            _, errors = process.communicate(timeout=10)
+            assert process.returncode == 130 and "native build interrupted" in errors, (stage, errors)
+            pids = [int(marker.read_text()) for marker in directory.glob("*.pid")]
+            deadline = time.monotonic() + 3
+            while any(running(pid) for pid in pids) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert not any(running(pid) for pid in pids), (stage, pids)
+            if stage == "compile" and affinity:
+                assert not (directory / "2.pid").exists()
+        assert output.read_bytes() == b"previous executable"
+        assert unrelated.read_bytes() == b"keep"
+        assert not list(directory.glob(output.name + ".tmp.*"))
+    print("native build failures and interruption cleanup passed", flush=True)
+
+
 def packaging(atom, work, env):
     project = work / "project source"
     project.mkdir()
@@ -112,6 +197,7 @@ def packaging(atom, work, env):
                       "os.execv(sys.argv[1], sys.argv[1:])", atom)
         command(*launch, mode, project / "app.atom", "-o", work / f"{mode}{EXE}",
                 "--resource", f"title={asset}", env=env)
+    build_control(atom, work, env, project / "app.atom", asset)
     project.rename(work / "moved-project")
     standalone = dict(env, PATH="", ATOM_CC=str(work / "unavailable-compiler"))
     for mode in modes:

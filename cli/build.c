@@ -8,7 +8,6 @@
 #ifdef _WIN32
 #include "common/win_encoding.h"
 #else
-#include <signal.h>
 #include <unistd.h>
 #endif
 
@@ -123,15 +122,10 @@ static bool compile_objects(char *compiler,
 bool native_build(
     const AtomProgram *program, const AtomNativePackage *package, const char *output, bool strip, bool debug)
 {
-#ifndef _WIN32
-    // An inherited SIGCHLD ignore disposition can make the kernel reap our compilers.
-    struct sigaction children = { .sa_handler = SIG_DFL };
-    sigemptyset(&children.sa_mask);
-    if (sigaction(SIGCHLD, &children, NULL) != 0)
+    if (compiler_interrupted())
     {
         return false;
     }
-#endif
     char *source, *executable = NULL;
     FILE *file = file_temporary(output, &source);
     if (!file)
@@ -148,6 +142,7 @@ bool native_build(
     {
         ok = false;
     }
+    ok = ok && !compiler_interrupted();
     FILE *destination = ok ? file_temporary(output, &executable) : NULL;
     if (destination && fclose(destination))
     {
@@ -247,20 +242,13 @@ bool native_build(
     {
         ok = compiler_run(compiler, args);
     }
+    compiler_finish();
 #ifndef _WIN32
     if (ok)
     {
         ok = chmod(executable, 0755) == 0;
     }
 #endif
-    if (ok)
-    {
-        ok = file_replace(executable, output);
-    }
-    if (!ok && executable)
-    {
-        file_remove(executable);
-    }
     file_remove(source);
     for (unsigned i = 0; i < parts; ++i)
     {
@@ -273,6 +261,14 @@ bool native_build(
     for (size_t i = 0; i < COUNT; ++i)
     {
         free(resolved[i]);
+    }
+    if (ok)
+    {
+        ok = compiler_commit() && file_replace(executable, output);
+    }
+    if (!ok && executable)
+    {
+        file_remove(executable);
     }
     free(executable);
     free(source);

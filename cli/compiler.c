@@ -5,10 +5,53 @@
 #define _DARWIN_C_SOURCE
 #endif
 #include "build.h"
+#include "aot/partition.h"
+
+static CompilerProcess started[AOT_MAX_PARTITIONS + 1];
+static unsigned started_count;
+static bool interruptible, interrupted;
 
 #ifdef _WIN32
 #include "common/win_encoding.h"
 #include <string.h>
+
+static HANDLE compiler_job;
+static volatile LONG cancel_requested;
+
+static BOOL WINAPI console_interrupt(DWORD code)
+{
+    if (code != CTRL_C_EVENT && code != CTRL_BREAK_EVENT)
+    {
+        return FALSE;
+    }
+    InterlockedExchange(&cancel_requested, 1);
+    return TRUE;
+}
+
+bool compiler_prepare(void)
+{
+    compiler_job = CreateJobObjectW(NULL, NULL);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = { 0 };
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!compiler_job ||
+        !SetInformationJobObject(compiler_job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
+        !SetConsoleCtrlHandler(console_interrupt, TRUE))
+    {
+        return false;
+    }
+    SetConsoleCtrlHandler(NULL, FALSE);
+    interruptible = true;
+    return true;
+}
+
+bool compiler_interrupted(void)
+{
+    if (interruptible && InterlockedCompareExchange(&cancel_requested, 0, 0))
+    {
+        interrupted = true;
+    }
+    return interrupted;
+}
 
 static wchar_t *command_line(char *const args[])
 {
@@ -74,6 +117,10 @@ unsigned compiler_parallelism(void)
 
 bool compiler_start(const char *compiler, char *const args[], CompilerProcess *child)
 {
+    if (compiler_interrupted() || started_count == sizeof(started) / sizeof(*started))
+    {
+        return false;
+    }
     wchar_t *command = command_line(args);
     if (!command)
     {
@@ -81,35 +128,69 @@ bool compiler_start(const char *compiler, char *const args[], CompilerProcess *c
     }
     STARTUPINFOW startup = { .cb = sizeof(startup) };
     PROCESS_INFORMATION process;
-    bool started = CreateProcessW(NULL, command, NULL, NULL, TRUE, 0, NULL, NULL, &startup, &process);
+    bool created = CreateProcessW(NULL,
+                                  command,
+                                  NULL,
+                                  NULL,
+                                  TRUE,
+                                  CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP,
+                                  NULL,
+                                  NULL,
+                                  &startup,
+                                  &process);
     free(command);
-    if (!started)
+    if (!created)
     {
         fprintf(stderr, "%s: could not start C compiler\n", compiler);
         return false;
     }
+    // Contain the compiler before it can spawn a child.
+    bool launched =
+        AssignProcessToJobObject(compiler_job, process.hProcess) && ResumeThread(process.hThread) != (DWORD)-1;
     CloseHandle(process.hThread);
+    if (!launched)
+    {
+        TerminateProcess(process.hProcess, ERROR_CANCELLED);
+        WaitForSingleObject(process.hProcess, INFINITE);
+        CloseHandle(process.hProcess);
+        fprintf(stderr, "%s: could not supervise C compiler\n", compiler);
+        return false;
+    }
     *child = process.hProcess;
+    started[started_count++] = *child;
     return true;
 }
 
 static bool compiler_exit(CompilerProcess child)
 {
     DWORD code;
-    bool ok = GetExitCodeProcess(child, &code) && code == 0;
-    CloseHandle(child);
-    return ok;
+    return GetExitCodeProcess(child, &code) && code == 0;
 }
 
-bool compiler_wait(const char *compiler, CompilerProcess child)
+void compiler_finish(void)
 {
-    (void)compiler;
-    if (WaitForSingleObject(child, INFINITE) == WAIT_OBJECT_0)
+    if (compiler_job)
     {
-        return compiler_exit(child);
+        if (TerminateJobObject(compiler_job, ERROR_CANCELLED))
+        {
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting;
+            while (
+                QueryInformationJobObject(
+                    compiler_job, JobObjectBasicAccountingInformation, &accounting, sizeof(accounting), NULL) &&
+                accounting.ActiveProcesses)
+            {
+                Sleep(1);
+            }
+        }
+        CloseHandle(compiler_job);
+        compiler_job = NULL;
     }
-    CloseHandle(child);
-    return false;
+    for (unsigned i = 0; i < started_count; ++i)
+    {
+        WaitForSingleObject(started[i], INFINITE);
+        CloseHandle(started[i]);
+    }
+    started_count = 0;
 }
 
 bool compiler_wait_next(const char *compiler,
@@ -118,21 +199,77 @@ bool compiler_wait_next(const char *compiler,
                         unsigned *finished)
 {
     (void)compiler;
-    DWORD slot = WaitForMultipleObjects(count, children, FALSE, INFINITE) - WAIT_OBJECT_0;
-    if (slot >= count)
+    while (!compiler_interrupted())
     {
-        return false;
+        DWORD result = WaitForMultipleObjects(count, children, FALSE, 25);
+        if (result == WAIT_TIMEOUT)
+        {
+            continue;
+        }
+        DWORD slot = result - WAIT_OBJECT_0;
+        if (slot >= count)
+        {
+            return false;
+        }
+        *finished = slot;
+        return compiler_exit(children[slot]);
     }
-    *finished = slot;
-    return compiler_exit(children[slot]);
+    return false;
 }
 #else
 #include <errno.h>
+#include <signal.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 #ifdef __linux__
 #include <sched.h>
 #endif
+
+static sigset_t build_signals, child_mask;
+
+static void child_exited(int signal_number)
+{
+    (void)signal_number;
+}
+
+bool compiler_prepare(void)
+{
+    // Initialize before creating the VM so collector threads inherit the blocked signals.
+    sigemptyset(&build_signals);
+    sigaddset(&build_signals, SIGINT);
+    sigaddset(&build_signals, SIGCHLD);
+    if (sigprocmask(SIG_BLOCK, &build_signals, &child_mask) != 0)
+    {
+        return false;
+    }
+    sigdelset(&child_mask, SIGINT);
+    sigdelset(&child_mask, SIGCHLD);
+    struct sigaction action = { .sa_handler = child_exited };
+    sigemptyset(&action.sa_mask);
+    // A caught SIGCHLD retains exit statuses and supplies a notification to sigwait.
+    if (sigaction(SIGCHLD, &action, NULL) != 0)
+    {
+        return false;
+    }
+    action.sa_handler = SIG_DFL;
+    if (sigaction(SIGINT, &action, NULL) != 0)
+    {
+        return false;
+    }
+    interruptible = true;
+    return true;
+}
+
+bool compiler_interrupted(void)
+{
+    sigset_t pending;
+    if (interruptible && sigpending(&pending) == 0 && sigismember(&pending, SIGINT) == 1)
+    {
+        interrupted = true;
+    }
+    return interrupted;
+}
 
 unsigned compiler_parallelism(void)
 {
@@ -150,6 +287,10 @@ unsigned compiler_parallelism(void)
 
 bool compiler_start(const char *compiler, char *const args[], CompilerProcess *child)
 {
+    if (compiler_interrupted() || started_count == sizeof(started) / sizeof(*started))
+    {
+        return false;
+    }
     pid_t pid = fork();
     if (pid < 0)
     {
@@ -157,40 +298,61 @@ bool compiler_start(const char *compiler, char *const args[], CompilerProcess *c
     }
     if (!pid)
     {
+        if (setpgid(0, 0) != 0 || sigprocmask(SIG_SETMASK, &child_mask, NULL) != 0)
+        {
+            _exit(126);
+        }
         execvp(compiler, args);
         _exit(127);
+    }
+    started[started_count++] = pid;
+    // Either the parent or child establishes the group before cancellation can use it.
+    if (setpgid(pid, pid) != 0 && errno != EACCES && errno != ESRCH)
+    {
+        kill(pid, SIGKILL);
+        return false;
     }
     *child = pid;
     return true;
 }
 
-static pid_t wait_child(pid_t child, int *result)
+void compiler_finish(void)
 {
-    pid_t waited;
-    do
+    if (started_count && compiler_interrupted())
     {
-        waited = waitpid(child, result, 0);
-    } while (waited < 0 && errno == EINTR);
-    return waited;
+        for (unsigned i = 0; i < started_count; ++i)
+        {
+            kill(-started[i], SIGTERM);
+        }
+        // Give the tools a short opportunity to release their own temporary files.
+        struct timespec grace = { .tv_nsec = 100 * 1000 * 1000 };
+        nanosleep(&grace, NULL);
+    }
+    for (unsigned i = 0; i < started_count; ++i)
+    {
+        // The unreaped leader keeps its ID reserved until the whole group has been signaled.
+        kill(-started[i], SIGKILL);
+    }
+    for (unsigned i = 0; i < started_count; ++i)
+    {
+        while (waitpid(started[i], NULL, 0) < 0 && errno == EINTR)
+        {
+        }
+    }
+    started_count = 0;
 }
 
-static bool compiler_exit(const char *compiler, int result)
+static bool compiler_exit(const char *compiler, const siginfo_t *result)
 {
-    if (!WIFEXITED(result))
+    if (result->si_code != CLD_EXITED)
     {
         return false;
     }
-    if (WEXITSTATUS(result) == 127)
+    if (result->si_status == 127)
     {
         fprintf(stderr, "%s: C compiler unavailable\n", compiler);
     }
-    return WEXITSTATUS(result) == 0;
-}
-
-bool compiler_wait(const char *compiler, CompilerProcess child)
-{
-    int result;
-    return wait_child(child, &result) > 0 && compiler_exit(compiler, result);
+    return result->si_status == 0;
 }
 
 bool compiler_wait_next(const char *compiler,
@@ -198,24 +360,53 @@ bool compiler_wait_next(const char *compiler,
                         unsigned count,
                         unsigned *finished)
 {
-    int result;
-    // Native build runs in the CLI, which only has compiler children at this point.
-    pid_t child = wait_child(-1, &result);
-    if (child < 0)
+    while (!compiler_interrupted())
     {
-        return false;
-    }
-    for (unsigned i = 0; i < count; ++i)
-    {
-        if (children[i] == child)
+        for (unsigned i = 0; i < count; ++i)
         {
-            *finished = i;
-            return compiler_exit(compiler, result);
+            siginfo_t result = { 0 };
+            int waited;
+            do
+            {
+                waited = waitid(P_PID, (id_t)children[i], &result, WEXITED | WNOHANG | WNOWAIT);
+            } while (waited < 0 && errno == EINTR);
+            if (waited < 0)
+            {
+                return false;
+            }
+            if (result.si_pid)
+            {
+                *finished = i;
+                return compiler_exit(compiler, &result);
+            }
+        }
+        int notification;
+        if (sigwait(&build_signals, &notification) != 0)
+        {
+            return false;
+        }
+        if (notification == SIGINT)
+        {
+            interrupted = true;
         }
     }
     return false;
 }
 #endif
+
+bool compiler_commit(void)
+{
+    bool ready = !compiler_interrupted();
+    // Publication is an atomic replacement. Interrupts after this point cannot undo it.
+    interruptible = false;
+    return ready;
+}
+
+bool compiler_wait(const char *compiler, CompilerProcess child)
+{
+    unsigned finished;
+    return compiler_wait_next(compiler, &child, 1, &finished);
+}
 
 bool compiler_run(const char *compiler, char *const args[])
 {

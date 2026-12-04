@@ -13,6 +13,10 @@ typedef pid_t CompilerProcess;
 
 bool native_build(
     const AtomProgram *program, const AtomNativePackage *package, const char *output, bool strip, bool debug);
+bool compiler_prepare(void);
+bool compiler_interrupted(void);
+void compiler_finish(void);
+bool compiler_commit(void);
 unsigned compiler_parallelism(void);
 bool compiler_start(const char *compiler, char *const args[], CompilerProcess *child);
 bool compiler_wait(const char *compiler, CompilerProcess child);

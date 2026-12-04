@@ -203,6 +203,19 @@ static int run_bundle(char *bytes, size_t length, int argc, char **argv)
 }
 #endif
 
+#ifdef ATOM_CLI_NATIVE
+static int native_build_exit(int status)
+{
+    compiler_finish();
+    if (compiler_interrupted())
+    {
+        fputs("error: native build interrupted\n", stderr);
+        return 130;
+    }
+    return status;
+}
+#endif
+
 static int atom_main(int argc, char **argv)
 {
 #ifdef ATOM_CLI_PUBLISH
@@ -401,6 +414,20 @@ static int atom_main(int argc, char **argv)
         free(bytes);
         return 1;
     }
+#ifdef ATOM_CLI_NATIVE
+    if (command == BUILD && !compiler_prepare())
+    {
+        fputs("error: cannot prepare native build process handling\n", stderr);
+        if (project)
+        {
+            project_free(&package.paths, explicit_paths);
+        }
+        free(options);
+        free(path);
+        free(bytes);
+        return native_build_exit(1);
+    }
+#endif
     AtomVM *vm = new_vm(jit, argc - index, argv + index, &package.paths, NULL);
     if (!vm)
     {
@@ -412,6 +439,12 @@ static int atom_main(int argc, char **argv)
         free(options);
         free(path);
         free(bytes);
+#ifdef ATOM_CLI_NATIVE
+        if (command == BUILD)
+        {
+            return native_build_exit(1);
+        }
+#endif
         return 1;
     }
     if (command == FORMAT)
@@ -496,7 +529,14 @@ static int atom_main(int argc, char **argv)
             {
                 status = atom_diagnostic(vm)->status;
             }
-            if (!ok && status == ATOM_OK)
+            bool report_failure = !ok && status == ATOM_OK;
+#ifdef ATOM_CLI_NATIVE
+            if (command == BUILD && compiler_interrupted())
+            {
+                report_failure = false;
+            }
+#endif
+            if (report_failure)
             {
                 fprintf(stderr, "%s: cannot write application output\n", output);
             }
@@ -522,6 +562,12 @@ static int atom_main(int argc, char **argv)
     free(options);
     free(path);
     free(bytes);
+#ifdef ATOM_CLI_NATIVE
+    if (command == BUILD)
+    {
+        return native_build_exit(ok ? 0 : 1);
+    }
+#endif
     return ok ? 0 : 1;
 }
 
