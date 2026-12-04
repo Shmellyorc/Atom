@@ -122,7 +122,7 @@ static AtomStatus symbol(AtomVM *vm, void *ctx, size_t argc, const AtomValue *ar
     return status == ATOM_OK ? native_pointer(address, argv[0], false, NULL, out) : status;
 }
 
-static bool reusable_record(NativeType type)
+static bool flat_record_result(NativeType type)
 {
     const Layout *layout = type.layout;
     if (type.kind != D_COUNT || !layout->field_count || layout->elements || layout->size != type.abi->size)
@@ -133,7 +133,7 @@ static bool reusable_record(NativeType type)
     for (size_t i = 0; i < layout->field_count; ++i)
     {
         const Layout *field = layout->fields[i].layout;
-        if (field->field_count || field->elements)
+        if (field->field_count || field->elements || field->primitive > D_CHAR)
         {
             return false;
         }
@@ -198,8 +198,8 @@ static AtomStatus bind(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
     {
         return atom_error(vm, "libffi rejected the native signature");
     }
-    binding->reusable_record = reusable_record(binding->result);
-    if (binding->reusable_record)
+    binding->flat_record_result = flat_record_result(binding->result);
+    if (binding->flat_record_result)
     {
         vm->ffi_record_call = ffi_record_call;
     }

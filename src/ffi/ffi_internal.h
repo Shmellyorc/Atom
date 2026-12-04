@@ -44,7 +44,7 @@ typedef struct
     Library *library;
     void (*address)(void);
     NativeType result;
-    bool reusable_record;
+    bool flat_record_result;
     NativeType args[];
 } NativeBinding;
 

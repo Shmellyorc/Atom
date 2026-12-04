@@ -1,4 +1,5 @@
 #include "packed.h"
+#include "common/gc_alloc.h"
 #include "vm/vm.h"
 
 static bool valid(const Packed *packed)
@@ -584,6 +585,62 @@ AtomStatus packed_from_native(Layout *layout, const void *data, AtomValue *out)
         packed->storage->fixed = layout->elements != 0;
     }
     return status;
+}
+
+typedef struct
+{
+    Packed record;
+    PackedStorage storage;
+    unsigned char data[];
+} OwnedNativeRecord;
+
+static GC_descr owned_record_descriptor(void)
+{
+    static GC_descr descriptor;
+    static atomic_bool initialized;
+    static atomic_flag lock = ATOMIC_FLAG_INIT;
+    if (!atomic_load_explicit(&initialized, memory_order_acquire))
+    {
+        while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire))
+        {
+        }
+        if (!atomic_load_explicit(&initialized, memory_order_relaxed))
+        {
+            // The layout is the only reference outside this allocation.
+            GC_word bitmap[GC_BITMAP_SIZE(OwnedNativeRecord)] = { 0 };
+            GC_set_bit(bitmap, GC_WORD_OFFSET(OwnedNativeRecord, record.layout));
+            descriptor = GC_make_descriptor(bitmap, GC_WORD_LEN(OwnedNativeRecord));
+            atomic_store_explicit(&initialized, true, memory_order_release);
+        }
+        atomic_flag_clear_explicit(&lock, memory_order_release);
+    }
+    return descriptor;
+}
+
+AtomStatus packed_from_flat_native(AtomVM *vm, Layout *layout, const void *data, AtomValue *out)
+{
+    if (vm->heap || !GC_get_all_interior_pointers() || !layout->align ||
+        layout->align > _Alignof(OwnedNativeRecord) || offsetof(OwnedNativeRecord, data) % layout->align ||
+        layout->size > SIZE_MAX - sizeof(OwnedNativeRecord))
+    {
+        return packed_from_native(layout, data, out);
+    }
+    OwnedNativeRecord *allocation =
+        mem_alloc_typed(sizeof(*allocation) + layout->size, owned_record_descriptor());
+    if (!allocation)
+    {
+        return packed_from_native(layout, data, out);
+    }
+    // Storage and data are fixed interior pointers into this same allocation.
+    allocation->record =
+        (Packed){ .layout = layout, .storage = &allocation->storage, .length = 1, .owner = true };
+    allocation->storage.data = allocation->data;
+    allocation->storage.length = 1;
+    allocation->storage.capacity = 1;
+    atomic_init(&allocation->storage.pins, 0);
+    memcpy(allocation->data, data, layout->size);
+    *out = value_object(ATOM_PACKED, &allocation->record);
+    return ATOM_OK;
 }
 
 AtomStatus atom_packed_bytes(AtomVM *vm, AtomValue packed, void **bytes, size_t *length)

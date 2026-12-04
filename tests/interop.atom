@@ -56,6 +56,28 @@ func color_results(input):
 assert(rectangle_results(create(rectangle)) == 8128.0)
 assert(color_results(create(color)) == 8128)
 
+pair_value = ffi.bind(library, 'pair_value', [ptr], i32)
+address = ffi.address(library.pair_add(a, a))
+try:
+    runtime.collect()
+    assert(pair_value(address) == 200)
+finally:
+    ffi.free(address)
+
+make_envelope = ffi.bind(library, 'make_envelope', [pair], { tag = u32, pair = pair })
+view = make_envelope(a).pair
+runtime.collect()
+assert(view.api == 10 and view.value == 100)
+
+wide_record = {}
+for i in 0..16:
+    wide_record['v{i}'] = u64
+make_wide_record = ffi.bind(library, 'make_wide_record', [u64], wide_record)
+wide_records = [make_wide_record(21), make_wide_record(41)]
+runtime.collect()
+assert(wide_records[0].v0 == 21 and wide_records[0].v15 == 22)
+assert(wide_records[1].v0 == 41 and wide_records[1].v15 == 42)
+
 ffi.bind(library, 'set_output', [ptr], void)
 assert(type(ffi.symbol(library, 'set_output')) == ptr)
 owned = ffi.alloc(4)

@@ -71,6 +71,32 @@ FIXTURE_EXPORT Pair pair_add(Pair a, Pair b)
     return (Pair){ a.api + b.api, a.value + b.value };
 }
 
+FIXTURE_EXPORT int32_t pair_value(const Pair *pair)
+{
+    return pair->value;
+}
+
+typedef struct
+{
+    uint32_t tag;
+    Pair pair;
+} Envelope;
+
+FIXTURE_EXPORT Envelope make_envelope(Pair pair)
+{
+    return (Envelope){ 1, pair };
+}
+
+typedef struct
+{
+    uint64_t values[16];
+} WideRecord;
+
+FIXTURE_EXPORT WideRecord make_wide_record(uint64_t index)
+{
+    return (WideRecord){ .values = { [0] = index, [15] = index + 1 } };
+}
+
 typedef struct
 {
     float x, y, width, height;
