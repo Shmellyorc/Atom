@@ -293,7 +293,8 @@ AtomStatus bytecode_validate(AtomVM *vm, const ProgramData *program)
         }
         for (size_t pc = 0; pc < f->length; ++pc)
         {
-            if (!operand_valid(program, i, f, f->code[pc]))
+            Word word = f->code[pc];
+            if (!operand_valid(program, i, f, word))
             {
                 return vm_fail(vm,
                                ATOM_BYTECODE_ERROR,
@@ -314,5 +315,6 @@ AtomStatus bytecode_validate(AtomVM *vm, const ProgramData *program)
             bytecode_plan(f);
         }
     }
+    bytecode_plan_frames(program, !vm->heap);
     return ATOM_OK;
 }

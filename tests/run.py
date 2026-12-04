@@ -63,6 +63,23 @@ def native_execution(atom, work, env, jit):
         (work / "aot-machine-code.txt").write_text(listing + "\n")
 
 
+def native_bindings(atom, work, env, jit):
+    conformance(atom, work, env, "native-bindings", jit)
+    source = TESTS / "native-bindings.atom"
+    native = work / f"native-bindings-native{EXE}"
+    cases = (
+        (("uncaught",), "40:16", "binding has no value yet", ("read_value", "uncaught_binding")),
+        (("budget", "1"), "50:14", "instruction limit exceeded", ("budget_binding",)),
+        (("budget", "3"), "50:5", "instruction limit exceeded", ("budget_binding",)),
+        (("depth",), "90:26", "call depth limit exceeded", ("heap_recursive",)),
+    )
+    for args, position, message, frames in cases:
+        for runtime in ((atom, "run", source, "--vm", "--"), (native,)):
+            _, error = command(*runtime, *args, env=env, expected=1)
+            assert f"native-bindings.atom:{position}: error: {message}" in error, error
+            assert all(f"at {frame} (" in error for frame in frames), error
+
+
 def packaging(atom, work, env):
     project = work / "project source"
     project.mkdir()
@@ -209,13 +226,15 @@ def main():
     for mode in (("vm", "jit", "aot") if jit else ("vm", "aot")):
         runner = "dispatch-aot" if mode == "aot" else "dispatch-vm"
         print(command(products / f"{runner}{EXE}", dispatch_source, mode, env=env)[0], flush=True)
-    print(command(products / f"fusion-vm{EXE}", TESTS / "packed-cursors.atom", env=env)[0], flush=True)
+    print(command(products / f"fusion-vm{EXE}", TESTS / "packed-cursors.atom", TESTS / "native-bindings.atom",
+                  env=env)[0], flush=True)
     for name in ("language", "storage", "stdlib", "library-extra", "services", "stress", "packed-optimization",
                  "packed-cursors", "native-range"):
         conformance(atom, work, env, name, jit)
     conformance(atom, work, env, "tls", jit, tls_fixture(work, env))
     conformance(atom, work, env, "interop", jit,
                 (products / f"ffi-fixture{LIBRARY}", products / f"native-extension{LIBRARY}"))
+    native_bindings(atom, work, env, jit)
     native_execution(atom, work, env, jit)
     packaging(atom, work, env)
     cli(atom, work, env)

@@ -158,7 +158,7 @@ static AtomStatus run_frame(
         AtomValue regs[];
     } SuspendedFrame;
     Frame local_frame;
-    bool suspendable = vm->coroutine && vm->yield_barrier == 0;
+    bool suspendable = vm->coroutine && vm->yield_barrier == 0 && !proto->stack_frame_safe;
     AtomValue small[32];
     Frame *frame = &local_frame;
     AtomValue *regs = small;

@@ -1,0 +1,158 @@
+use os
+use runtime
+use task
+
+func counter(start):
+    value = [start]
+    func read_value():
+        return value
+    value = [value[0] + 2]
+    func step(delta):
+        value = [value[0] + delta]
+        yield value
+        return read_value()[0]
+    return [read_value, step]
+
+func caught_local():
+    func read_value():
+        return missing
+    try:
+        return missing
+    catch error:
+        assert(error == 'binding has no value yet')
+        missing = 19
+        return read_value()
+
+func caught_after_yield():
+    func nested():
+        yield 11
+        return missing
+    try:
+        nested()
+    catch error:
+        assert(error == 'binding has no value yet')
+        missing = 21
+        yield missing
+    return 37
+
+func uncaught_binding():
+    func read_value():
+        return missing
+    result = read_value()
+    missing = 23
+    return result
+
+func budget_binding(limit):
+    value = 7
+    func read_value():
+        return value
+    runtime.configure({instruction_limit = limit})
+    value += 1
+    return read_value()
+
+func stack_save(value):
+    func saved():
+        return value
+    return saved
+
+func save_during_stream():
+    yield stack_save([44])
+
+func stack_chain(n):
+    func stack_twice(n):
+        func stack_leaf(n):
+            return n + 1
+        return stack_leaf(n) + 1
+    return stack_twice(n) + 1
+
+func yield_chain():
+    yield stack_chain(10)
+
+func heap_direct():
+    func heap_direct_yield():
+        yield 31
+        return 32
+    return heap_direct_yield()
+
+func yielding_value():
+    yield 51
+    return 52
+
+func heap_forward(callback):
+    return callback()
+
+func heap_indirect_yield():
+    return heap_forward(yielding_value)
+
+func heap_recursive(n, tail):
+    if n == 0:
+        return tail()
+    return heap_recursive(n - 1, tail) + 1
+
+func heap_reassigned(selected, callback):
+    func initial():
+        return 5
+    target = initial
+    if selected:
+        target = callback
+    return target()
+
+func cancel_through_frames(log):
+    func pause():
+        try:
+            yield 59
+        finally:
+            log[0] += 1
+    try:
+        pause()
+    finally:
+        log[1] = log[0] + 1
+
+mode = get(os.args, 0, 'check')
+if mode == 'uncaught':
+    uncaught_binding()
+elif mode == 'budget':
+    budget_binding(convert(i64, get(os.args, 1, '1')))
+elif mode == 'depth':
+    runtime.configure({call_limit = 16})
+    bounded = create(coroutine, heap_recursive, 64, yielding_value)
+    task.resume(bounded)
+else:
+    runtime.profile(true)
+    before = runtime.profile().instructions
+    pair = counter(8)
+    read_value = pair[0]
+    advance = pair[1]
+    first = read_value()
+    left = create(coroutine, advance, 5)
+    right = create(coroutine, advance, 7)
+    assert(task.resume(left)[0] == 15)
+    assert(task.resume(right)[0] == 22)
+    runtime.collect()
+    assert(task.resume(left) == 22 and task.resume(right) == 22)
+    assert(first[0] == 10 and read_value()[0] == 22)
+    assert(caught_local() == 19)
+    nested = create(coroutine, caught_after_yield)
+    assert(task.resume(nested) == 11)
+    runtime.collect()
+    assert(task.resume(nested) == 21 and task.resume(nested) == 37)
+    stream = create(coroutine, save_during_stream)
+    escaped = task.resume(stream)
+    runtime.collect()
+    assert(escaped()[0] == 44)
+    assert(task.resume(create(coroutine, yield_chain)) == 13)
+    direct = create(coroutine, heap_direct)
+    assert(task.resume(direct) == 31 and task.resume(direct) == 32)
+    indirect = create(coroutine, heap_indirect_yield)
+    assert(task.resume(indirect) == 51 and task.resume(indirect) == 52)
+    recursive = create(coroutine, heap_recursive, 8, yielding_value)
+    assert(task.resume(recursive) == 51)
+    runtime.collect()
+    assert(task.resume(recursive) == 60)
+    reassigned = create(coroutine, heap_reassigned, true, yielding_value)
+    assert(task.resume(reassigned) == 51 and task.resume(reassigned) == 52)
+    log = [0, 0]
+    cancelled = create(coroutine, cancel_through_frames, log)
+    assert(task.resume(cancelled) == 59 and task.cancel(cancelled))
+    assert(log[0] == 1 and log[1] == 2)
+    print('native bindings passed', runtime.profile().instructions - before)

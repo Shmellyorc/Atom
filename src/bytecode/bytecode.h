@@ -101,7 +101,7 @@ struct Prototype
     const char *name;
     uint16_t parent, index;
     uint8_t registers, parameters, required, cells, capture_count, iterators;
-    bool variadic, receiver;
+    bool variadic, receiver, stack_frame_safe;
     uint8_t *parameter_cells;
     Word *code;
     const uint8_t *instruction_plan;
@@ -128,6 +128,7 @@ struct AtomProgram
 
 AtomStatus bytecode_validate(AtomVM *vm, const ProgramData *program);
 void bytecode_plan(Prototype *function);
+void bytecode_plan_frames(const ProgramData *program, bool analyze_calls);
 AtomStatus program_handle(AtomVM *vm, ProgramData *data, AtomProgram **result);
 AtomStatus bytecode_binary(AtomVM *vm, Op op, AtomValue a, AtomValue b, AtomValue *out);
 AtomStatus bytecode_unary(AtomVM *vm, Op op, AtomValue a, AtomValue *out);

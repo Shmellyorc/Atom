@@ -165,7 +165,28 @@ static void verify_cursor_plan(const ProgramData *program)
     assert(checked == 10);
 }
 
-static void verify_plans_after_decode(const char *path)
+static void verify_frame_plans(const ProgramData *program)
+{
+    unsigned checked = 0;
+    for (size_t i = 0; i < program->count; ++i)
+    {
+        const Prototype *function = program->functions[i];
+        bool stack = !strncmp(function->name, "stack_", 6);
+        if (!stack && strncmp(function->name, "heap_", 5))
+        {
+            continue;
+        }
+        if (function->stack_frame_safe != stack)
+        {
+            fprintf(stderr, "unexpected suspension plan for %s\n", function->name);
+        }
+        assert(function->stack_frame_safe == stack);
+        ++checked;
+    }
+    assert(checked == 10);
+}
+
+static void verify_plans_after_decode(const char *path, void (*verify)(const ProgramData *))
 {
     char *text;
     size_t length;
@@ -174,11 +195,11 @@ static void verify_plans_after_decode(const char *path)
     assert(vm);
     AtomProgram *program, *decoded;
     assert(atom_compile(vm, &(AtomSource){ path, text, length }, &program) == ATOM_OK);
-    verify_cursor_plan(program->data);
+    verify(program->data);
     Buffer bytes = { 0 };
     assert(atom_encode(program, save_bytecode, &bytes) == ATOM_OK);
     assert(atom_decode(vm, bytes.data, bytes.length, &decoded) == ATOM_OK);
-    verify_cursor_plan(decoded->data);
+    verify(decoded->data);
     atom_program_free(decoded);
     atom_program_free(program);
     atom_vm_free(vm);
@@ -187,7 +208,7 @@ static void verify_plans_after_decode(const char *path)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 2);
+    assert(argc == 3);
     verify_failure(1, UINT_MAX, false, true, ATOM_LIMIT, 102);
     verify_failure(0, 0, false, true, ATOM_RUNTIME_ERROR, 101);
     verify_failure(0, 1, false, true, ATOM_RUNTIME_ERROR, 102);
@@ -195,6 +216,7 @@ int main(int argc, char **argv)
     verify_failure(0, UINT_MAX, true, true, ATOM_INTERRUPTED, 102);
     verify_branch_target();
     verify_native_fallback();
-    verify_plans_after_decode(argv[1]);
-    puts("Fused read boundaries and packed cursor plans passed.");
+    verify_plans_after_decode(argv[1], verify_cursor_plan);
+    verify_plans_after_decode(argv[2], verify_frame_plans);
+    puts("Fused read boundaries, packed cursor plans, and suspension analysis passed.");
 }

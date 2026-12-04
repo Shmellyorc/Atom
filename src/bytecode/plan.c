@@ -102,6 +102,85 @@ static Registers registers(Word word)
     }
 }
 
+static bool direct_calls_keep_stack(const ProgramData *program, const Prototype *function)
+{
+    uint8_t *entries = native_entry_points(function);
+    if (!entries)
+    {
+        return false;
+    }
+    uint16_t targets[UINT8_MAX + 1] = { 0 };
+    bool safe = true;
+    for (size_t pc = 0; safe && pc < function->length; ++pc)
+    {
+        Word word = function->code[pc];
+        Op op = op_of(word);
+        // Discard straight-line facts on control-flow joins and exceptional entries.
+        if ((entries[pc] & NATIVE_BRANCH) || op == OP_CATCH)
+        {
+            memset(targets, 0, sizeof(targets));
+        }
+        unsigned a = a_of(word), b = b_of(word);
+        switch (op)
+        {
+        case OP_CLOSURE:
+            targets[a] = (uint16_t)x_of(word);
+            break;
+        case OP_MOVE:
+        case OP_READ:
+            targets[a] = targets[b];
+            break;
+        case OP_CALL:
+            safe = targets[b] && program->functions[targets[b]]->stack_frame_safe;
+            targets[a] = 0;
+            break;
+        default:
+        {
+            Registers use = registers(word);
+            if (!use.known || op == OP_METHOD || op == OP_SUM_F64 || op == OP_RECORD_BATCH)
+            {
+                // These operations can overwrite registers beyond the single tracked output.
+                memset(targets, 0, sizeof(targets));
+            }
+            else
+            {
+                targets[use.output] = 0;
+            }
+            break;
+        }
+        }
+    }
+    mem_free(entries);
+    return safe;
+}
+
+static bool stack_frame_safe(const ProgramData *program, const Prototype *function, bool analyze_calls)
+{
+    bool calls = false, creates_closure = false;
+    for (size_t pc = 0; pc < function->length; ++pc)
+    {
+        Op op = op_of(function->code[pc]);
+        if (op == OP_YIELD || op == OP_CALL_LIST || op == OP_CALL_METHOD || op == OP_IMPORT ||
+            op == OP_IMPORT_FILE)
+        {
+            return false;
+        }
+        calls |= op == OP_CALL;
+        creates_closure |= op == OP_CLOSURE;
+    }
+    return !calls || (analyze_calls && creates_closure && direct_calls_keep_stack(program, function));
+}
+
+void bytecode_plan_frames(const ProgramData *program, bool analyze_calls)
+{
+    // Validation restricts OP_CLOSURE to child prototypes, so their proof is complete before a parent uses it.
+    for (size_t i = program->count; i > 0; --i)
+    {
+        Prototype *function = program->functions[i - 1];
+        function->stack_frame_safe = stack_frame_safe(program, function, analyze_calls);
+    }
+}
+
 // Track aliases through the single-entry body. Only a packed receiver and a register copy may use a cursor.
 static bool cursor_body(
     const Prototype *function, const uint8_t *entries, size_t first, size_t end, unsigned item, bool *aliases)
