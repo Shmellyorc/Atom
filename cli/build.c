@@ -8,6 +8,7 @@
 #ifdef _WIN32
 #include "common/win_encoding.h"
 #else
+#include <signal.h>
 #include <unistd.h>
 #endif
 
@@ -122,6 +123,15 @@ static bool compile_objects(char *compiler,
 bool native_build(
     const AtomProgram *program, const AtomNativePackage *package, const char *output, bool strip, bool debug)
 {
+#ifndef _WIN32
+    // An inherited SIGCHLD ignore disposition can make the kernel reap our compilers.
+    struct sigaction children = { .sa_handler = SIG_DFL };
+    sigemptyset(&children.sa_mask);
+    if (sigaction(SIGCHLD, &children, NULL) != 0)
+    {
+        return false;
+    }
+#endif
     char *source, *executable = NULL;
     FILE *file = file_temporary(output, &source);
     if (!file)

@@ -103,7 +103,14 @@ def packaging(atom, work, env):
     asset.write_text("relocatable")
     modes = ("build", "publish") if LINUX or WINDOWS else ("build",)
     for mode in modes:
-        command(atom, mode, project / "app.atom", "-o", work / f"{mode}{EXE}",
+        launch = (atom,)
+        if mode == "build" and not WINDOWS:
+            # A POSIX parent can pass an ignored SIGCHLD disposition through exec.
+            launch = (sys.executable, "-c",
+                      "import os, signal, sys\n"
+                      "signal.signal(signal.SIGCHLD, signal.SIG_IGN)\n"
+                      "os.execv(sys.argv[1], sys.argv[1:])", atom)
+        command(*launch, mode, project / "app.atom", "-o", work / f"{mode}{EXE}",
                 "--resource", f"title={asset}", env=env)
     project.rename(work / "moved-project")
     standalone = dict(env, PATH="", ATOM_CC=str(work / "unavailable-compiler"))
