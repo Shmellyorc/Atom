@@ -171,7 +171,7 @@ static AtomStatus read_builtin(AtomVM *vm, const Frame *frame, AtomValue key, At
     return ATOM_OK;
 }
 
-static inline AtomStatus advance_iterator(AtomVM *vm, Frame *frame, Word word, bool single_step)
+static inline AtomStatus advance_iterator(AtomVM *vm, Frame *frame, Word word, bool indexed, bool single_step)
 {
     if (!frame->iterators)
     {
@@ -181,7 +181,6 @@ static inline AtomStatus advance_iterator(AtomVM *vm, Frame *frame, Word word, b
     AtomValue *regs = frame->regs;
     unsigned output = c_of(word);
     AtomValue item;
-    bool indexed = op_of(word) == OP_NEXT;
     AtomValue *key = indexed ? &regs[output] : NULL;
     AtomValue *value = indexed ? &regs[output + 1] : &item;
     AtomStatus status = ATOM_OK;
@@ -598,8 +597,10 @@ VM_CASE(ITER)
     }
     VM_NEXT();
 VM_CASE(NEXT)
+    status = advance_iterator(vm, frame, word, true, once);
+    VM_NEXT();
 VM_CASE(NEXT_VALUE)
-    status = advance_iterator(vm, frame, word, once);
+    status = advance_iterator(vm, frame, word, false, once);
     VM_NEXT();
 VM_CASE(SUM_F64)
     if (frame->iterators)
@@ -888,7 +889,8 @@ int atom_native_iterate(AtomNativeFrame *native, unsigned pc)
     {
         return -1 - (int)status;
     }
-    status = advance_iterator(vm, frame, frame->function->prototype->code[pc], false);
+    Word word = frame->function->prototype->code[pc];
+    status = advance_iterator(vm, frame, word, op_of(word) == OP_NEXT, false);
     if (status != ATOM_OK)
     {
         status = vm_accept_error(vm, frame, status);
