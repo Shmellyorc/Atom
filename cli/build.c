@@ -76,11 +76,12 @@ static bool compile_objects(char *compiler,
                             char **objects)
 {
     unsigned jobs = compiler_parallelism();
-    for (unsigned i = 0; i < parts;)
+    CompilerProcess children[AOT_MAX_PARTITIONS];
+    unsigned running = 0;
+    unsigned i = 0;
+    bool ok = true;
+    while (ok && (i < parts || running))
     {
-        CompilerProcess children[AOT_MAX_PARTITIONS];
-        unsigned running = 0;
-        bool ok = true;
         while (i < parts && running < jobs && ok)
         {
             FILE *object = file_temporary(output, &objects[i]);
@@ -100,19 +101,22 @@ static bool compile_objects(char *compiler,
                 ++i;
             }
         }
-        for (unsigned j = 0; j < running; ++j)
+        if (ok)
         {
-            if (!compiler_wait(compiler, children[j]))
+            unsigned finished = running;
+            ok = compiler_wait_next(compiler, children, running, &finished);
+            if (finished < running)
             {
-                ok = false;
+                children[finished] = children[--running];
             }
         }
-        if (!ok)
-        {
-            return false;
-        }
     }
-    return true;
+    // Wait for the remaining workers before removing any of their files.
+    for (unsigned j = 0; j < running; ++j)
+    {
+        compiler_wait(compiler, children[j]);
+    }
+    return ok;
 }
 
 bool native_build(

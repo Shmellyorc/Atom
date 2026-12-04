@@ -93,14 +93,38 @@ bool compiler_start(const char *compiler, char *const args[], CompilerProcess *c
     return true;
 }
 
+static bool compiler_exit(CompilerProcess child)
+{
+    DWORD code;
+    bool ok = GetExitCodeProcess(child, &code) && code == 0;
+    CloseHandle(child);
+    return ok;
+}
+
 bool compiler_wait(const char *compiler, CompilerProcess child)
 {
     (void)compiler;
-    DWORD code;
-    bool ok =
-        WaitForSingleObject(child, INFINITE) == WAIT_OBJECT_0 && GetExitCodeProcess(child, &code) && code == 0;
+    if (WaitForSingleObject(child, INFINITE) == WAIT_OBJECT_0)
+    {
+        return compiler_exit(child);
+    }
     CloseHandle(child);
-    return ok;
+    return false;
+}
+
+bool compiler_wait_next(const char *compiler,
+                        const CompilerProcess *children,
+                        unsigned count,
+                        unsigned *finished)
+{
+    (void)compiler;
+    DWORD slot = WaitForMultipleObjects(count, children, FALSE, INFINITE) - WAIT_OBJECT_0;
+    if (slot >= count)
+    {
+        return false;
+    }
+    *finished = slot;
+    return compiler_exit(children[slot]);
 }
 #else
 #include <errno.h>
@@ -140,15 +164,19 @@ bool compiler_start(const char *compiler, char *const args[], CompilerProcess *c
     return true;
 }
 
-bool compiler_wait(const char *compiler, CompilerProcess child)
+static pid_t wait_child(pid_t child, int *result)
 {
-    int result;
     pid_t waited;
     do
     {
-        waited = waitpid(child, &result, 0);
+        waited = waitpid(child, result, 0);
     } while (waited < 0 && errno == EINTR);
-    if (waited < 0 || !WIFEXITED(result))
+    return waited;
+}
+
+static bool compiler_exit(const char *compiler, int result)
+{
+    if (!WIFEXITED(result))
     {
         return false;
     }
@@ -157,6 +185,35 @@ bool compiler_wait(const char *compiler, CompilerProcess child)
         fprintf(stderr, "%s: C compiler unavailable\n", compiler);
     }
     return WEXITSTATUS(result) == 0;
+}
+
+bool compiler_wait(const char *compiler, CompilerProcess child)
+{
+    int result;
+    return wait_child(child, &result) > 0 && compiler_exit(compiler, result);
+}
+
+bool compiler_wait_next(const char *compiler,
+                        const CompilerProcess *children,
+                        unsigned count,
+                        unsigned *finished)
+{
+    int result;
+    // Native build runs in the CLI, which only has compiler children at this point.
+    pid_t child = wait_child(-1, &result);
+    if (child < 0)
+    {
+        return false;
+    }
+    for (unsigned i = 0; i < count; ++i)
+    {
+        if (children[i] == child)
+        {
+            *finished = i;
+            return compiler_exit(compiler, result);
+        }
+    }
+    return false;
 }
 #endif
 

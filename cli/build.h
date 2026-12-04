@@ -16,6 +16,11 @@ bool native_build(
 unsigned compiler_parallelism(void);
 bool compiler_start(const char *compiler, char *const args[], CompilerProcess *child);
 bool compiler_wait(const char *compiler, CompilerProcess child);
+/* On completion, sets finished to the slot even if that compiler failed. */
+bool compiler_wait_next(const char *compiler,
+                        const CompilerProcess *children,
+                        unsigned count,
+                        unsigned *finished);
 bool compiler_run(const char *compiler, char *const args[]);
 #endif
 
