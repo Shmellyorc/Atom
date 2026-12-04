@@ -145,8 +145,12 @@ AtomValue value_descriptor(AtomValue value);
 AtomStatus value_convert(AtomVM *vm, Descriptor type, AtomValue value, AtomValue *out);
 
 AtomStatus table_new(AtomType type, AtomValue *out);
+AtomStatus table_array_reserve(size_t capacity, AtomValue *out);
+AtomStatus table_array_copy(const AtomValue *items, size_t count, AtomValue *out);
 bool table_lookup(AtomValue table, AtomValue key, AtomValue *out);
 AtomStatus table_store(AtomVM *vm, AtomValue table, AtomValue key, AtomValue value);
+// On success, returns a value slot for a new text key, or NULL for an existing key.
+AtomStatus table_insert_text(AtomValue dict, AtomValue key, AtomValue **out);
 AtomStatus table_append(AtomVM *vm, AtomValue table, AtomValue value);
 AtomStatus table_delete(AtomVM *vm, AtomValue table, AtomValue key, AtomValue *out);
 void table_clear(AtomValue table);

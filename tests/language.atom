@@ -54,6 +54,24 @@ indexed[1] = 'equal integer'
 assert(indexed[1.0] == 'equal integer' and indexed[convert(u8, 1)] == 'equal integer')
 assert(null?.missing == null)
 
+// Deleting from a hashed dictionary preserves probe chains and insertion order.
+ordered = {}
+for i in 0..193:
+    ordered[i * 11] = i
+for i in 0..97:
+    key = i * 22
+    assert(remove(ordered, convert(f64, key)) == i * 2)
+    ordered[key] = i * 2
+    assert(remove(ordered, -key - 1) == null)
+    assert(ordered[key] == i * 2)
+for i, key in collection.keys(ordered):
+    expected = 0
+    if i < 96:
+        expected = i * 2 + 1
+    else:
+        expected = (i - 96) * 2
+    assert(key == expected * 11 and ordered[key] == expected)
+
 // Closures, variadics, recursion, default parameters, and cleanup.
 func capture(initial):
     func next(delta = 1):

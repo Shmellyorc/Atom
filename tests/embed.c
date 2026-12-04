@@ -149,6 +149,29 @@ static void exercise_heap_limits(void)
     atom_vm_free(small);
 }
 
+static AtomStatus builtin_value(AtomVM *vm, void *context, size_t count, const AtomValue *args, AtomValue *out)
+{
+    (void)vm;
+    (void)count;
+    (void)args;
+    *out = atom_int(*(const int *)context);
+    return ATOM_OK;
+}
+
+static void exercise_builtin_registration(AtomVM *vm)
+{
+    static int first = 17, second = 41;
+    AtomValue function, value;
+    assert(atom_register(vm, "host_value", builtin_value, &first) == ATOM_OK);
+    assert(evaluate(vm, "func read():\n    return host_value()\nreturn read\n", &function) == ATOM_OK);
+    for (size_t i = 0; i < 64; ++i)
+    {
+        assert(atom_call(vm, function, 0, NULL, &value) == ATOM_OK && value.as.integer == first);
+    }
+    assert(atom_register(vm, "host_value", builtin_value, &second) == ATOM_OK);
+    assert(atom_call(vm, function, 0, NULL, &value) == ATOM_OK && value.as.integer == second);
+}
+
 int main(void)
 {
     const char *names[] = { "runtime", "task" };
@@ -165,6 +188,7 @@ int main(void)
     exercise_decoders(vm);
     exercise_weak(vm);
     exercise_heap_limits();
+    exercise_builtin_registration(vm);
     atom_vm_free(vm);
 
     config.jit = true;
@@ -172,6 +196,7 @@ int main(void)
     assert(vm);
     assert(evaluate(vm, "n = 0\nwhile n >= 0:\n    n += 1\n", &value) == ATOM_LIMIT);
     assert(evaluate(vm, "return 4\n", &value) == ATOM_OK && value.as.integer == 4);
+    exercise_builtin_registration(vm);
     atom_vm_free(vm);
     puts("embedding, decoder mutations, and weak references passed");
 }

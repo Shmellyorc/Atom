@@ -386,6 +386,10 @@ AtomStatus atom_register(AtomVM *vm, const char *name, AtomNative call, void *co
     if (status == ATOM_OK)
     {
         status = table_store(vm, vm->builtins, key, value);
+        if (status == ATOM_OK)
+        {
+            memset(vm->builtin_cache, 0, sizeof(vm->builtin_cache));
+        }
     }
     heap_enter(saved);
     return status;

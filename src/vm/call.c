@@ -178,11 +178,9 @@ static AtomStatus run_frame(
     }
     if (proto->variadic)
     {
-        AtomStatus status = table_new(ATOM_ARRAY, &regs[fixed]);
-        for (size_t i = fixed; i < argc && status == ATOM_OK; ++i)
-        {
-            status = table_append(vm, regs[fixed], args[i]);
-        }
+        size_t rest = argc - passed;
+        const AtomValue *items = rest ? args + passed : NULL;
+        AtomStatus status = table_array_copy(items, rest, &regs[fixed]);
         if (status != ATOM_OK)
         {
             return status;

@@ -125,6 +125,28 @@ static AtomStatus set_registers(AtomVM *vm, AtomValue *registers, Word instructi
     return value_set(vm, receiver, key, value);
 }
 
+static AtomStatus read_builtin(AtomVM *vm, const Frame *frame, AtomValue key, AtomValue *out)
+{
+    if (frame->function->program->interactive && vm->interactive.type == ATOM_DICT &&
+        table_lookup(vm->interactive, key, out))
+    {
+        return ATOM_OK;
+    }
+    const String *name = (const String *)key.as.object;
+    BuiltinCache *cached = &vm->builtin_cache[name->hash % (sizeof(vm->builtin_cache) / sizeof(*cached))];
+    if (cached->name == name)
+    {
+        *out = cached->value;
+        return ATOM_OK;
+    }
+    if (!table_lookup(vm->builtins, key, out))
+    {
+        return vm_fail(vm, ATOM_RUNTIME_ERROR, NULL, (Location){ 0 }, "unknown name '%s'", name->bytes);
+    }
+    *cached = (BuiltinCache){ .name = name, .value = *out };
+    return ATOM_OK;
+}
+
 static AtomStatus dispatch(AtomVM *vm, Frame *frame, AtomValue *out, bool once)
 {
     const Prototype *proto = frame->function->prototype;
@@ -237,16 +259,7 @@ VM_CASE(UP_SET)
     frame->function->captures[a]->value = r[b];
     VM_NEXT();
 VM_CASE(BUILTIN)
-    if (frame->function->program->interactive && vm->interactive.type == ATOM_DICT &&
-        table_lookup(vm->interactive, proto->constants[x], &r[a]))
-    {
-        VM_NEXT();
-    }
-    if (!table_lookup(vm->builtins, proto->constants[x], &r[a]))
-    {
-        String *name = (String *)proto->constants[x].as.object;
-        status = vm_fail(vm, ATOM_RUNTIME_ERROR, NULL, (Location){ 0 }, "unknown name '%s'", name->bytes);
-    }
+    status = read_builtin(vm, frame, proto->constants[x], &r[a]);
     VM_NEXT();
 VM_CASE(SESSION_STORE)
 VM_CASE(SESSION_CONST)

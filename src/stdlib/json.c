@@ -37,7 +37,7 @@ static AtomStatus from_json(AtomVM *vm, yyjson_val *node, unsigned depth, AtomVa
     }
     else if (yyjson_is_arr(node))
     {
-        AtomStatus status = table_new(ATOM_ARRAY, out);
+        AtomStatus status = table_array_reserve(yyjson_arr_size(node), out);
         yyjson_arr_iter iterator = yyjson_arr_iter_with(node);
         yyjson_val *element;
         while (status == ATOM_OK && (element = yyjson_arr_iter_next(&iterator)))
@@ -58,19 +58,20 @@ static AtomStatus from_json(AtomVM *vm, yyjson_val *node, unsigned depth, AtomVa
         yyjson_val *member;
         while (status == ATOM_OK && (member = yyjson_obj_iter_next(&iterator)))
         {
-            AtomValue key, child;
+            AtomValue key;
             status = atom_string(yyjson_get_str(member), yyjson_get_len(member), &key);
-            if (status == ATOM_OK && table_lookup(*out, key, &child))
+            AtomValue *slot;
+            if (status == ATOM_OK)
             {
-                return atom_error(vm, "duplicate JSON object key");
+                status = table_insert_text(*out, key, &slot);
             }
             if (status == ATOM_OK)
             {
-                status = from_json(vm, yyjson_obj_iter_get_val(member), depth + 1, &child);
-            }
-            if (status == ATOM_OK)
-            {
-                status = table_store(vm, *out, key, child);
+                if (!slot)
+                {
+                    return atom_error(vm, "duplicate JSON object key");
+                }
+                status = from_json(vm, yyjson_obj_iter_get_val(member), depth + 1, slot);
             }
         }
         return status;

@@ -43,12 +43,9 @@ static AtomStatus slice(AtomVM *vm, AtomValue value, Range range, AtomValue *out
         {
             return atom_error(vm, "array slice is out of bounds");
         }
-        AtomStatus status = table_new(ATOM_ARRAY, out);
-        for (int64_t i = range.start; status == ATOM_OK && i < range.end; ++i)
-        {
-            status = table_append(vm, *out, table->items[i]);
-        }
-        return status;
+        size_t length = (size_t)(range.end - range.start);
+        const AtomValue *items = length ? table->items + range.start : NULL;
+        return table_array_copy(items, length, out);
     }
     return atom_error(vm, "slice requires text or a sequential collection");
 }

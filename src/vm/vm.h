@@ -9,6 +9,12 @@ typedef struct Frame Frame;
 typedef struct Module Module;
 typedef struct
 {
+    const String *name;
+    AtomValue value;
+} BuiltinCache;
+
+typedef struct
+{
     const struct Layout *record;
     const String *key;
     struct Layout *field;
@@ -28,6 +34,7 @@ struct AtomVM
     HeapBudget *heap;
     AtomDiagnostic diagnostic;
     AtomValue builtins, interactive, interactive_constants;
+    BuiltinCache builtin_cache[16];
     PackedFieldCache packed_fields[8][2];
     PackedPairCache packed_pairs[8];
     Module *modules;

@@ -52,6 +52,39 @@ AtomStatus table_new(AtomType type, AtomValue *out)
     return ATOM_OK;
 }
 
+AtomStatus table_array_reserve(size_t capacity, AtomValue *out)
+{
+    if (capacity > INT64_MAX || capacity > SIZE_MAX / sizeof(AtomValue))
+    {
+        return ATOM_NO_MEMORY;
+    }
+    AtomStatus status = table_new(ATOM_ARRAY, out);
+    if (status != ATOM_OK || !capacity)
+    {
+        return status;
+    }
+    Table *table = (Table *)out->as.object;
+    table->items = mem_alloc(capacity * sizeof(*table->items));
+    if (!table->items)
+    {
+        return ATOM_NO_MEMORY;
+    }
+    table->capacity = capacity;
+    return ATOM_OK;
+}
+
+AtomStatus table_array_copy(const AtomValue *items, size_t count, AtomValue *out)
+{
+    AtomStatus status = table_array_reserve(count, out);
+    if (status == ATOM_OK && count)
+    {
+        Table *table = (Table *)out->as.object;
+        memcpy(table->items, items, count * sizeof(*items));
+        table->length = count;
+    }
+    return status;
+}
+
 AtomStatus atom_array(AtomValue *out)
 {
     mem_init();
@@ -163,13 +196,60 @@ bool table_lookup(AtomValue value, AtomValue key, AtomValue *out)
     return false;
 }
 
-static void erase_associative(Table *table, size_t index)
+static void close_slot(Table *table, size_t gap)
 {
+    size_t mask = table->slot_capacity - 1;
+    for (size_t next = (gap + 1) & mask; table->slots[next]; next = (next + 1) & mask)
+    {
+        size_t entry = table->slots[next] - 1;
+        size_t home = (size_t)key_hash(table->entries[entry].key) & mask;
+        // Move an entry only if its probe would pass through the gap.
+        if (((gap - home) & mask) < ((next - home) & mask))
+        {
+            table->slots[gap] = table->slots[next];
+            gap = next;
+        }
+    }
+    table->slots[gap] = 0;
+}
+
+static void erase_associative(Table *table, AtomValue key, AtomValue *out)
+{
+    size_t index;
+    if (table->slot_capacity)
+    {
+        size_t slot = slot_for(table, key);
+        if (!table->slots[slot])
+        {
+            return;
+        }
+        index = table->slots[slot] - 1;
+        close_slot(table, slot);
+    }
+    else
+    {
+        index = linear_entry(table, key);
+        if (index == SIZE_MAX)
+        {
+            return;
+        }
+    }
+    if (out)
+    {
+        *out = table->entries[index].value;
+    }
     --table->used;
     memmove(
         table->entries + index, table->entries + index + 1, (table->used - index) * sizeof(*table->entries));
     table->entries[table->used] = (Entry){ 0 };
-    reindex(table);
+    if (index != table->used)
+    {
+        // The slot index stores one-based offsets into the ordered entries.
+        for (size_t i = 0; i < table->slot_capacity; ++i)
+        {
+            table->slots[i] -= table->slots[i] > index + 1;
+        }
+    }
 }
 
 AtomStatus table_append(AtomVM *vm, AtomValue value, AtomValue item)
@@ -187,41 +267,14 @@ AtomStatus table_append(AtomVM *vm, AtomValue value, AtomValue item)
     }
     if (table->used)
     {
-        AtomValue key = atom_int((int64_t)table->length);
-        size_t index = entry_for(table, key);
-        if (index != SIZE_MAX)
-        {
-            erase_associative(table, index);
-        }
+        erase_associative(table, atom_int((int64_t)table->length), NULL);
     }
     table->items[table->length++] = item;
     return ATOM_OK;
 }
 
-AtomStatus table_store(AtomVM *vm, AtomValue value, AtomValue key, AtomValue item)
+static AtomStatus store_associative(Table *table, AtomValue key, AtomValue item, AtomValue **inserted)
 {
-    Table *table = (Table *)value.as.object;
-    size_t index;
-    if (dense(value) && index_of(key, &index))
-    {
-        if (index < table->length)
-        {
-            table->items[index] = item;
-            return ATOM_OK;
-        }
-        if (index == table->length && value.type == ATOM_TABLE)
-        {
-            return table_append(vm, value, item);
-        }
-    }
-    if (value.type == ATOM_ARRAY)
-    {
-        return atom_error(vm, "array index is out of bounds");
-    }
-    if (key.type == ATOM_FLOAT && isnan(key.as.real))
-    {
-        return atom_error(vm, "NaN cannot be a dictionary key");
-    }
     size_t slot = 0;
     size_t found;
     if (table->slot_capacity)
@@ -235,7 +288,14 @@ AtomStatus table_store(AtomVM *vm, AtomValue value, AtomValue key, AtomValue ite
     }
     if (found != SIZE_MAX)
     {
-        table->entries[found].value = item;
+        if (inserted)
+        {
+            *inserted = NULL;
+        }
+        else
+        {
+            table->entries[found].value = item;
+        }
         return ATOM_OK;
     }
     if (table->used >= INT64_MAX)
@@ -276,13 +336,50 @@ AtomStatus table_store(AtomVM *vm, AtomValue value, AtomValue key, AtomValue ite
         reindex(table);
         slot = slot_for(table, key);
     }
-    table->entries[table->used] = (Entry){ .key = key, .value = item };
+    Entry *entry = &table->entries[table->used];
+    *entry = (Entry){ .key = key, .value = item };
+    if (inserted)
+    {
+        *inserted = &entry->value;
+    }
     ++table->used;
     if (table->slot_capacity)
     {
         table->slots[slot] = table->used;
     }
     return ATOM_OK;
+}
+
+AtomStatus table_store(AtomVM *vm, AtomValue value, AtomValue key, AtomValue item)
+{
+    Table *table = (Table *)value.as.object;
+    size_t index;
+    if (dense(value) && index_of(key, &index))
+    {
+        if (index < table->length)
+        {
+            table->items[index] = item;
+            return ATOM_OK;
+        }
+        if (index == table->length && value.type == ATOM_TABLE)
+        {
+            return table_append(vm, value, item);
+        }
+    }
+    if (value.type == ATOM_ARRAY)
+    {
+        return atom_error(vm, "array index is out of bounds");
+    }
+    if (key.type == ATOM_FLOAT && isnan(key.as.real))
+    {
+        return atom_error(vm, "NaN cannot be a dictionary key");
+    }
+    return store_associative(table, key, item, NULL);
+}
+
+AtomStatus table_insert_text(AtomValue dict, AtomValue key, AtomValue **out)
+{
+    return store_associative((Table *)dict.as.object, key, atom_null(), out);
 }
 
 AtomStatus table_delete(AtomVM *vm, AtomValue value, AtomValue key, AtomValue *out)
@@ -305,12 +402,7 @@ AtomStatus table_delete(AtomVM *vm, AtomValue value, AtomValue key, AtomValue *o
     *out = atom_null();
     if (table->used)
     {
-        size_t found = entry_for(table, key);
-        if (found != SIZE_MAX)
-        {
-            *out = table->entries[found].value;
-            erase_associative(table, found);
-        }
+        erase_associative(table, key, out);
     }
     return ATOM_OK;
 }
