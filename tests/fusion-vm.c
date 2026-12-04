@@ -47,6 +47,7 @@ typedef struct
 static void prepare(Fixture *test, uint64_t budget, bool accounting)
 {
     static Location positions[] = { { 100, 1 }, { 101, 3 }, { 102, 5 }, { 103, 7 } };
+    static const uint8_t plan[4] = { [1] = PLAN_TEST_READ_PAIR };
 
     test->vm = atom_vm_new(&(AtomConfig){ .instruction_limit = budget, .core_only = true });
     assert(test->vm);
@@ -61,6 +62,7 @@ static void prepare(Fixture *test, uint64_t budget, bool accounting)
                               .parent = UINT16_MAX,
                               .registers = 4,
                               .code = test->words,
+                              .instruction_plan = plan,
                               .locations = positions,
                               .length = 4 };
     test->functions[0] = &test->code;
@@ -132,8 +134,60 @@ static void verify_native_fallback(void)
     finish(&test, ATOM_OK);
 }
 
-int main(void)
+static bool save_bytecode(void *context, const char *bytes, size_t length)
 {
+    return buf_write(context, bytes, length);
+}
+
+static void verify_cursor_plan(const ProgramData *program)
+{
+    unsigned checked = 0;
+    for (size_t i = 0; i < program->count; ++i)
+    {
+        const Prototype *function = program->functions[i];
+        bool borrowed = !strncmp(function->name, "borrowed_", 9);
+        if (!borrowed && strncmp(function->name, "owned_", 6))
+        {
+            continue;
+        }
+        bool planned = false;
+        for (size_t pc = 0; function->instruction_plan && pc < function->length; ++pc)
+        {
+            planned |= (function->instruction_plan[pc] & PLAN_BORROW_RECORD) != 0;
+        }
+        if (planned != borrowed)
+        {
+            fprintf(stderr, "unexpected cursor plan for %s\n", function->name);
+        }
+        assert(planned == borrowed);
+        ++checked;
+    }
+    assert(checked == 10);
+}
+
+static void verify_plans_after_decode(const char *path)
+{
+    char *text;
+    size_t length;
+    assert(atom_file_read(path, &text, &length));
+    AtomVM *vm = atom_vm_new(&(AtomConfig){ .core_only = true });
+    assert(vm);
+    AtomProgram *program, *decoded;
+    assert(atom_compile(vm, &(AtomSource){ path, text, length }, &program) == ATOM_OK);
+    verify_cursor_plan(program->data);
+    Buffer bytes = { 0 };
+    assert(atom_encode(program, save_bytecode, &bytes) == ATOM_OK);
+    assert(atom_decode(vm, bytes.data, bytes.length, &decoded) == ATOM_OK);
+    verify_cursor_plan(decoded->data);
+    atom_program_free(decoded);
+    atom_program_free(program);
+    atom_vm_free(vm);
+    free(text);
+}
+
+int main(int argc, char **argv)
+{
+    assert(argc == 2);
     verify_failure(1, UINT_MAX, false, true, ATOM_LIMIT, 102);
     verify_failure(0, 0, false, true, ATOM_RUNTIME_ERROR, 101);
     verify_failure(0, 1, false, true, ATOM_RUNTIME_ERROR, 102);
@@ -141,5 +195,6 @@ int main(void)
     verify_failure(0, UINT_MAX, true, true, ATOM_INTERRUPTED, 102);
     verify_branch_target();
     verify_native_fallback();
-    puts("Fused read boundaries, state, profiling, branch targets, and native fallback passed.");
+    verify_plans_after_decode(argv[1]);
+    puts("Fused read boundaries and packed cursor plans passed.");
 }

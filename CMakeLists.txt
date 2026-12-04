@@ -80,6 +80,7 @@ set(atom_sources
     src/bytecode/codec.c
     src/bytecode/disassemble.c
     src/bytecode/native_flow.c
+    src/bytecode/plan.c
     src/bytecode/native_range.c
     src/bytecode/validate.c
     src/common/files.c

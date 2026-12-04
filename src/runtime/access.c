@@ -257,7 +257,8 @@ AtomStatus iterator_begin(AtomVM *vm, AtomValue value, Iterator *iter)
     return ATOM_OK;
 }
 
-AtomStatus iterator_next_generic(AtomVM *vm, Iterator *iter, AtomValue *key, AtomValue *value, bool *more)
+AtomStatus
+iterator_next_generic(AtomVM *vm, Iterator *iter, AtomValue *key, AtomValue *value, bool *more, Packed **cursor)
 {
     AtomValue input = iter->iterable;
     AtomValue unused;
@@ -274,7 +275,7 @@ AtomStatus iterator_next_generic(AtomVM *vm, Iterator *iter, AtomValue *key, Ato
     }
     if (input.type == ATOM_PACKED)
     {
-        AtomStatus status = packed_next(vm, input, iter->index, value, more);
+        AtomStatus status = packed_next(vm, input, iter->index, value, more, cursor);
         if (status != ATOM_OK || !*more)
         {
             return status;

@@ -209,8 +209,9 @@ def main():
     for mode in (("vm", "jit", "aot") if jit else ("vm", "aot")):
         runner = "dispatch-aot" if mode == "aot" else "dispatch-vm"
         print(command(products / f"{runner}{EXE}", dispatch_source, mode, env=env)[0], flush=True)
-    print(command(products / f"fusion-vm{EXE}", env=env)[0], flush=True)
-    for name in ("language", "storage", "stdlib", "library-extra", "services", "stress", "packed-optimization", "native-range"):
+    print(command(products / f"fusion-vm{EXE}", TESTS / "packed-cursors.atom", env=env)[0], flush=True)
+    for name in ("language", "storage", "stdlib", "library-extra", "services", "stress", "packed-optimization",
+                 "packed-cursors", "native-range"):
         conformance(atom, work, env, name, jit)
     conformance(atom, work, env, "tls", jit, tls_fixture(work, env))
     conformance(atom, work, env, "interop", jit,

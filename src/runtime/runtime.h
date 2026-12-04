@@ -52,6 +52,7 @@ typedef struct
 
 typedef struct ProgramData ProgramData;
 typedef struct Prototype Prototype;
+typedef struct Packed Packed;
 
 typedef struct
 {
@@ -171,13 +172,14 @@ AtomStatus value_set(AtomVM *vm, AtomValue value, AtomValue key, AtomValue input
 AtomStatus value_add(AtomVM *vm, AtomValue value, AtomValue input);
 AtomStatus value_count(AtomVM *vm, AtomValue value, AtomValue *out);
 AtomStatus iterator_begin(AtomVM *vm, AtomValue iterable, Iterator *iterator);
-AtomStatus iterator_next_generic(AtomVM *vm, Iterator *iterator, AtomValue *key, AtomValue *value, bool *more);
+AtomStatus iterator_next_generic(
+    AtomVM *vm, Iterator *iterator, AtomValue *key, AtomValue *value, bool *more, Packed **cursor);
 static inline AtomStatus
 iterator_next(AtomVM *vm, Iterator *iterator, AtomValue *key, AtomValue *value, bool *more)
 {
     if (!atom_iter_fast(iterator))
     {
-        return iterator_next_generic(vm, iterator, key, value, more);
+        return iterator_next_generic(vm, iterator, key, value, more, NULL);
     }
     *more = atom_iter_advance(iterator, key, value);
     return ATOM_OK;

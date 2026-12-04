@@ -171,7 +171,7 @@ static AtomStatus read_builtin(AtomVM *vm, const Frame *frame, AtomValue key, At
     return ATOM_OK;
 }
 
-static inline AtomStatus advance_iterator(AtomVM *vm, Frame *frame, Word word)
+static inline AtomStatus advance_iterator(AtomVM *vm, Frame *frame, Word word, bool single_step)
 {
     if (!frame->iterators)
     {
@@ -180,20 +180,35 @@ static inline AtomStatus advance_iterator(AtomVM *vm, Frame *frame, Word word)
     Iterator *iterator = &frame->iterators[b_of(word)];
     AtomValue *regs = frame->regs;
     unsigned output = c_of(word);
-    AtomStatus status;
+    AtomValue item;
+    bool indexed = op_of(word) == OP_NEXT;
+    AtomValue *key = indexed ? &regs[output] : NULL;
+    AtomValue *value = indexed ? &regs[output + 1] : &item;
+    AtomStatus status = ATOM_OK;
     bool more;
-    if (op_of(word) == OP_NEXT)
+    if (atom_iter_fast(iterator))
     {
-        status = iterator_next(vm, iterator, &regs[output], &regs[output + 1], &more);
+        more = atom_iter_advance(iterator, key, value);
     }
     else
     {
-        AtomValue item;
-        status = iterator_next(vm, iterator, NULL, &item, &more);
-        if (status == ATOM_OK && more)
+        const uint8_t *plan = frame->function->prototype->instruction_plan;
+        Packed **cursor = NULL;
+        if (!single_step && !vm->heap && plan && iterator->iterable.type == ATOM_PACKED &&
+            (plan[frame->current] & PLAN_BORROW_RECORD))
         {
-            regs[output] = item;
+            cursor = &frame->borrowed_record;
         }
+        status = iterator_next_generic(vm, iterator, key, value, &more, cursor);
+        if (cursor && *cursor && !more)
+        {
+            // The plan proves the backing record is unreachable from script after exhaustion.
+            **cursor = (Packed){ 0 };
+        }
+    }
+    if (!indexed && status == ATOM_OK && more)
+    {
+        regs[output] = item;
     }
     regs[a_of(word)] = (AtomValue){ .type = ATOM_BOOL, .as.boolean = more };
     return status;
@@ -295,15 +310,16 @@ VM_CASE(MOVE)
     VM_NEXT();
 VM_CASE(READ)
     status = read_value(vm, r[B], &r[A]);
-    if (!once && status == ATOM_OK && pc < proto->length && op_of(proto->code[pc]) == OP_READ)
-    {
-        // Both reads keep their bytecode locations and use the normal instruction boundary.
 #ifdef ATOM_TEST_FUSION
+    if (!once && status == ATOM_OK && proto->instruction_plan &&
+        (proto->instruction_plan[pc - 1] & PLAN_TEST_READ_PAIR))
+    {
+        // Exercise the experimental pair even when production dispatch has fusion disabled.
         atom_test_fused_read(vm, frame, pc);
-#endif
         FETCH_OP();
         status = read_value(vm, r[B], &r[A]);
     }
+#endif
     VM_NEXT();
 VM_CASE(LOCAL_GET)
     status = read_value(vm, frame->cells[B].value, &r[A]);
@@ -508,7 +524,9 @@ VM_CASE(ARRAY_RESERVE)
     status = table_array_reserve(X, &r[A]);
     VM_NEXT();
 VM_CASE(DICT)
-    status = X ? table_small_dict(&r[A]) : table_new(ATOM_DICT, &r[A]);
+    status = X || (proto->instruction_plan && (proto->instruction_plan[pc - 1] & PLAN_SMALL_DICT))
+                 ? table_small_dict(&r[A])
+                 : table_new(ATOM_DICT, &r[A]);
     VM_NEXT();
 VM_CASE(TABLE)
     status = table_new(ATOM_TABLE, &r[A]);
@@ -581,7 +599,7 @@ VM_CASE(ITER)
     VM_NEXT();
 VM_CASE(NEXT)
 VM_CASE(NEXT_VALUE)
-    status = advance_iterator(vm, frame, word);
+    status = advance_iterator(vm, frame, word, once);
     VM_NEXT();
 VM_CASE(SUM_F64)
     if (frame->iterators)
@@ -870,7 +888,7 @@ int atom_native_iterate(AtomNativeFrame *native, unsigned pc)
     {
         return -1 - (int)status;
     }
-    status = advance_iterator(vm, frame, frame->function->prototype->code[pc]);
+    status = advance_iterator(vm, frame, frame->function->prototype->code[pc], false);
     if (status != ATOM_OK)
     {
         status = vm_accept_error(vm, frame, status);

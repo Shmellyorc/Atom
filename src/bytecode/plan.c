@@ -1,0 +1,359 @@
+#include "native_flow.h"
+
+typedef struct
+{
+    unsigned inputs[3], count;
+    unsigned output;
+    bool known, body;
+} Registers;
+
+typedef struct
+{
+    uint16_t *seen, visit;
+    size_t remaining;
+} CursorFlow;
+
+static Registers registers(Word word)
+{
+    unsigned a = a_of(word), b = b_of(word), c = c_of(word);
+    switch (op_of(word))
+    {
+    case OP_NULL:
+    case OP_LOAD:
+    case OP_LOCAL_GET:
+    case OP_UP_GET:
+    case OP_BUILTIN:
+        return (Registers){ .output = a, .known = true, .body = true };
+    case OP_MOVE:
+    case OP_READ:
+    case OP_NEG:
+    case OP_POS:
+    case OP_NOT:
+    case OP_BNOT:
+        return (Registers){ .inputs = { b }, .count = 1, .output = a, .known = true, .body = true };
+    case OP_ADD:
+    case OP_SUB:
+    case OP_MUL:
+    case OP_DIV:
+    case OP_MOD:
+    case OP_POW:
+    case OP_EQ:
+    case OP_NE:
+    case OP_LT:
+    case OP_LE:
+    case OP_GT:
+    case OP_GE:
+    case OP_BAND:
+    case OP_BOR:
+    case OP_BXOR:
+    case OP_SHL:
+    case OP_SHR:
+    case OP_RANGE:
+    case OP_GET:
+    case OP_MEMBER:
+    case OP_MEMBER_TARGET:
+    case OP_TARGET_GET:
+        return (Registers){ .inputs = { b, c }, .count = 2, .output = a, .known = true, .body = true };
+    case OP_MEMBER_CHAIN:
+        return (Registers){ .inputs = { b, c, c + 1 }, .count = 3, .output = a, .known = true, .body = true };
+    case OP_SET:
+    case OP_TARGET_SET:
+        return (
+            Registers){ .inputs = { a, b, c }, .count = 3, .output = UINT8_MAX, .known = true, .body = true };
+    case OP_RECORD_ADD:
+    case OP_RECORD_SUB:
+    case OP_RECORD_MUL:
+        return (Registers){ .inputs = { a }, .count = 1, .output = UINT8_MAX, .known = true, .body = true };
+    case OP_CLOSURE:
+    case OP_ARRAY:
+    case OP_ARRAY_RESERVE:
+    case OP_DICT:
+    case OP_TABLE:
+    case OP_IMPORT:
+    case OP_IMPORT_FILE:
+        return (Registers){ .output = a, .known = true };
+    case OP_LOCAL_SET:
+    case OP_UP_SET:
+    case OP_ITER:
+        return (Registers){ .inputs = { b }, .count = 1, .output = UINT8_MAX, .known = true };
+    case OP_REST:
+    case OP_TEXT:
+    case OP_JOIN:
+        return (Registers){ .inputs = { b }, .count = 1, .output = a, .known = true };
+    case OP_METHOD:
+        // This also overwrites b. Ignoring that write only makes the proof more conservative.
+        return (Registers){ .inputs = { a, c }, .count = 2, .output = a, .known = true };
+    case OP_CALL_LIST:
+        return (Registers){ .inputs = { b, c }, .count = 2, .output = a, .known = true };
+    case OP_APPEND:
+    case OP_SPREAD:
+        return (Registers){ .inputs = { a, b }, .count = 2, .output = UINT8_MAX, .known = true };
+    case OP_SESSION_STORE:
+    case OP_SESSION_CONST:
+    case OP_EXPORT:
+    case OP_YIELD:
+    case OP_SUM_F64:
+        return (Registers){ .inputs = { a }, .count = 1, .output = UINT8_MAX, .known = true };
+    case OP_RECORD_BATCH:
+        // The batch can overwrite b, but its inputs are the iterator and its constant field names.
+        return (Registers){ .output = UINT8_MAX, .known = true };
+    default:
+        return (Registers){ 0 };
+    }
+}
+
+// Track aliases through the single-entry body. Only a packed receiver and a register copy may use a cursor.
+static bool cursor_body(
+    const Prototype *function, const uint8_t *entries, size_t first, size_t end, unsigned item, bool *aliases)
+{
+    aliases[item] = true;
+    bool used = false;
+    for (size_t pc = first; pc < end; ++pc)
+    {
+        Word word = function->code[pc];
+        Op op = op_of(word);
+        Registers use = registers(word);
+        if (entries[pc] || !use.body)
+        {
+            return false;
+        }
+        bool copy = op == OP_MOVE || op == OP_READ;
+        bool receiver = op == OP_GET || op == OP_MEMBER || op == OP_MEMBER_CHAIN || op == OP_MEMBER_TARGET ||
+                        op == OP_TARGET_GET || op == OP_TARGET_SET || op == OP_SET ||
+                        (op >= OP_RECORD_ADD && op <= OP_RECORD_MUL);
+        for (unsigned i = 0; i < use.count; ++i)
+        {
+            if (!aliases[use.inputs[i]])
+            {
+                continue;
+            }
+            if (i != 0 || (!copy && !receiver))
+            {
+                return false;
+            }
+            used |= receiver;
+        }
+        aliases[use.output] = copy && aliases[b_of(word)];
+    }
+    return used;
+}
+
+// After an iteration, follow each remaining alias until it is overwritten or its frame is discarded.
+static bool cursor_dead(const Prototype *function, CursorFlow *flow, size_t start, unsigned slot)
+{
+    if (flow->visit == UINT16_MAX)
+    {
+        return false;
+    }
+    uint16_t visit = ++flow->visit;
+    uint16_t pending[256];
+    size_t count = 1;
+    pending[0] = (uint16_t)start;
+    while (count)
+    {
+        size_t pc = pending[--count];
+        while (pc < function->length && flow->seen[pc] != visit)
+        {
+            if (!flow->remaining)
+            {
+                return false;
+            }
+            --flow->remaining;
+            flow->seen[pc] = visit;
+            Word word = function->code[pc++];
+            Op op = op_of(word);
+            unsigned a = a_of(word), b = b_of(word), c = c_of(word);
+            if (op == OP_RETURN || op == OP_THROW || op == OP_RETHROW || op == OP_RETURN_MODULE)
+            {
+                if (op != OP_RETURN_MODULE && slot == a)
+                {
+                    return false;
+                }
+                break;
+            }
+            if (op == OP_NEXT || op == OP_NEXT_VALUE)
+            {
+                if (slot == a || (op == OP_NEXT && (slot == c || slot == c + 1)))
+                {
+                    break;
+                }
+                // NEXT_VALUE preserves its previous item on the exhaustion edge.
+                if (slot == c && op == OP_NEXT_VALUE && pc < function->length &&
+                    op_of(function->code[pc]) == OP_JFALSE && a_of(function->code[pc]) == a)
+                {
+                    pc = x_of(function->code[pc]);
+                }
+                continue;
+            }
+            if (op == OP_JUMP)
+            {
+                pc = x_of(word);
+                continue;
+            }
+            if (op >= OP_JFALSE && op <= OP_JSET)
+            {
+                if (slot == a || count == sizeof(pending) / sizeof(*pending))
+                {
+                    return false;
+                }
+                pending[count++] = (uint16_t)x_of(word);
+                continue;
+            }
+            if (op == OP_CALL || op == OP_CALL_METHOD)
+            {
+                if ((slot >= b && slot <= b + c) || (op == OP_CALL_METHOD && slot == a))
+                {
+                    return false;
+                }
+                if (slot == a)
+                {
+                    break;
+                }
+                continue;
+            }
+            Registers use = registers(word);
+            if (!use.known)
+            {
+                return false;
+            }
+            for (unsigned i = 0; i < use.count; ++i)
+            {
+                if (slot == use.inputs[i])
+                {
+                    return false;
+                }
+            }
+            if (slot == use.output)
+            {
+                break;
+            }
+        }
+    }
+    return true;
+}
+
+static bool borrow_loop(const Prototype *function, const uint8_t *entries, CursorFlow *flow, size_t start)
+{
+    size_t end;
+    if (!native_iterator_loop(function, start, &end) || end - start > 128 || entries[start + 1] ||
+        entries[end - 1])
+    {
+        return false;
+    }
+    Word head = function->code[start];
+    unsigned item = c_of(head) + (op_of(head) == OP_NEXT);
+    if (a_of(head) == item || (op_of(head) == OP_NEXT && a_of(head) == c_of(head)))
+    {
+        return false;
+    }
+    bool aliases[UINT8_MAX + 1] = { 0 };
+    if (!cursor_body(function, entries, start + 2, end - 1, item, aliases))
+    {
+        return false;
+    }
+    for (unsigned slot = 0; slot < function->registers; ++slot)
+    {
+        if (aliases[slot] && !cursor_dead(function, flow, start, slot))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool small_dictionary(const Prototype *function, size_t start)
+{
+    const Word *code = function->code;
+    size_t pc = start + 1, limit = function->length;
+    if (limit - pc > 48)
+    {
+        limit = pc + 48;
+    }
+    unsigned receiver = a_of(code[start]), entries = 0;
+    while (pc < limit && op_of(code[pc]) == OP_LOAD && function->constants[x_of(code[pc])].type == ATOM_STRING)
+    {
+        unsigned key = a_of(code[pc++]);
+        while (pc < limit)
+        {
+            Word word = code[pc];
+            Op op = op_of(word);
+            if (op == OP_SET && a_of(word) == receiver && b_of(word) == key)
+            {
+                break;
+            }
+            Registers use = registers(word);
+            if (!use.body || use.output == key || use.output == receiver)
+            {
+                return entries != 0;
+            }
+            ++pc;
+        }
+        if (pc == limit)
+        {
+            break;
+        }
+        ++pc;
+        if (++entries > TABLE_EMBEDDED_ENTRIES)
+        {
+            return false;
+        }
+    }
+    return entries != 0;
+}
+
+void bytecode_plan(Prototype *function)
+{
+    bool dictionaries = false, loops = false, catches = false;
+    for (size_t pc = 0; pc < function->length; ++pc)
+    {
+        Op op = op_of(function->code[pc]);
+        dictionaries |= op == OP_DICT;
+        loops |= op == OP_NEXT || op == OP_NEXT_VALUE;
+        catches |= op == OP_TRY;
+    }
+    // An exception handler could observe registers from any instruction in the body.
+    loops &= !catches;
+    if (!dictionaries && !loops)
+    {
+        return;
+    }
+    uint8_t *plan = mem_atomic(function->length);
+    if (!plan)
+    {
+        return;
+    }
+    uint8_t *entries = loops ? native_entry_points(function) : NULL;
+    size_t seen_size = function->length * sizeof(uint16_t);
+    CursorFlow flow = { .seen = entries ? mem_atomic(seen_size) : NULL, .remaining = function->length * 8 };
+    if (flow.seen)
+    {
+        memset(flow.seen, 0, seen_size);
+    }
+    bool useful = false;
+    for (size_t pc = 0; pc < function->length; ++pc)
+    {
+        Op op = op_of(function->code[pc]);
+        uint8_t flags = 0;
+        if (op == OP_DICT && small_dictionary(function, pc))
+        {
+            flags = PLAN_SMALL_DICT;
+        }
+        else if (flow.seen && flow.remaining && (op == OP_NEXT || op == OP_NEXT_VALUE) &&
+                 borrow_loop(function, entries, &flow, pc))
+        {
+            flags = PLAN_BORROW_RECORD;
+        }
+        plan[pc] = flags;
+        useful |= flags != 0;
+    }
+    mem_free(flow.seen);
+    mem_free(entries);
+    if (useful)
+    {
+        function->instruction_plan = plan;
+    }
+    else
+    {
+        mem_free(plan);
+    }
+}

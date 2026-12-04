@@ -13,6 +13,7 @@ struct Frame
     AtomValue *regs;
     Cell *cells;
     Iterator *iterators;
+    Packed *borrowed_record;
     size_t pc, current;
     uint32_t coroutine_depth;
     uint32_t local_handlers[8], *handlers;

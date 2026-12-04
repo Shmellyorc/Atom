@@ -309,6 +309,10 @@ AtomStatus bytecode_validate(AtomVM *vm, const ProgramData *program)
             return vm_fail(
                 vm, status, program->filename, (Location){ 0 }, "invalid control flow in %s", f->name);
         }
+        if (!vm->heap)
+        {
+            bytecode_plan(f);
+        }
     }
     return ATOM_OK;
 }

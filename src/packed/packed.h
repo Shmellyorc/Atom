@@ -30,13 +30,13 @@ typedef struct
     bool fixed;
 } PackedStorage;
 
-typedef struct
+struct Packed
 {
     Layout *layout;
     PackedStorage *storage;
     size_t offset, length, generation;
     bool sequence, owner;
-} Packed;
+};
 
 AtomStatus layout_record(AtomVM *vm, AtomValue descriptor, size_t alignment, Layout **out);
 AtomStatus layout_fixed(AtomVM *vm, AtomValue descriptor, size_t count, Layout **out);
@@ -49,7 +49,7 @@ AtomStatus packed_chain_get(AtomVM *vm, AtomValue input, const AtomValue *keys, 
 AtomStatus packed_get(AtomVM *vm, AtomValue input, AtomValue key, AtomValue *out);
 AtomStatus packed_set(AtomVM *vm, AtomValue input, AtomValue key, AtomValue value);
 AtomStatus packed_field_target(AtomVM *vm, AtomValue input, AtomValue key, Packed *target, AtomValue *fallback);
-AtomStatus packed_next(AtomVM *vm, AtomValue input, size_t index, AtomValue *out, bool *more);
+AtomStatus packed_next(AtomVM *vm, AtomValue input, size_t index, AtomValue *out, bool *more, Packed **cursor);
 bool packed_record_pair(AtomVM *vm, AtomValue input, const AtomValue *keys, AtomNativeRecordPair *pair);
 bool packed_record_span(AtomValue input, Packed *first, size_t *count);
 AtomStatus packed_append(AtomVM *vm, AtomValue input, AtomValue value);

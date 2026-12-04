@@ -1,4 +1,5 @@
 #include "native_range.h"
+#include "native_flow.h"
 
 static bool numeric(AtomType type)
 {
@@ -170,7 +171,8 @@ static bool stable_entry_types(const NativeRangePlan *plan)
 static bool find_body(const Prototype *code, size_t start, NativeRangePlan *plan)
 {
     *plan = (NativeRangePlan){ .packed = UINT8_MAX };
-    if (start + 4 >= code->length)
+    size_t end;
+    if (!native_iterator_loop(code, start, &end))
     {
         return false;
     }
@@ -180,28 +182,11 @@ static bool find_body(const Prototype *code, size_t start, NativeRangePlan *plan
     {
         return false;
     }
-    Word test = code->code[start + 1];
-    if (op_of(test) != OP_JFALSE || a_of(test) != a_of(plan->head))
-    {
-        return false;
-    }
-
     size_t first = start + 2;
-    size_t end = x_of(test);
-    if (end <= first + 1 || end >= code->length)
-    {
-        return false;
-    }
     if (end - first - 1 > NATIVE_RANGE_BODY)
     {
         return false;
     }
-    Word backedge = code->code[end - 1];
-    if (op_of(backedge) != OP_JUMP || x_of(backedge) != start)
-    {
-        return false;
-    }
-
     plan->first = first;
     plan->length = end - first - 1;
     return true;

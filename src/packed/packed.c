@@ -187,7 +187,7 @@ static AtomStatus read_at(Packed *packed, Layout *layout, size_t offset, AtomVal
     return packed_scalar_read(layout, packed->storage->data + offset, out);
 }
 
-AtomStatus packed_next(AtomVM *vm, AtomValue input, size_t index, AtomValue *out, bool *more)
+AtomStatus packed_next(AtomVM *vm, AtomValue input, size_t index, AtomValue *out, bool *more, Packed **cursor)
 {
     Packed *packed = (Packed *)input.as.object;
     if (!valid(packed))
@@ -199,7 +199,23 @@ AtomStatus packed_next(AtomVM *vm, AtomValue input, size_t index, AtomValue *out
         return ATOM_OK;
     }
     *more = true;
-    return read_at(packed, packed->layout, packed->offset + index * packed->layout->size, out);
+    Layout *layout = packed->layout;
+    size_t offset = packed->offset + index * layout->size;
+    if (cursor && layout->field_count && !layout->elements)
+    {
+        if (!*cursor)
+        {
+            *cursor = mem_alloc(sizeof(**cursor));
+            if (!*cursor)
+            {
+                return ATOM_NO_MEMORY;
+            }
+        }
+        **cursor = (Packed){ layout, packed->storage, offset, 1, packed->storage->generation, false, false };
+        *out = value_object(ATOM_PACKED, *cursor);
+        return ATOM_OK;
+    }
+    return read_at(packed, layout, offset, out);
 }
 
 bool packed_record_span(AtomValue input, Packed *first, size_t *count)

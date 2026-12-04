@@ -15,6 +15,7 @@ typedef struct
 } NativeFlow;
 
 uint8_t *native_entry_points(const Prototype *code);
+bool native_iterator_loop(const Prototype *code, size_t start, size_t *end);
 void native_flow_step(NativeFlow *flow, const Prototype *code, Word instruction);
 
 #endif

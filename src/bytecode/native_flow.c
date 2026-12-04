@@ -32,6 +32,32 @@ uint8_t *native_entry_points(const Prototype *code)
     return entries;
 }
 
+bool native_iterator_loop(const Prototype *code, size_t start, size_t *end)
+{
+    if (start + 3 >= code->length)
+    {
+        return false;
+    }
+    Word next = code->code[start], test = code->code[start + 1];
+    if ((op_of(next) != OP_NEXT && op_of(next) != OP_NEXT_VALUE) || op_of(test) != OP_JFALSE ||
+        a_of(next) != a_of(test))
+    {
+        return false;
+    }
+    size_t exit = x_of(test);
+    if (exit <= start + 3 || exit >= code->length)
+    {
+        return false;
+    }
+    Word backedge = code->code[exit - 1];
+    if (op_of(backedge) != OP_JUMP || x_of(backedge) != start)
+    {
+        return false;
+    }
+    *end = exit;
+    return true;
+}
+
 void native_flow_step(NativeFlow *flow, const Prototype *code, Word instruction)
 {
     AtomType *registers = flow->register_types;

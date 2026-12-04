@@ -1,0 +1,107 @@
+use runtime
+use task
+
+func borrowed_update(records):
+    for i, item in records:
+        item.position.x = i + 10
+        item.position.y = i + 20
+
+func borrowed_total(records):
+    total = 0
+    for item in records:
+        total += item.position.x + item.position.y
+    return total
+
+func borrowed_child(records):
+    saved = null
+    for item in records:
+        saved = item.position
+    return saved
+
+func owned_last(records):
+    item = null
+    for item in records:
+        x = item.position.x
+    return item
+
+func owned_alias(records):
+    saved = []
+    for item in records:
+        add(saved, item)
+    return saved
+
+func owned_callback(records, visit):
+    for item in records:
+        visit(item)
+
+func owned_capture(records):
+    func current():
+        return item
+    for item in records:
+        x = item.position.x
+    return current
+
+func owned_suspend(records):
+    for item in records:
+        yield item
+
+func owned_handler(records):
+    try:
+        for item in records:
+            x = item.missing
+    catch error:
+        assert(error == 'unknown packed field')
+        return item
+    return null
+
+func owned_resize(records):
+    total = 0
+    for i, item in records:
+        if i == 0:
+            add(records, item)
+        total += item.position.x
+    return total
+
+layout = { position = { x = f64, y = f64 } }
+records = create(layout, 3)
+borrowed_update(records)
+assert(borrowed_total(records) == 96 and borrowed_total(records[1..3]) == 66)
+assert(borrowed_total(create(layout, 0)) == 0 and owned_last(create(layout, 0)) == null)
+assert(borrowed_total([{ position = { x = 4, y = 3 } }]) == 7)
+
+child = borrowed_child(records)
+runtime.collect()
+child.x = 42
+assert(records[2].position.x == 42 and records[1].position.x == 11)
+
+last = owned_last(records)
+saved = owned_alias(records)
+seen = []
+func remember(item):
+    add(seen, item)
+owned_callback(records, remember)
+current = owned_capture(records)
+job = create(coroutine, owned_suspend, records)
+first = task.resume(job)
+second = task.resume(job)
+runtime.collect()
+assert(first != second and first.position.x == 10 and second.position.x == 11)
+assert(last != saved[2] and saved[0] != saved[1] and saved[2].position.x == 42)
+assert(seen[0] != seen[1] and seen[1].position.x == 11 and current().position.x == 42)
+assert(owned_handler(records).position.x == 10)
+assert(owned_resize(records) == 73 and count(records) == 4)
+
+slice = records[0..2]
+remove(records, 0)
+try:
+    borrowed_total(slice)
+    assert(false)
+catch error:
+    assert(error == 'packed view was invalidated by removal')
+try:
+    child.x
+    assert(false)
+catch error:
+    assert(error == 'packed view was invalidated by removal')
+
+print('packed cursor and ownership checks passed')

@@ -190,7 +190,7 @@ AtomStatus vm_record_batch(AtomVM *vm, Frame *frame, unsigned iterator, unsigned
     // Only the last item is visible after the loop. Allocate that view before modifying any records.
     AtomValue last;
     bool more = false;
-    AtomStatus status = packed_next(vm, iter->iterable, index, &last, &more);
+    AtomStatus status = packed_next(vm, iter->iterable, index, &last, &more, NULL);
     if (status != ATOM_OK || !more)
     {
         return status;

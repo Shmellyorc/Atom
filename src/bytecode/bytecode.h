@@ -31,6 +31,14 @@ enum
 {
     RECORD_BATCH_MAX = 4
 };
+enum
+{
+    PLAN_BORROW_RECORD = 1,
+    PLAN_SMALL_DICT = 2,
+#ifdef ATOM_TEST_FUSION
+    PLAN_TEST_READ_PAIR = 4
+#endif
+};
 static inline Word abc(Op op, unsigned a, unsigned b, unsigned c)
 {
     return (Word)op | ((Word)a << 8) | ((Word)b << 16) | ((Word)c << 24);
@@ -96,6 +104,7 @@ struct Prototype
     bool variadic, receiver;
     uint8_t *parameter_cells;
     Word *code;
+    const uint8_t *instruction_plan;
     Location *locations;
     size_t length, capacity, location_capacity;
     AtomValue *constants;
@@ -118,6 +127,7 @@ struct AtomProgram
 };
 
 AtomStatus bytecode_validate(AtomVM *vm, const ProgramData *program);
+void bytecode_plan(Prototype *function);
 AtomStatus program_handle(AtomVM *vm, ProgramData *data, AtomProgram **result);
 AtomStatus bytecode_binary(AtomVM *vm, Op op, AtomValue a, AtomValue b, AtomValue *out);
 AtomStatus bytecode_unary(AtomVM *vm, Op op, AtomValue a, AtomValue *out);
