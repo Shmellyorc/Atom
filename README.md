@@ -55,6 +55,8 @@ To build an application with a separate toolchain, run `atom emit-c FILE -o app.
 
 `atom build` selects the standard modules imported anywhere in the bundled application and links the code they need. `atom publish` packages bytecode and resources with the existing VM executable and runs without a C compiler.
 
+For workstation performance comparisons, use the [CLI performance gate](benchmarks/README.md). It runs separately from cross-platform conformance CI.
+
 Use `atom build FILE -o APP --strip` for a stripped Linux executable. `--debug` emits source-level information for generated C. A Linux distribution can keep that information in an `APP.debug` file using `objcopy --only-keep-debug APP APP.debug`, then attach it with `objcopy --strip-debug --add-gnu-debuglink=APP.debug APP`.
 
 To use the MIR JIT, configure a build with ATOM_WITH_JIT enabled and run a program with --jit.
