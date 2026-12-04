@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Download the Atom SDK for Linux, macOS, or Windows, or build Atom from source.">
+  <meta name="theme-color" content="#fbecd4">
+  <title>Install Atom</title>
+  <link rel="stylesheet" href="../assets/site.css">
+  <script src="../assets/site.js" defer></script>
+<link rel="stylesheet" href="../assets/docs.css">
+  <link rel="stylesheet" href="../learn/manual.css?v=2">
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon.png">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead frame">
+  <a class="wordmark" href="../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../index.html">Home</a><a href="../why/index.html">Why Atom?</a><a href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a>
+    <a href="https://github.com/Shmellyorc/Atom">Source</a>
+    <a class="button nav-install" href="index.html" aria-current="page">Install</a>
+  </nav>
+</header>
+
+  <main id="main">
+    <section class="frame" aria-labelledby="install-title">
+      <div class="install-hero">
+        <div>
+          <h1 id="install-title">Install Atom</h1>
+          <p class="lead">Download the SDK or build Atom from source.</p>
+        </div>
+        <div class="print-art art-toolkit" aria-hidden="true">
+          <img src="../assets/print-shop-install.png" width="1487" height="1058" alt="">
+        </div>
+      </div>
+
+      <form class="sdk-selector" data-sdk-selector data-release="v0.1.0">
+        <fieldset class="platform-options" disabled>
+          <legend class="sr-only">Operating system</legend>
+          <label><input type="radio" name="platform" value="linux" checked><span>Linux</span></label>
+          <label><input type="radio" name="platform" value="macos"><span>macOS</span></label>
+          <label><input type="radio" name="platform" value="windows"><span>Windows</span></label>
+        </fieldset>
+        <div class="download-grid">
+          <div class="download-choice">
+            <h2 id="sdk-title">Linux SDK</h2>
+            <fieldset class="architecture-options" disabled>
+              <legend>Architecture</legend>
+              <label><input type="radio" name="arch" value="x86_64" checked><span>x86-64</span></label>
+              <label><input type="radio" name="arch" value="arm64"><span>ARM64</span></label>
+            </fieldset>
+            <p class="platform-note" id="platform-note">Requires glibc 2.38 or newer.</p>
+            <a class="button download-button" id="sdk-download" aria-label="Download Linux x86-64 SDK" href="https://github.com/Shmellyorc/Atom/releases/download/v0.1.0/Atom-v0.1.0-linux-x86_64.tar.gz">Download SDK</a>
+            <p class="release-links">
+              <a href="https://github.com/Shmellyorc/Atom/releases/tag/v0.1.0">v0.1.0 release notes</a>
+              <a href="https://github.com/Shmellyorc/Atom/releases/download/v0.1.0/SHA256SUMS">SHA-256 checksums</a>
+            </p>
+          </div>
+          <div class="install-check">
+            <h2>Check your install</h2>
+            <p>Unpack the SDK and add its <code>bin</code> directory to <code>PATH</code>.</p>
+            <pre class="command" tabindex="0"><code class="syntax-highlight"><span class="prompt" id="shell-prompt" aria-hidden="true">$ </span><span class="nb" id="version-command">atom --version</span></code></pre>
+            <a class="text-link" href="../manual/run-your-first-program.html">Run your first program</a>
+          </div>
+        </div>
+        <noscript><p><a class="text-link" href="https://github.com/Shmellyorc/Atom/releases/tag/v0.1.0">See downloads for all platforms</a></p></noscript>
+      </form>
+    </section>
+
+    <section class="ink-band" aria-labelledby="source-title">
+      <div class="frame source-heading">
+        <h2 id="source-title">Build from source</h2>
+        <p>Start with CMake 3.25 or newer and a C17 compiler.</p>
+        <a class="text-link" href="#build-instructions">Build instructions</a>
+      </div>
+    </section>
+    <section class="build-instructions frame" id="build-instructions" aria-labelledby="build-title">
+      <h2 id="build-title">Build and install the SDK</h2>
+      <p>Unpack the source archive, then run these commands from its root. The full build also uses GNU Make, a POSIX shell, and Perl.</p>
+      <pre class="command" tabindex="0"><code class="syntax-highlight" data-language="sh"><span class="nb">cmake</span><span class="w"> </span>-S<span class="w"> </span>.<span class="w"> </span>-B<span class="w"> </span>build<span class="w"> </span>-DCMAKE_BUILD_TYPE<span class="o">=</span>Release
+<span class="nb">cmake</span><span class="w"> </span>--build<span class="w"> </span>build<span class="w"> </span>--parallel
+<span class="nb">cmake</span><span class="w"> </span>--install<span class="w"> </span>build<span class="w"> </span>--prefix<span class="w"> </span>atom-sdk</code></pre>
+      <p>Add <code>atom-sdk/bin</code> to <code>PATH</code>. On Windows, use the matching MinGW-w64 toolchain for the full build.</p>
+      <div class="link-list">
+        <a class="text-link" href="https://github.com/Shmellyorc/Atom/releases/download/v0.1.0/Atom-v0.1.0-source.tar.gz">Download source archive</a>
+        <a class="text-link" href="../manual/install-the-toolchain.html">Platform and build guide</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer frame">
+  <a class="footer-name" href="../index.html">Atom</a>
+  <nav aria-label="Footer"><a href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a><a href="index.html">Install</a>
+    <a href="https://github.com/Shmellyorc/Atom/releases">Releases</a>
+  </nav>
+</footer>
+</body>
+</html>

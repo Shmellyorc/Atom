@@ -16,12 +16,16 @@ Atom is an indentation-based, dynamically typed programming language with a C17 
   - [Operators](#operators)
   - [Collections](#collections)
   - [Functions, receivers and control flow](#functions-receivers-and-control-flow)
+    - [A counter that remembers its value](#a-counter-that-remembers-its-value)
 - [Type descriptors and packed data](#type-descriptors-and-packed-data)
 - [Exceptions](#exceptions)
 - [Modules and projects](#modules-and-projects)
 - [Garbage collection and native ownership](#garbage-collection-and-native-ownership)
 - [Coroutines and workers](#coroutines-and-workers)
-- [Universal core API](#universal-core-api)
+- [Core functions](#core-functions)
+  - [Collections and indexing](#collections-and-indexing)
+  - [Types and storage](#types-and-storage)
+  - [I/O and checks](#io-and-checks)
 - [Standard library](#standard-library)
   - [`math`](#stdlib-math)
   - [`text`](#stdlib-text)
@@ -199,9 +203,15 @@ if count(values) == 3:
 
 ### Bindings
 
+#### Scope and assignment
+
 A module or function introduces a lexical scope. Control-flow blocks share the enclosing scope. Parameters, constants, function declarations and import aliases declare bindings. A plain assignment to a name declares a local if the name has no local or enclosing function binding. The scope of a binding covers its entire function or module, and a read before initialization raises an error.
 
+#### Closures and captured bindings
+
 A function can read its enclosing module's bindings and update captured bindings owned by enclosing functions. Assignment inside a function creates a local when the only outer binding is at module scope. A closure shares captured cells with its enclosing function and sibling closures. A compound assignment requires an initialized writable binding.
+
+#### Constants and reassignment
 
 Named function declarations and import aliases are immutable bindings. A const binding prevents reassignment, and a collection held through a const binding can still be mutated.
 
@@ -226,9 +236,15 @@ assert(type(value) == string)
 
 ### Values and strings
 
+#### Numbers and truthiness
+
 Decimal, hexadecimal and binary integer literals fit in signed 64 bits. Floating-point literals use binary64 and a locale-independent decimal separator. The decimal form supports an exponent and requires digits after the decimal point. Null and false are false in conditions. All other values are true.
 
+#### Characters and string literals
+
 A single-quoted literal that decodes to exactly one Unicode scalar becomes a char. A zero-length or longer literal becomes a string. Triple single quotes produce a string containing the exact decoded contents, including line breaks and indentation. Escape sequences include \n, \r, \t, \0, \\, \', \{, \}, and \u{hex}. Surrogates and scalars above U+10FFFF are invalid.
+
+#### Interpolation and Unicode
 
 Unescaped braces in text delimit an interpolation expression. Interpolation evaluates expressions left to right and produces a string. Use \{ to include a literal opening brace. String indexing returns a char. A range index produces a string slice. Indices, lengths and slice bounds count Unicode scalars. Use the binary module to work in bytes.
 
@@ -275,6 +291,8 @@ print('{note} ({count(note)} scalars)')
 
 ### Operators
 
+#### Operator precedence
+
 This table lists precedence from lowest to highest. Postfix expressions bind most tightly.
 
 | Precedence | Operators | Associativity |
@@ -296,13 +314,21 @@ This table lists precedence from lowest to highest. Postfix expressions bind mos
 | 14 | ** | Right |
 | 15 | Calls, indexing, member access, optional member access | Left |
 
+#### Short-circuiting and null access
+
 Prefix `not` takes an operand that includes equality and comparison. The `and` and `or` operators short-circuit and return the selected operand. Null fallback evaluates its right operand only when the left operand is null. Optional member access returns null for a null receiver.
 
+#### Arithmetic and bitwise operations
+
 Integer addition, subtraction and multiplication check overflow. Arithmetic with an unsigned integer and a negative signed integer raises an error unless the operation promotes to floating point. Division and exponentiation return binary64. Remainder is division toward zero for integers and uses the C floating remainder for floating-point operands. Division and remainder by zero raise errors. Bitwise operations work on 64-bit integers. Shifts accept counts from 0 through 63, with arithmetic right shift for signed values.
+
+#### Comparison and ranges
 
 Comparisons between numeric kinds preserve integer precision. NaN is unequal to every value, and all ordered comparisons involving NaN are false. Ordering between text values follows Unicode scalar order. Other types support equality by value or reference identity as appropriate.
 
 Ranges require signed integer endpoints and a half-open upper bound. A range with an end at or below its start iterates zero times. Exact endpoints still matter for equality. Slice bounds must be ordered, nonnegative and within the source.
+
+#### Evaluation rules
 
 Integer literals have no unsigned suffix or digit separators. Use `0x` or `0X` for hexadecimal and `0b` or `0B` for binary. The minimum i64 literal is written with a leading minus. Floating literals start with a digit, have a decimal point followed by digits or an exponent, and must be finite. Use `math.inf` and `math.nan` to obtain special values. Only false and null are falsey, so zero, empty text, and empty collections are truthy.
 
@@ -321,17 +347,25 @@ assert((empty?.settings?.theme ?? 'light') == 'light')
 
 ### Collections
 
+#### Arrays, dictionaries, and hybrid tables
+
 Arrays, dictionaries and hybrid tables share a runtime representation with a dense sequence and an ordered associative part. Square brackets construct arrays. Braces containing only named or computed keys construct dictionaries. Braces with positional entries or a spread construct hybrid tables. Identifier field keys become strings. A computed key uses [key] followed by =.
 
 Arrays index from zero. Assignment replaces an existing array element. Add appends an item or inserts one at an explicit index, and removal shifts subsequent items. Dictionary lookup returns null for a missing key. The collection.contains operation distinguishes a missing key from a stored null.
 
 Hybrid tables assign sequential positions from zero. Setting the next dense index extends the sequence. Higher integer indices are associative. If an append reaches an existing associative index, the append replaces that entry. Iteration visits the dense sequence first, then the associative entries in insertion order. Replacing a key preserves its position. Count includes both parts. Collection equality uses reference identity.
 
+#### Spreading and destructuring
+
 Array and call spreading supplies values in iteration order. Spreading into a hybrid table appends dense values and copies associative entries by key when the source is a table or dictionary. Duplicate keys take the last value.
 
 Positional destructuring assigns the named bindings from successive indices. A rest binding `...name` collects a suffix into an array. Dictionary destructuring with {name, other} reads the corresponding named entries. Assignment targets and arguments evaluate from left to right. Compound member and index assignment evaluates each target component once.
 
+#### Indexing, slicing, and iteration
+
 Ordinary array indexing accepts nonnegative integral numeric indices within the dense sequence. For array insertion via `add(array, index, value)` use a signed integer. A dictionary can use text, numbers, null, or references as keys, subject to Atom equality. NaN is rejected. Hybrid tables treat negative integers, fractional numbers and higher sparse positions as associative keys. Dense sequence slice syntax returns a shallow array. It excludes the associative part. Dictionary iteration follows insertion order. Removing and reinserting a key moves it to the end. Iterators visit the live collection. In particular, deleting a dense item may shift and skip the next item. Iterate over a copy or extracted keys when performing structural changes.
+
+#### Rest bindings and missing entries
 
 Positional destructuring can use comma-separated names or `[first, second, ...rest]`. A rest binding requires an array or hybrid dense part. In comma-separated destructuring the rest binding goes last. In the bracketed form, a rest binding collects the suffix starting at its position, and an ordinary name still reads its own positional index. Named destructuring selects fields by the names on the left. Destructuring does not require the source to have exactly as many entries as the pattern. Missing dictionary keys become null. Index-based destructuring can fail when the input index is out of bounds. Bindings are assigned successively after evaluating the source.
 
@@ -357,40 +391,47 @@ assert(not collection.contains(hybrid, 'missing'))
 
 ### Functions, receivers and control flow
 
+#### Function signatures
+
 Functions are first-class. A function signature can have trailing defaults and a final variadic parameter written as ...name. Call frames initialize arguments before evaluating defaults in declaration order. A variadic parameter receives an array. A function that reaches the end returns null.
+
+#### Methods and receivers
 
 Dictionary and hybrid member access binds a receiver when a script function declares self as its first required parameter. A method extracted with dot access keeps that receiver. Indexing returns the stored function directly, so the caller supplies the receiver when invoking it. Module access also returns the stored function directly.
 
+#### Branches and loops
+
 Use if, elif and else for conditions, while for condition-controlled loops and for name in sequence for iteration. A two-binding loop receives the key or index followed by the value. Break exits the nearest loop, continue begins its next iteration, and pass provides an empty statement. A top-level return supplies the host's execution result. The CLI still reports normal completion with exit status zero. Otherwise the result is the module's exports.
+
+#### Arguments and return values
 
 Call arguments are positional. Defaults are evaluated only for omitted arguments, and can refer to earlier parameters. Missing required arguments and extra arguments on fixed-arity functions raise errors. A return takes zero or one value. Use an array or dictionary for multiple results. Named declarations form immutable lexical bindings. Recursion works through the declared function name. Anonymous functions use `func(parameters):` with an indented suite and can be assigned or passed to other functions. The word `self` is an ordinary identifier with receiver behavior when it is the first required parameter. Prefer factories that return a configured dictionary of values and methods, or a closure with private captured state.
 
+#### Loop evaluation
+
 A `for` source expression is evaluated once per loop entry. Iterables include ordinary collections and modules, text, packed sequences and ranges. One binding gets the value. Two bindings get index/key and value. Range values can start at a negative integer. Range iteration keys always start at zero. `while` re-evaluates its condition at each iteration. An `if`/`elif` chain selects its first truthy branch. `break` and `continue` require an enclosing loop in the same function.
 
-~~~atom
-use collection
+#### A counter that remembers its value
 
+The function returned by `counter` remembers its own `start` value. A call can use the default step of one or pass a different step.
+
+~~~atom
 func counter(start):
     return func(delta = 1):
         start += delta
         return start
 
 next_value = counter(10)
-assert(next_value() == 11 and next_value(3) == 14)
-
-double = func(value):
-    return value * 2
-assert(collection.map([2, 3], double)[1] == 6)
-
-total = 0
-for key, value in -2..4:
-    if key == 0:
-        continue
-    if value >= 2:
-        break
-    total += value
-assert(total == 0)
+print(next_value())
+print(next_value(3))
 ~~~
+
+~~~text
+11
+14
+~~~
+
+The second call starts at 11 because the first call updated the same captured variable.
 
 ## Type descriptors and packed data
 
@@ -412,6 +453,8 @@ A packed scalar creation with no count gives a zero scalar. A packed array count
 
 Element and nested views share and keep the owning storage alive. Taking a view does not pin the memory. Adding elements can relocate the buffer. Existing views follow relocation. Removal shifts storage and invalidates old views. Direct native borrowing is limited to a synchronous call, or to the documented lifetime of the host C pointer. An explicit FFI pin blocks removal and growth that would move storage while pinned. `copy(packed)` creates independent storage. When serializing portable file formats, choose explicit endianness and field order rather than depending on host padding.
 
+Use a nested layout when a field contains several values that belong together. The rectangle below stores its origin as a pair of coordinates.
+
 ~~~atom
 use binary
 
@@ -419,26 +462,58 @@ vec2 = binary.layout({x = f32, y = f32})
 rect = binary.layout({origin = vec2, width = f32, height = f32})
 area = create(rect)
 area.origin.x = 10.5
-area.width = 8
-area.height = 4
+print(area.origin.x)
+~~~
+
+~~~text
+10.5
+~~~
+
+Use an array of records when each item needs the same fields. This pixel layout stores four unsigned bytes per pixel. Assigning through `pixel` also updates `pixels[3]` because both refer to the same storage.
+
+~~~atom
+use binary
 
 color = binary.layout({r = u8, g = u8, b = u8, a = u8})
 pixels = create(color, 8 * 8)
 pixel = pixels[3]
-pixel.r = 255
 pixel.a = 255
-assert(binary.stride(color) == 4 and pixels[3].a == 255)
+print(binary.stride(color))
+print(pixels[3].a)
+~~~
 
+~~~text
+4
+255
+~~~
+
+Use a flat packed array when each entry holds a single value. Multiply the row by the number of columns, then add the column to get an index.
+
+~~~atom
 tile_columns = 12
 tiles = create(u16, tile_columns * 8)
 tiles[2 * tile_columns + 4] = 7
-assert(tiles[28] == 7)
+print(tiles[28])
+~~~
+
+~~~text
+7
+~~~
+
+Use a fixed array as a field when the item count is part of the layout. Each frame here has exactly two signed 16-bit samples.
+
+~~~atom
+use binary
 
 frame = binary.layout({channels = binary.fixed(i16, 2)})
 audio = create(frame, 480)
 audio[0].channels[0] = 1200
 audio[0].channels[1] = -1200
-assert(binary.size(audio) == 480 * binary.stride(frame))
+print(audio[0].channels[1])
+~~~
+
+~~~text
+-1200
 ~~~
 
 ## Exceptions
@@ -465,6 +540,28 @@ finally:
 ## Modules and projects
 
 `use math` loads a registered module and binds it as `math`. `use math as m` binds the same module as `m`. A quoted import requires an alias. Explicit relative paths begin with `./` or `../` and resolve from the importing file. An unqualified quoted path first looks next to the importer, then searches the module directories in order. Absolute paths are resolved directly. Supply explicit file extensions in paths.
+
+Put reusable code in its own file when several parts of your program need it. Save this as `greeting.atom`.
+
+~~~atom
+export func hello(name):
+    return 'Hello, {name}!'
+~~~
+
+In the same directory, save this as `app.atom`.
+
+~~~atom
+use './greeting.atom' as greeting
+print(greeting.hello('Ada'))
+~~~
+
+Run `atom run app.atom`.
+
+~~~text
+Hello, Ada!
+~~~
+
+The `export` keyword makes `hello` available to the other file. The importer calls it through the module name after `as`.
 
 `export func`, `export const` and `export name = expression` publish top-level bindings. Export captures the value at the point the declaration or assignment runs. Rebinding a mutable name later does not replace that export automatically. Mutating a collection exported by reference is visible through the namespace. Other bindings are private. A module's exports are read-only from Atom. A file module is cached by canonical filename per VM after initialization. Circular imports during initialization raise an error. A return inside an imported module ends initialization and the importer receives the exports.
 
@@ -504,9 +601,19 @@ A worker runs on a native thread in an isolated VM. Mutable arguments, transfera
 
 `task.wait` waits for workers and timer/I/O tasks. Its optional timeout uses seconds. Timeout can be handled while leaving the task available for a later wait. `task.after` creates a timer that returns null. `task.read` and `task.write` perform file work in background VMs. `task.parallel` and `task.group` collect results in input order. For a bounded producer and consumer, close the channel to signal end of input, and drain queued messages before treating it as finished. See the [task API](#stdlib-task) and [worker example](#multithreaded-worker-application).
 
-## Universal core API
+## Core functions
 
-Core functions are predeclared. Each signature uses square brackets for optional arguments and `...` for extra positional arguments. Examples are independent unless a prerequisite is given. Wrong arity, incompatible argument types and allocation failures can raise errors for all applicable functions.
+<a id="universal-core-api"></a>
+
+These functions are available in every Atom program without an import. Square brackets in a signature mark optional arguments. An ellipsis marks extra positional arguments.
+
+| Jump to a group | Jump to a function |
+| --- | --- |
+| [Collections and indexing](#collections-and-indexing) | [`get`](#get), [`set`](#set), [`add`](#add), [`remove`](#remove), [`find`](#find), [`count`](#count), [`copy`](#copy), [`clear`](#clear) |
+| [Types and storage](#types-and-storage) | [`create`](#create), [`convert`](#convert), [`type`](#type) |
+| [I/O and checks](#io-and-checks) | [`read`](#read), [`write`](#write), [`print`](#print), [`assert`](#assert) |
+
+### Collections and indexing
 
 #### `get`
 
@@ -774,6 +881,8 @@ a = [1]
 assert(clear(a) == a and count(a) == 0)
 ~~~
 
+### Types and storage
+
 #### `create`
 
 **Signature**
@@ -870,6 +979,8 @@ Incorrect arity.
 ~~~atom
 assert(type('A') == char and type('Atom') == string)
 ~~~
+
+### I/O and checks
 
 #### `read`
 
