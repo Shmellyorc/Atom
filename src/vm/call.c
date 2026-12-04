@@ -183,9 +183,10 @@ static AtomStatus run_frame(AtomVM *vm,
     {
         memcpy(regs, args, passed * sizeof(*regs));
     }
+    const AtomValue unset = value_unset();
     for (size_t i = passed; i < proto->registers; ++i)
     {
-        regs[i] = value_unset();
+        regs[i] = unset;
     }
     if (proto->variadic)
     {
@@ -201,7 +202,7 @@ static AtomStatus run_frame(AtomVM *vm,
     {
         for (unsigned i = 0; i < proto->cells; ++i)
         {
-            cells[i].value = value_unset();
+            cells[i].value = unset;
         }
         for (unsigned i = 0; i < proto->parameters; ++i)
         {
