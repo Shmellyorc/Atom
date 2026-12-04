@@ -176,8 +176,12 @@ static AtomStatus dispatch(AtomVM *vm, Frame *frame, AtomValue *out, bool once)
     Word word;
     // Keep the next instruction local while publishing frame state for diagnostics and suspension.
     size_t pc = frame->pc;
-    unsigned a, b, c, x;
     Op op;
+    // Decode each operand in its handler, where unused fields can be skipped.
+#define A a_of(word)
+#define B b_of(word)
+#define C c_of(word)
+#define X x_of(word)
 
 #define FETCH_OP() \
     do \
@@ -192,10 +196,6 @@ static AtomStatus dispatch(AtomVM *vm, Frame *frame, AtomValue *out, bool once)
             return status; \
         } \
         word = proto->code[pc++]; \
-        a = a_of(word); \
-        b = b_of(word); \
-        c = c_of(word); \
-        x = x_of(word); \
         op = op_of(word); \
     } while (0)
 
@@ -254,45 +254,45 @@ next_op:
     {
 #endif
 VM_CASE(NULL)
-    r[a] = atom_null();
+    r[A] = atom_null();
     VM_NEXT();
 VM_CASE(LOAD)
-    r[a] = proto->constants[x];
+    r[A] = proto->constants[X];
     VM_NEXT();
 VM_CASE(MOVE)
-    r[a] = r[b];
+    r[A] = r[B];
     VM_NEXT();
 VM_CASE(READ)
-    status = read_value(vm, r[b], &r[a]);
+    status = read_value(vm, r[B], &r[A]);
     VM_NEXT();
 VM_CASE(LOCAL_GET)
-    status = read_value(vm, frame->cells[b].value, &r[a]);
+    status = read_value(vm, frame->cells[B].value, &r[A]);
     VM_NEXT();
 VM_CASE(LOCAL_SET)
-    REQUIRE(b);
-    frame->cells[a].value = r[b];
+    REQUIRE(B);
+    frame->cells[A].value = r[B];
     VM_NEXT();
 VM_CASE(UP_GET)
-    status = read_value(vm, frame->function->captures[b]->value, &r[a]);
+    status = read_value(vm, frame->function->captures[B]->value, &r[A]);
     VM_NEXT();
 VM_CASE(UP_SET)
-    REQUIRE(b);
-    frame->function->captures[a]->value = r[b];
+    REQUIRE(B);
+    frame->function->captures[A]->value = r[B];
     VM_NEXT();
 VM_CASE(BUILTIN)
-    status = read_builtin(vm, frame, proto->constants[x], &r[a]);
+    status = read_builtin(vm, frame, proto->constants[X], &r[A]);
     VM_NEXT();
 VM_CASE(SESSION_STORE)
 VM_CASE(SESSION_CONST)
 {
-    REQUIRE(a);
-    AtomValue key = proto->constants[x], ignored;
+    REQUIRE(A);
+    AtomValue key = proto->constants[X], ignored;
     if (table_lookup(vm->interactive_constants, key, &ignored))
     {
         status = atom_error(vm, "interactive constant cannot be reassigned");
         VM_NEXT();
     }
-    status = table_store(vm, vm->interactive, key, r[a]);
+    status = table_store(vm, vm->interactive, key, r[A]);
     if (status == ATOM_OK && op == OP_SESSION_CONST)
     {
         status = table_store(vm, vm->interactive_constants, key, atom_bool(true));
@@ -300,33 +300,33 @@ VM_CASE(SESSION_CONST)
     VM_NEXT();
 }
 VM_CASE(CLOSURE)
-    status = vm_closure(frame, x, &r[a]);
+    status = vm_closure(frame, X, &r[A]);
     VM_NEXT();
 VM_CASE(CALL)
 VM_CASE(CALL_METHOD)
     status = call_registers(vm, r, word);
     VM_NEXT();
 VM_CASE(CALL_LIST)
-    REQUIRE(b);
-    REQUIRE(c);
-    if (r[c].type != ATOM_ARRAY)
+    REQUIRE(B);
+    REQUIRE(C);
+    if (r[C].type != ATOM_ARRAY)
     {
         status = atom_error(vm, "expected an argument array");
     }
     else
     {
-        Table *args = (Table *)r[c].as.object;
+        Table *args = (Table *)r[C].as.object;
         AtomValue result;
-        status = vm_execute(vm, r[b], args->length, args->items, &result);
+        status = vm_execute(vm, r[B], args->length, args->items, &result);
         if (status == ATOM_OK)
         {
-            r[a] = result;
+            r[A] = result;
         }
     }
     VM_NEXT();
 VM_CASE(RETURN)
-    REQUIRE(a);
-    *out = r[a];
+    REQUIRE(A);
+    *out = r[A];
     frame->done = true;
     return ATOM_OK;
 VM_CASE(RETURN_MODULE)
@@ -334,9 +334,9 @@ VM_CASE(RETURN_MODULE)
     frame->done = true;
     return ATOM_OK;
 VM_CASE(JUMP)
-    pc = frame->pc = x;
+    pc = frame->pc = X;
 #ifdef ATOM_WITH_JIT
-    if (!once && vm->config.jit && x <= frame->current)
+    if (!once && vm->config.jit && X <= frame->current)
     {
         AtomNativeEntry entry = jit_entry(vm, proto, true);
         if (entry)
@@ -349,42 +349,42 @@ VM_CASE(JUMP)
 #endif
     VM_NEXT();
 VM_CASE(JFALSE)
-    REQUIRE(a);
-    if (!value_truth(r[a]))
+    REQUIRE(A);
+    if (!value_truth(r[A]))
     {
-        pc = frame->pc = x;
+        pc = frame->pc = X;
     }
     VM_NEXT();
 VM_CASE(JTRUE)
-    REQUIRE(a);
-    if (value_truth(r[a]))
+    REQUIRE(A);
+    if (value_truth(r[A]))
     {
-        pc = frame->pc = x;
+        pc = frame->pc = X;
     }
     VM_NEXT();
 VM_CASE(JNULL)
-    REQUIRE(a);
-    if (r[a].type == ATOM_NULL)
+    REQUIRE(A);
+    if (r[A].type == ATOM_NULL)
     {
-        pc = frame->pc = x;
+        pc = frame->pc = X;
     }
     VM_NEXT();
 VM_CASE(JSET)
-    if (r[a].type != VALUE_UNSET)
+    if (r[A].type != VALUE_UNSET)
     {
-        pc = frame->pc = x;
+        pc = frame->pc = X;
     }
     VM_NEXT();
 #define ARITHMETIC(name, checked, symbol) \
         VM_CASE(name) { \
             int64_t result; \
-            if (r[b].type == ATOM_INT && r[c].type == ATOM_INT && \
-                checked(r[b].as.integer, r[c].as.integer, &result)) { \
-                r[a] = (AtomValue){.type = ATOM_INT, .as.integer = result}; \
+            if (r[B].type == ATOM_INT && r[C].type == ATOM_INT && \
+                checked(r[B].as.integer, r[C].as.integer, &result)) { \
+                r[A] = (AtomValue){.type = ATOM_INT, .as.integer = result}; \
                 VM_NEXT(); \
             } \
-            if (r[b].type == ATOM_FLOAT && r[c].type == ATOM_FLOAT) { \
-                r[a] = (AtomValue){.type = ATOM_FLOAT, .as.real = r[b].as.real symbol r[c].as.real}; \
+            if (r[B].type == ATOM_FLOAT && r[C].type == ATOM_FLOAT) { \
+                r[A] = (AtomValue){.type = ATOM_FLOAT, .as.real = r[B].as.real symbol r[C].as.real}; \
                 VM_NEXT(); \
             } \
             goto generic_binary; \
@@ -396,19 +396,19 @@ ARITHMETIC(MUL, atom_mul_i64, *)
 VM_CASE(MOD)
 {
     int64_t result;
-    if (r[b].type == ATOM_INT && r[c].type == ATOM_INT &&
-        atom_mod_i64(r[b].as.integer, r[c].as.integer, &result))
+    if (r[B].type == ATOM_INT && r[C].type == ATOM_INT &&
+        atom_mod_i64(r[B].as.integer, r[C].as.integer, &result))
     {
-        r[a] = (AtomValue){ .type = ATOM_INT, .as.integer = result };
+        r[A] = (AtomValue){ .type = ATOM_INT, .as.integer = result };
         VM_NEXT();
     }
     goto generic_binary;
 }
 #define COMPARE(name, symbol) \
     VM_CASE(name) \
-    if (r[b].type == ATOM_INT && r[c].type == ATOM_INT) \
+    if (r[B].type == ATOM_INT && r[C].type == ATOM_INT) \
     { \
-        r[a] = (AtomValue){ .type = ATOM_BOOL, .as.boolean = r[b].as.integer symbol r[c].as.integer }; \
+        r[A] = (AtomValue){ .type = ATOM_BOOL, .as.boolean = r[B].as.integer symbol r[C].as.integer }; \
         VM_NEXT(); \
     } \
     goto generic_binary;
@@ -421,9 +421,9 @@ VM_CASE(MOD)
 #undef COMPARE
 #define BITWISE(name, symbol) \
     VM_CASE(name) \
-    if (r[b].type == ATOM_INT && r[c].type == ATOM_INT) \
+    if (r[B].type == ATOM_INT && r[C].type == ATOM_INT) \
     { \
-        r[a] = (AtomValue){ .type = ATOM_INT, .as.integer = r[b].as.integer symbol r[c].as.integer }; \
+        r[A] = (AtomValue){ .type = ATOM_INT, .as.integer = r[B].as.integer symbol r[C].as.integer }; \
         VM_NEXT(); \
     } \
     goto generic_binary;
@@ -435,53 +435,53 @@ VM_CASE(DIV)
 VM_CASE(POW)
     goto generic_binary;
 VM_CASE(SHL)
-    if (r[b].type == ATOM_INT && r[c].type == ATOM_INT && (uint64_t)r[c].as.integer < 64)
+    if (r[B].type == ATOM_INT && r[C].type == ATOM_INT && (uint64_t)r[C].as.integer < 64)
     {
-        int64_t result = atom_signed_bits((uint64_t)r[b].as.integer << r[c].as.integer);
-        r[a] = (AtomValue){ .type = ATOM_INT, .as.integer = result };
+        int64_t result = atom_signed_bits((uint64_t)r[B].as.integer << r[C].as.integer);
+        r[A] = (AtomValue){ .type = ATOM_INT, .as.integer = result };
         VM_NEXT();
     }
     goto generic_binary;
 VM_CASE(SHR)
-    if (r[b].type == ATOM_INT && r[c].type == ATOM_INT && (uint64_t)r[c].as.integer < 64)
+    if (r[B].type == ATOM_INT && r[C].type == ATOM_INT && (uint64_t)r[C].as.integer < 64)
     {
-        int64_t result = atom_shift_right_i64(r[b].as.integer, (unsigned)r[c].as.integer);
-        r[a] = (AtomValue){ .type = ATOM_INT, .as.integer = result };
+        int64_t result = atom_shift_right_i64(r[B].as.integer, (unsigned)r[C].as.integer);
+        r[A] = (AtomValue){ .type = ATOM_INT, .as.integer = result };
         VM_NEXT();
     }
 generic_binary:
-    REQUIRE(b);
-    REQUIRE(c);
-    status = bytecode_binary(vm, op, r[b], r[c], &r[a]);
+    REQUIRE(B);
+    REQUIRE(C);
+    status = bytecode_binary(vm, op, r[B], r[C], &r[A]);
     VM_NEXT();
 VM_CASE(NEG)
 VM_CASE(POS)
 VM_CASE(NOT)
 VM_CASE(BNOT)
-    REQUIRE(b);
-    status = bytecode_unary(vm, op, r[b], &r[a]);
+    REQUIRE(B);
+    status = bytecode_unary(vm, op, r[B], &r[A]);
     VM_NEXT();
 VM_CASE(ARRAY)
-    status = table_new(ATOM_ARRAY, &r[a]);
+    status = table_new(ATOM_ARRAY, &r[A]);
     VM_NEXT();
 VM_CASE(ARRAY_RESERVE)
-    status = table_array_reserve(x, &r[a]);
+    status = table_array_reserve(X, &r[A]);
     VM_NEXT();
 VM_CASE(DICT)
-    status = table_new(ATOM_DICT, &r[a]);
+    status = table_new(ATOM_DICT, &r[A]);
     VM_NEXT();
 VM_CASE(TABLE)
-    status = table_new(ATOM_TABLE, &r[a]);
+    status = table_new(ATOM_TABLE, &r[A]);
     VM_NEXT();
 VM_CASE(APPEND)
-    REQUIRE(a);
-    REQUIRE(b);
-    status = value_add(vm, r[a], r[b]);
+    REQUIRE(A);
+    REQUIRE(B);
+    status = value_add(vm, r[A], r[B]);
     VM_NEXT();
 VM_CASE(SPREAD)
-    REQUIRE(a);
-    REQUIRE(b);
-    status = vm_spread(vm, r[a], r[b]);
+    REQUIRE(A);
+    REQUIRE(B);
+    status = vm_spread(vm, r[A], r[B]);
     VM_NEXT();
 VM_CASE(GET)
 VM_CASE(MEMBER)
@@ -490,64 +490,64 @@ VM_CASE(METHOD)
     VM_NEXT();
 VM_CASE(MEMBER_CHAIN)
 {
-    REQUIRE(b);
-    REQUIRE(c);
+    REQUIRE(B);
+    REQUIRE(C);
     Packed cursor;
     AtomValue receiver;
-    status = packed_field_target(vm, r[b], r[c], &cursor, &receiver);
+    status = packed_field_target(vm, r[B], r[C], &cursor, &receiver);
     if (status == ATOM_OK)
     {
         if (cursor.storage)
         {
             receiver = value_object(ATOM_PACKED, &cursor);
         }
-        status = value_get(vm, receiver, r[c + 1], true, &r[a]);
+        status = value_get(vm, receiver, r[C + 1], true, &r[A]);
     }
     VM_NEXT();
 }
 VM_CASE(MEMBER_TARGET)
-    REQUIRE(b);
-    REQUIRE(c);
-    status = packed_field_target(vm, r[b], r[c], &frame->member_target, &r[a]);
+    REQUIRE(B);
+    REQUIRE(C);
+    status = packed_field_target(vm, r[B], r[C], &frame->member_target, &r[A]);
     VM_NEXT();
 VM_CASE(TARGET_GET)
 {
-    REQUIRE(b);
-    REQUIRE(c);
-    AtomValue receiver = frame->member_target.storage ? value_object(ATOM_PACKED, &frame->member_target) : r[b];
-    status = value_get(vm, receiver, r[c], false, &r[a]);
+    REQUIRE(B);
+    REQUIRE(C);
+    AtomValue receiver = frame->member_target.storage ? value_object(ATOM_PACKED, &frame->member_target) : r[B];
+    status = value_get(vm, receiver, r[C], false, &r[A]);
     VM_NEXT();
 }
 VM_CASE(TARGET_SET)
 {
-    REQUIRE(a);
-    REQUIRE(b);
-    REQUIRE(c);
-    AtomValue receiver = frame->member_target.storage ? value_object(ATOM_PACKED, &frame->member_target) : r[a];
-    status = value_set(vm, receiver, r[b], r[c]);
+    REQUIRE(A);
+    REQUIRE(B);
+    REQUIRE(C);
+    AtomValue receiver = frame->member_target.storage ? value_object(ATOM_PACKED, &frame->member_target) : r[A];
+    status = value_set(vm, receiver, r[B], r[C]);
     frame->member_target.storage = NULL;
     VM_NEXT();
 }
 VM_CASE(RECORD_ADD)
 VM_CASE(RECORD_SUB)
 VM_CASE(RECORD_MUL)
-    REQUIRE(a);
-    status = vm_record_update(vm, r[a], proto->constants + x, op);
+    REQUIRE(A);
+    status = vm_record_update(vm, r[A], proto->constants + X, op);
     VM_NEXT();
 VM_CASE(SET)
     status = set_registers(vm, r, word);
     VM_NEXT();
 VM_CASE(RANGE)
-    REQUIRE(b);
-    REQUIRE(c);
-    status = make_range(vm, r[b], r[c], &r[a]);
+    REQUIRE(B);
+    REQUIRE(C);
+    status = make_range(vm, r[B], r[C], &r[A]);
     VM_NEXT();
 VM_CASE(REST)
-    REQUIRE(b);
-    status = vm_rest(vm, r[b], c, &r[a]);
+    REQUIRE(B);
+    status = vm_rest(vm, r[B], C, &r[A]);
     VM_NEXT();
 VM_CASE(ITER)
-    REQUIRE(b);
+    REQUIRE(B);
     if (!frame->iterators)
     {
         frame->iterators = mem_alloc(proto->iterators * sizeof(*frame->iterators));
@@ -558,7 +558,7 @@ VM_CASE(ITER)
     }
     else
     {
-        status = iterator_begin(vm, r[b], &frame->iterators[a]);
+        status = iterator_begin(vm, r[B], &frame->iterators[A]);
     }
     VM_NEXT();
 VM_CASE(NEXT)
@@ -572,45 +572,45 @@ VM_CASE(NEXT_VALUE)
         bool more;
         if (op == OP_NEXT)
         {
-            status = iterator_next(vm, &frame->iterators[b], &r[c], &r[c + 1], &more);
+            status = iterator_next(vm, &frame->iterators[B], &r[C], &r[C + 1], &more);
         }
         else
         {
             AtomValue item;
-            status = iterator_next(vm, &frame->iterators[b], NULL, &item, &more);
+            status = iterator_next(vm, &frame->iterators[B], NULL, &item, &more);
             if (status == ATOM_OK && more)
             {
-                r[c] = item;
+                r[C] = item;
             }
         }
-        r[a] = (AtomValue){ .type = ATOM_BOOL, .as.boolean = more };
+        r[A] = (AtomValue){ .type = ATOM_BOOL, .as.boolean = more };
     }
     VM_NEXT();
 VM_CASE(SUM_F64)
     if (frame->iterators)
     {
-        vm_sum_f64(vm, &frame->iterators[b], &r[a], &r[c]);
+        vm_sum_f64(vm, &frame->iterators[B], &r[A], &r[C]);
     }
     VM_NEXT();
 VM_CASE(RECORD_BATCH)
-    status = vm_record_batch(vm, frame, a, b, c);
+    status = vm_record_batch(vm, frame, A, B, C);
     VM_NEXT();
 VM_CASE(TEXT)
-    REQUIRE(b);
-    status = plain_text(r[b], &r[a]);
+    REQUIRE(B);
+    status = plain_text(r[B], &r[A]);
     VM_NEXT();
 VM_CASE(JOIN)
-    REQUIRE(b);
-    status = vm_join(vm, r[b], &r[a]);
+    REQUIRE(B);
+    status = vm_join(vm, r[B], &r[A]);
     VM_NEXT();
 VM_CASE(IMPORT)
 VM_CASE(IMPORT_FILE)
     status =
-        vm_import(vm, frame->function->program->filename, proto->constants[x], op == OP_IMPORT_FILE, &r[a]);
+        vm_import(vm, frame->function->program->filename, proto->constants[X], op == OP_IMPORT_FILE, &r[A]);
     VM_NEXT();
 VM_CASE(EXPORT)
-    REQUIRE(a);
-    status = table_store(vm, frame->exports, proto->constants[x], r[a]);
+    REQUIRE(A);
+    status = table_store(vm, frame->exports, proto->constants[X], r[A]);
     VM_NEXT();
 VM_CASE(TRY)
     if (frame->handler_count == frame->handler_capacity)
@@ -626,7 +626,7 @@ VM_CASE(TRY)
         frame->handlers = data;
         frame->handler_capacity = next;
     }
-    frame->handlers[frame->handler_count++] = x | (a << 16);
+    frame->handlers[frame->handler_count++] = X | (A << 16);
     VM_NEXT();
 VM_CASE(END_TRY)
     if (!frame->handler_count)
@@ -640,21 +640,21 @@ VM_CASE(CATCH)
     {
         return vm_fail(vm, ATOM_BYTECODE_ERROR, NULL, (Location){ 0 }, "no pending exception");
     }
-    r[a] = frame->pending;
+    r[A] = frame->pending;
     frame->pending = atom_null();
     frame->has_pending = false;
     VM_NEXT();
 VM_CASE(THROW)
-    REQUIRE(a);
-    status = vm_raise(vm, r[a]);
+    REQUIRE(A);
+    status = vm_raise(vm, r[A]);
     VM_NEXT();
 VM_CASE(RETHROW)
-    REQUIRE(a);
-    status = r[a].type == VALUE_CANCELLED ? ATOM_CANCELLED : vm_raise(vm, r[a]);
+    REQUIRE(A);
+    status = r[A].type == VALUE_CANCELLED ? ATOM_CANCELLED : vm_raise(vm, r[A]);
     VM_NEXT();
 VM_CASE(YIELD)
-    REQUIRE(a);
-    status = coroutine_suspend(vm, frame, r[a]);
+    REQUIRE(A);
+    status = coroutine_suspend(vm, frame, r[A]);
     VM_NEXT();
 #ifndef ATOM_COMPUTED_GOTO
 default:
@@ -679,6 +679,10 @@ ended: return vm_fail(vm, ATOM_BYTECODE_ERROR, NULL, (Location){ 0 }, "function 
 #undef DISPATCH_OP
 #undef VM_CASE
 #undef REQUIRE
+#undef X
+#undef C
+#undef B
+#undef A
 #undef FETCH_OP
 }
 
