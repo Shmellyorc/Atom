@@ -97,6 +97,23 @@ FIXTURE_EXPORT WideRecord make_wide_record(uint64_t index)
     return (WideRecord){ .values = { [0] = index, [15] = index + 1 } };
 }
 
+FIXTURE_EXPORT WideRecord make_wide_with_callback(uint64_t index, uint64_t (*callback)(uint64_t))
+{
+    WideRecord record = { .values = { [0] = index } };
+    record.values[15] = callback(index);
+    return record;
+}
+
+typedef struct
+{
+    uint32_t first, second, third, fourth, fifth;
+} FiveWords;
+
+FIXTURE_EXPORT FiveWords make_five_words(uint32_t index)
+{
+    return (FiveWords){ index, index + 1, index + 2, index + 3, index + 4 };
+}
+
 typedef struct
 {
     float x, y, width, height;

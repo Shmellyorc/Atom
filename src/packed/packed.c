@@ -617,19 +617,18 @@ static GC_descr owned_record_descriptor(void)
     return descriptor;
 }
 
-AtomStatus packed_from_flat_native(AtomVM *vm, Layout *layout, const void *data, AtomValue *out)
+Packed *packed_alloc_flat_native(AtomVM *vm, Layout *layout, size_t alignment)
 {
-    if (vm->heap || !GC_get_all_interior_pointers() || !layout->align ||
-        layout->align > _Alignof(OwnedNativeRecord) || offsetof(OwnedNativeRecord, data) % layout->align ||
-        layout->size > SIZE_MAX - sizeof(OwnedNativeRecord))
+    if (vm->heap || !GC_get_all_interior_pointers() || !alignment || alignment > _Alignof(OwnedNativeRecord) ||
+        offsetof(OwnedNativeRecord, data) % alignment || layout->size > SIZE_MAX - sizeof(OwnedNativeRecord))
     {
-        return packed_from_native(layout, data, out);
+        return NULL;
     }
     OwnedNativeRecord *allocation =
         mem_alloc_typed(sizeof(*allocation) + layout->size, owned_record_descriptor());
     if (!allocation)
     {
-        return packed_from_native(layout, data, out);
+        return NULL;
     }
     // Storage and data are fixed interior pointers into this same allocation.
     allocation->record =
@@ -638,8 +637,18 @@ AtomStatus packed_from_flat_native(AtomVM *vm, Layout *layout, const void *data,
     allocation->storage.length = 1;
     allocation->storage.capacity = 1;
     atomic_init(&allocation->storage.pins, 0);
-    memcpy(allocation->data, data, layout->size);
-    *out = value_object(ATOM_PACKED, &allocation->record);
+    return &allocation->record;
+}
+
+AtomStatus packed_from_flat_native(AtomVM *vm, Layout *layout, const void *data, AtomValue *out)
+{
+    Packed *record = packed_alloc_flat_native(vm, layout, layout->align);
+    if (!record)
+    {
+        return packed_from_native(layout, data, out);
+    }
+    memcpy(record->storage->data, data, layout->size);
+    *out = value_object(ATOM_PACKED, record);
     return ATOM_OK;
 }
 

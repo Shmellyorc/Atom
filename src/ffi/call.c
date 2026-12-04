@@ -1,4 +1,5 @@
 #include "ffi_internal.h"
+#include "common/gc_alloc.h"
 
 _Thread_local ForeignCall *ffi_active_call;
 
@@ -283,12 +284,26 @@ invoke(AtomVM *vm, NativeBinding *binding, size_t argc, const AtomValue *argv, A
             output = bytes;
         }
     }
-    if (output == &result && binding->result.kind == D_COUNT && binding->result.abi->size > sizeof(result))
+    Packed *owned = NULL;
+    if (output == &result && binding->result.kind == D_COUNT && binding->cif.rtype->size > sizeof(result))
     {
-        output = mem_atomic(binding->result.abi->size);
-        if (!output)
+        const ffi_type *abi = binding->cif.rtype;
+        if (!previous && binding->flat_record_result)
         {
-            return ATOM_NO_MEMORY;
+            size_t alignment = abi->alignment < _Alignof(ffi_arg) ? _Alignof(ffi_arg) : abi->alignment;
+            owned = packed_alloc_flat_native(vm, binding->result.layout, alignment);
+        }
+        if (owned)
+        {
+            output = owned->storage->data;
+        }
+        else
+        {
+            output = mem_atomic(abi->size);
+            if (!output)
+            {
+                return ATOM_NO_MEMORY;
+            }
         }
     }
     ForeignCall active = { .vm = vm };
@@ -328,6 +343,8 @@ invoke(AtomVM *vm, NativeBinding *binding, size_t argc, const AtomValue *argv, A
         }
     }
     ffi_active_call = caller;
+    // A nested callback can collect while libffi is writing the result.
+    GC_reachable_here(owned);
     if (active.status != ATOM_OK)
     {
         return active.status;
@@ -339,6 +356,11 @@ invoke(AtomVM *vm, NativeBinding *binding, size_t argc, const AtomValue *argv, A
             memcpy(bytes, output, width);
         }
         *out = value_object(ATOM_PACKED, previous);
+        return ATOM_OK;
+    }
+    if (owned)
+    {
+        *out = value_object(ATOM_PACKED, owned);
         return ATOM_OK;
     }
     return unmarshal(vm, binding, output, out);

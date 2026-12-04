@@ -78,6 +78,41 @@ runtime.collect()
 assert(wide_records[0].v0 == 21 and wide_records[0].v15 == 22)
 assert(wide_records[1].v0 == 41 and wide_records[1].v15 == 42)
 
+five_words = { first = u32, second = u32, third = u32, fourth = u32, fifth = u32 }
+make_five_words = ffi.bind(library, 'make_five_words', [u32], five_words)
+words = make_five_words(60)
+runtime.collect()
+assert(words.first == 60 and words.fifth == 64)
+
+make_wide_with_callback = ffi.bind(library, 'make_wide_with_callback', [u64, ptr], wide_record)
+
+func collect_in_wide_callback(value):
+    inner = make_wide_record(value + 10)
+    runtime.collect()
+    assert(inner.v0 == value + 10)
+    return inner.v15
+
+wide_callback = ffi.callback(collect_in_wide_callback, [u64], u64)
+try:
+    wide_output = make_wide_with_callback(51, wide_callback)
+    assert(wide_output.v0 == 51 and wide_output.v15 == 62)
+finally:
+    ffi.free(wide_callback)
+
+func throw_in_wide_callback(value):
+    runtime.collect()
+    throw 'wide callback error'
+
+wide_callback = ffi.callback(throw_in_wide_callback, [u64], u64)
+try:
+    wide_output = make_wide_with_callback(71, wide_callback)
+    assert(false)
+catch error:
+    assert(error == 'wide callback error')
+    assert(wide_output.v0 == 51 and wide_output.v15 == 62)
+finally:
+    ffi.free(wide_callback)
+
 ffi.bind(library, 'set_output', [ptr], void)
 assert(type(ffi.symbol(library, 'set_output')) == ptr)
 owned = ffi.alloc(4)
