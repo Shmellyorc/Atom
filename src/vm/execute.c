@@ -89,14 +89,14 @@ static inline Packed **ffi_result_cache(AtomVM *vm, Frame *frame, const Prototyp
     return NULL;
 }
 
-static inline AtomStatus call_arguments(
-    AtomVM *vm, AtomValue *destination, AtomValue *callee, unsigned argc, bool method, Packed **cache)
+static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, Word instruction, Packed **cache)
 {
-    if (callee->type == VALUE_UNSET)
+    unsigned a = a_of(instruction), b = b_of(instruction), argc = c_of(instruction);
+    if (regs[b].type == VALUE_UNSET)
     {
         return atom_error(vm, "binding has no value yet");
     }
-    const AtomValue *args = callee + 1;
+    const AtomValue *args = regs + b + 1;
     for (unsigned i = 0; i < argc; ++i)
     {
         if (args[i].type == VALUE_UNSET)
@@ -106,35 +106,29 @@ static inline AtomStatus call_arguments(
     }
     AtomValue result;
     AtomStatus status;
-    if (method && destination->type != ATOM_NULL)
+    if (op_of(instruction) == OP_CALL_METHOD && regs[a].type != ATOM_NULL)
     {
-        if (destination->type == VALUE_UNSET)
+        if (regs[a].type == VALUE_UNSET)
         {
             return atom_error(vm, "binding has no value yet");
         }
-        AtomValue target = *callee;
-        *callee = *destination;
-        status = vm_execute_method(vm, target, argc + 1, callee, &result);
+        AtomValue target = regs[b];
+        regs[b] = regs[a];
+        status = vm_execute_method(vm, target, argc + 1, regs + b, &result);
     }
     else if (cache)
     {
-        status = vm_execute_record(vm, *callee, argc, args, &result, cache);
+        status = vm_execute_record(vm, regs[b], argc, args, &result, cache);
     }
     else
     {
-        status = vm_execute(vm, *callee, argc, args, &result);
+        status = vm_execute(vm, regs[b], argc, args, &result);
     }
     if (status == ATOM_OK)
     {
-        *destination = result;
+        regs[a] = result;
     }
     return status;
-}
-
-static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, Word word, Packed **cache)
-{
-    return call_arguments(
-        vm, regs + a_of(word), regs + b_of(word), c_of(word), op_of(word) == OP_CALL_METHOD, cache);
 }
 
 static AtomStatus get_registers(AtomVM *vm, AtomValue *registers, Word instruction)
@@ -561,16 +555,18 @@ VM_CASE(SPREAD)
     status = vm_spread(vm, r[A], r[B]);
     VM_NEXT();
 VM_CASE(GET)
-{
-    const AtomValue *slot = atom_native_dense_slot(r[B], r[C]);
-    if (slot)
+    if (r[B].type == ATOM_ARRAY && r[C].type == ATOM_INT)
     {
-        r[A] = *slot;
-        VM_NEXT();
+        const Table *array = (const Table *)r[B].as.object;
+        uint64_t index = (uint64_t)r[C].as.integer;
+        if (index < array->length)
+        {
+            r[A] = array->items[index];
+            VM_NEXT();
+        }
     }
     status = get_registers(vm, r, word);
     VM_NEXT();
-}
 VM_CASE(MEMBER)
 VM_CASE(METHOD)
     status = get_registers(vm, r, word);
@@ -828,20 +824,23 @@ int atom_native_step(AtomNativeFrame *native, unsigned pc)
     return (int)native->frame->pc;
 }
 
-static AtomStatus native_call_tick(AtomNativeFrame *native, unsigned pc)
+static inline int native_call_step(AtomNativeFrame *native, unsigned pc, bool reuse)
 {
     AtomVM *vm = native->vm;
+    Frame *frame = native->frame;
     if (vm->profile.enabled)
     {
         ++vm->profile.runtime_steps;
     }
-    return tick(vm, native->frame, pc);
-}
-
-static int native_call_return(AtomNativeFrame *native, AtomStatus status)
-{
-    AtomVM *vm = native->vm;
-    Frame *frame = native->frame;
+    AtomStatus status = tick(vm, frame, pc);
+    if (status != ATOM_OK)
+    {
+        return -1 - (int)status;
+    }
+    const Prototype *proto = frame->function->prototype;
+    Word word = proto->code[pc];
+    Packed **cache = reuse ? ffi_result_cache(vm, frame, proto, pc) : NULL;
+    status = call_registers(vm, frame->regs, word, cache);
     native->accounting = vm->profile.enabled || vm->config.instruction_limit != 0;
     if (status == ATOM_SUSPENDED)
     {
@@ -854,20 +853,6 @@ static int native_call_return(AtomNativeFrame *native, AtomStatus status)
     return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
 }
 
-static inline int native_call_step(AtomNativeFrame *native, unsigned pc, bool reuse)
-{
-    AtomStatus status = native_call_tick(native, pc);
-    if (status != ATOM_OK)
-    {
-        return -1 - (int)status;
-    }
-    Frame *frame = native->frame;
-    const Prototype *proto = frame->function->prototype;
-    Packed **cache = reuse ? ffi_result_cache(native->vm, frame, proto, pc) : NULL;
-    status = call_registers(native->vm, frame->regs, proto->code[pc], cache);
-    return native_call_return(native, status);
-}
-
 int atom_native_call(AtomNativeFrame *native, unsigned pc)
 {
     return native_call_step(native, pc, true);
@@ -876,18 +861,6 @@ int atom_native_call(AtomNativeFrame *native, unsigned pc)
 int atom_native_call_plain(AtomNativeFrame *native, unsigned pc)
 {
     return native_call_step(native, pc, false);
-}
-
-int atom_native_call_fixed(
-    AtomNativeFrame *native, unsigned pc, AtomValue *destination, AtomValue *callee, unsigned argc)
-{
-    AtomStatus status = native_call_tick(native, pc);
-    if (status != ATOM_OK)
-    {
-        return -1 - (int)status;
-    }
-    status = call_arguments(native->vm, destination, callee, argc, false, NULL);
-    return native_call_return(native, status);
 }
 
 int atom_native_access(AtomNativeFrame *native, unsigned pc)
@@ -1033,12 +1006,74 @@ bool atom_native_interrupted(const AtomNativeFrame *native)
     return atomic_load_explicit(&native->vm->interrupted, memory_order_relaxed);
 }
 
-bool atom_native_unmetered(const AtomNativeFrame *native)
-{
-    return !native->vm->heap && !mem_has_heap_limit();
-}
-
 unsigned char *atom_native_f64_span(const AtomValue *value, int64_t first, int64_t end)
 {
     return packed_f64_span(value, first, end);
+}
+
+static AtomStatus native_call_tick(AtomNativeFrame *native, unsigned pc)
+{
+    AtomVM *vm = native->vm;
+    if (vm->profile.enabled)
+    {
+        ++vm->profile.runtime_steps;
+    }
+    return tick(vm, native->frame, pc);
+}
+
+static int native_call_return(AtomNativeFrame *native, AtomStatus status)
+{
+    AtomVM *vm = native->vm;
+    Frame *frame = native->frame;
+    native->accounting = vm->profile.enabled || vm->config.instruction_limit != 0;
+    if (status == ATOM_SUSPENDED)
+    {
+        return -1 - (int)status;
+    }
+    if (status != ATOM_OK)
+    {
+        status = vm_accept_error(vm, frame, status);
+    }
+    return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
+}
+
+static AtomStatus
+call_native_operands(AtomVM *vm, AtomValue *destination, const AtomValue *callee, unsigned argc)
+{
+    if (callee->type == VALUE_UNSET)
+    {
+        return atom_error(vm, "binding has no value yet");
+    }
+    const AtomValue *args = callee + 1;
+    for (unsigned i = 0; i < argc; ++i)
+    {
+        if (args[i].type == VALUE_UNSET)
+        {
+            return atom_error(vm, "argument has no value yet");
+        }
+    }
+    AtomValue result;
+    AtomStatus status = vm_execute(vm, *callee, argc, args, &result);
+    if (status == ATOM_OK)
+    {
+        *destination = result;
+    }
+    return status;
+}
+
+int atom_native_call_fixed(
+    AtomNativeFrame *native, unsigned pc, AtomValue *destination, AtomValue *callee, unsigned argc)
+{
+    AtomStatus status = native_call_tick(native, pc);
+    if (status != ATOM_OK)
+    {
+        return -1 - (int)status;
+    }
+    status = call_native_operands(native->vm, destination, callee, argc);
+    return native_call_return(native, status);
+}
+
+bool atom_native_unmetered(const AtomNativeFrame *native)
+{
+    return !native->vm->heap && !mem_has_heap_limit();
 }
