@@ -1,0 +1,28 @@
+use math
+
+const scale = 2
+vec2 = { x = f32, y = f32 }
+positions = create(vec2, 1000)
+point = create(vec2)
+
+func factory(name, health = 100):
+    player = {
+        name = name
+        health = health
+        position = { x = 0, y = 0 }
+        heal = func(self, amount):
+            self.health += amount
+    }
+    return player
+
+func game():
+    counter = 0
+    func advance(step = 1):
+        counter += step
+        return counter
+    return advance
+
+player = factory('Bob')
+players = [player]
+player.heal(math.clamp(10, 0, 100))
+print('🎮 {player.name}', 'x', scale)

@@ -1,12 +1,5 @@
 #include "compiler.h"
 
-void compile_error(Compiler *compiler, Location loc, const char *message)
-{
-    if (compiler->status == ATOM_OK)
-        compiler->status = vm_fail(compiler->vm, ATOM_COMPILE_ERROR,
-                                   compiler->program->filename, loc, "%s", message);
-}
-
 unsigned alloc_regs(Emitter *emitter, unsigned count, Location loc)
 {
     unsigned base = emitter->next;

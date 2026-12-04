@@ -58,7 +58,13 @@ def main():
     for filename in ("README.md", "CHANGELOG.md", "LICENSE"):
         shutil.copy2(root / filename, sdk)
     for directory in ("docs", "examples", "editors"):
-        shutil.copytree(root / directory, sdk / directory)
+        for filename in subprocess.check_output(
+                ["git", "ls-files", "-z", "--", directory], cwd=root).decode("utf-8").split("\0"):
+            if not filename:
+                continue
+            destination = sdk / filename
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / filename, destination)
 
     dist = root.parent / "release-assets"
     dist.mkdir(exist_ok=True)
@@ -74,6 +80,11 @@ def main():
     example = package / "examples" / "config.atom"
     standalone = dict(os.environ, PATH="", ATOM_CC=str(work / "unavailable-compiler"))
     assert suite.command(atom, "--version", env=standalone)[0] == f"Atom {tag[1:]}"
+    if (root / "src" / "lsp" / "server.c").is_file():
+        atomls = atom.with_name(f"atomls{suite.EXE}")
+        assert suite.command(atomls, "--version", env=standalone)[0].startswith(f"atomls {tag[1:]} ")
+        assert (package / "editors" / "vscode" / "package-lock.json").is_file()
+        assert (package / "share" / "atom" / "editors" / "neovim" / "lsp" / "atomls.lua").is_file()
     output = suite.command(atom, "run", example, "--vm", env=standalone)[0]
     assert '"width": 1920' in output
     suite.command(atomc, example, "-o", work / "config.atomb", env=standalone)

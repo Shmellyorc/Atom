@@ -1,5 +1,17 @@
 # Atom release notes
 
+## 0.2.0
+
+This development prerelease adds editor tooling and the complete Atom Language Bible.
+
+- AtomLS provides diagnostics, contextual completion, hover, signature help, navigation, rename, code actions, formatting, and semantic highlighting.
+- The VS Code and VSCodium extension discovers the Atom SDK and provides commands to run, check, compile, and build programs.
+- The SDK includes Neovim and Vim integrations. See the [editor setup guide](docs/editors.md).
+- The [Atom Language Bible](docs/ATOM.md) covers the language, standard library, native interoperability, embedding, and complete example programs.
+- The seven-job conformance matrix validates the installed language server. Release downloads include six native SDK packages, a VSIX, tagged source, and SHA-256 checksums.
+
+This release uses native ABI 7 and bytecode format 4. Debug adapter support is deferred.
+
 ## 0.1.0
 
 The first development release includes the Atom language, its C17 runtime, and command-line and embedding tools.

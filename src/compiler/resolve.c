@@ -1,5 +1,13 @@
 #include "compiler.h"
 
+void compile_error(Compiler *compiler, Location loc, const char *message)
+{
+    if (compiler->status != ATOM_OK) return;
+    if (compiler->issue.report) compiler->issue.report(compiler->issue.context, loc, message);
+    else compiler->status = vm_fail(compiler->vm, ATOM_COMPILE_ERROR,
+                                    compiler->program->filename, loc, "%s", message);
+}
+
 static Binding *lookup(Scope *scope, const char *name)
 {
     for (unsigned i = 0; i < scope->local_count; ++i)
@@ -14,6 +22,11 @@ static Binding *find(Scope *scope, const char *name, bool include_module)
         if (binding) return binding;
     }
     return NULL;
+}
+
+Binding *resolve_lookup(Scope *scope, const char *name)
+{
+    return find(scope, name, true);
 }
 
 static bool session_binding(Compiler *compiler, AtomValue scope, const char *name)

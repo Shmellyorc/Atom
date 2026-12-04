@@ -36,7 +36,7 @@ atom_dependency(atom_xxhash Cyan4973/xxHash/tar.gz/refs/tags/v0.8.4
 add_library(atom_hash STATIC "${atom_xxhash_SOURCE_DIR}/xxhash.c")
 target_include_directories(atom_hash PUBLIC "$<BUILD_INTERFACE:${atom_xxhash_SOURCE_DIR}>")
 
-if(ATOM_WITH_JSON)
+if(ATOM_WITH_JSON OR ATOM_BUILD_LSP)
     atom_dependency(atom_yyjson ibireme/yyjson/tar.gz/refs/tags/0.13.0
         34e0f62a2bc11ab20d601e8ca1cc2b2079503aa45119a19133d89d19b94a0fae)
     add_library(atom_json STATIC "${atom_yyjson_SOURCE_DIR}/src/yyjson.c")
@@ -50,7 +50,7 @@ if(ATOM_WITH_RANDOM)
     target_include_directories(atom_pcg PUBLIC "$<BUILD_INTERFACE:${atom_pcg_SOURCE_DIR}>")
 endif()
 
-if(ATOM_WITH_UV)
+if(ATOM_WITH_UV OR ATOM_BUILD_LSP)
     atom_dependency(atom_libuv libuv/libuv/tar.gz/refs/tags/v1.53.0
         279f3f67a24bb9921fe999ca6cd5e332fade8d515873ef9ba054b70e70a31d9e)
     function(atom_build_uv)

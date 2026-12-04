@@ -184,6 +184,13 @@ static Node *postfix(Parser *parser, Node *left)
         take(parser, token.kind);
         Token member = current(parser);
         if (member.kind != T_ID && !(member.kind >= T_NULL && member.kind <= T_NOT)) {
+            if (parser->issue.report && (member.kind == T_NEWLINE || member.kind == T_EOF ||
+                                         member.kind == T_DEDENT)) {
+                parser->issue.report(parser->issue.context, member.loc, "expected a member name");
+                result = node(parser, token.kind == T_DOT ? N_MEMBER : N_OPTIONAL, token.loc);
+                if (result) result->left = left;
+                return result;
+            }
             parse_error(parser, member.loc, "expected a member name");
             return left;
         }

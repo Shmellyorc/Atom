@@ -27,7 +27,7 @@ Set `CMAKE_PREFIX_PATH` to the target installation when configuring the applicat
 | Windows | x86-64, ARM64 | | VM, AOT | `build`, `publish` |
 | macOS | x86-64, ARM64 | | VM, AOT | `build` |
 
-The [workflow](../.github/workflows/ci.yml) requests native GitHub-hosted runners and checks the target architecture from the installed CLI. Each job builds Atom once, installs it into a scratch prefix, and uses the installed binaries and CMake package for the conformance suite.
+The [workflow](../.github/workflows/ci.yml) requests native GitHub-hosted runners and checks the target architecture from the installed CLI. Each job builds Atom once, installs it into a scratch prefix, and uses the installed binaries and CMake package for the conformance suite. The installed AtomLS protocol and standard library metadata checks run in each job. The Linux x86-64 release job also compiles and packages the VSIX.
 
 Local release and sanitizer validation covers Linux x86-64. Linux ARM64 VM, JIT, and AOT checks have run under QEMU user-mode emulation. Windows x86-64 checks have run in a Windows 10 VirtualBox guest and cover TLS, HTTPS, FFI, packaging, and native executables built using the guest compiler. Windows ARM64 executables and SDK have been cross-built. Hosted results are required to confirm Windows ARM64 and both macOS targets.
 

@@ -120,13 +120,18 @@ def installed_sdk(build, work, env, compiler, cache, sanitizers):
     command("cmake", "--install", build, "--config", config, "--prefix", sdk, env=env)
     atom = sdk / "bin" / f"atom{EXE}"
     env["PATH"] = str(atom.parent) + os.pathsep + env["PATH"]
+    atomls = atom.with_name(f"atomls{EXE}")
+    if cache.get("ATOM_BUILD_LSP") != "OFF":
+        print(command(sys.executable, TESTS / "lsp" / "run.py", atomls, env=env)[0], flush=True)
+        print(command(sys.executable, TESTS / "lsp" / "metadata.py", env=env)[0], flush=True)
     generated = work / "config.c"
     command(atom, "emit-c", ROOT / "examples" / "config.atom", "-o", generated, env=env)
     consumer = work / "consumer"
     flags = [f"-DCMAKE_C_FLAGS={SANITIZER_FLAGS}"] if sanitizers else []
     command("cmake", "-S", TESTS / "consumer", "-B", consumer, "-G", cache["CMAKE_GENERATOR"],
             f"-DCMAKE_BUILD_TYPE={config}", f"-DCMAKE_C_COMPILER={compiler}",
-            f"-DCMAKE_PREFIX_PATH={sdk}", f"-DATOM_GENERATED_APP={generated}", *flags, env=env)
+            f"-DCMAKE_PREFIX_PATH={sdk}", f"-DATOM_TEST_PACKAGE_VERSION={cache['CMAKE_PROJECT_VERSION']}",
+            f"-DATOM_GENERATED_APP={generated}", *flags, env=env)
     command("cmake", "--build", consumer, "--config", config, "--parallel", "2", env=env)
     products = consumer / "bin" / config
     print(command(products / f"embed-static{EXE}", env=env)[0], flush=True)
@@ -166,7 +171,7 @@ def main():
         work.mkdir()
     env = dict(os.environ, NO_PROXY="localhost,127.0.0.1,::1", no_proxy="localhost,127.0.0.1,::1")
     cache_text = (build / "CMakeCache.txt").read_text(encoding="utf-8")
-    cache = dict(re.findall(r"^(CMAKE_[A-Z_]+):[^=]+=(.*)$", cache_text, re.MULTILINE))
+    cache = dict(re.findall(r"^(CMAKE_[A-Z_]+|ATOM_BUILD_LSP):[^=]+=(.*)$", cache_text, re.MULTILINE))
     cc = options.cc or cache["CMAKE_C_COMPILER"]
     compiler = shutil.which(cc)
     if compiler is None:

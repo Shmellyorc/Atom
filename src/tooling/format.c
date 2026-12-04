@@ -1,3 +1,4 @@
+#include "format.h"
 #include "parser/parser.h"
 #include "vm/vm.h"
 
@@ -36,7 +37,8 @@ static bool horizontal(const char *bytes, size_t size)
     return true;
 }
 
-AtomStatus atom_format_source(AtomVM *vm, const AtomSource *source, AtomWrite write, void *context)
+AtomStatus atom_format_source_options(AtomVM *vm, const AtomSource *source,
+                                      AtomWrite write, void *context, unsigned indent_width)
 {
     if (!vm || !source || !source->source || !write) return ATOM_IO_ERROR;
     vm_clear(vm);
@@ -46,9 +48,13 @@ AtomStatus atom_format_source(AtomVM *vm, const AtomSource *source, AtomWrite wr
     const char *last = source->source;
     TokenKind previous = T_EOF, older = T_EOF;
     bool across_line = true;
+    unsigned indent = 0;
+    if (indent_width > 16) indent_width = 16;
     for (size_t i = 0; i < tokens.count; ++i) {
         Token token = tokens.items[i];
         if (layout_token(token.kind)) {
+            if (token.kind == T_INDENT) ++indent;
+            else if (token.kind == T_DEDENT && indent) --indent;
             across_line = true;
             continue;
         }
@@ -57,7 +63,18 @@ AtomStatus atom_format_source(AtomVM *vm, const AtomSource *source, AtomWrite wr
         if (can_format) {
             if (!tight(previous, token.kind, unary(previous, older)) && !write(context, " ", 1))
                 return ATOM_IO_ERROR;
-        } else if (gap && !write(context, last, gap)) return ATOM_IO_ERROR;
+        } else {
+            const char *leading = token.text;
+            if (across_line && indent_width) {
+                while (leading > last && leading[-1] == ' ') --leading;
+                if (leading == source->source || leading[-1] == '\n') {
+                    if (leading > last && !write(context, last, (size_t)(leading - last))) return ATOM_IO_ERROR;
+                    static const char spaces[] = "                ";
+                    for (unsigned level = 0; level < indent; ++level)
+                        if (!write(context, spaces, indent_width)) return ATOM_IO_ERROR;
+                } else if (gap && !write(context, last, gap)) return ATOM_IO_ERROR;
+            } else if (gap && !write(context, last, gap)) return ATOM_IO_ERROR;
+        }
         if (!write(context, token.text, token.length)) return ATOM_IO_ERROR;
         last = token.text + token.length;
         older = across_line ? T_EOF : previous;
@@ -69,6 +86,11 @@ AtomStatus atom_format_source(AtomVM *vm, const AtomSource *source, AtomWrite wr
     if (source->length && source->source[source->length - 1] != '\n' && !write(context, "\n", 1))
         return ATOM_IO_ERROR;
     return ATOM_OK;
+}
+
+AtomStatus atom_format_source(AtomVM *vm, const AtomSource *source, AtomWrite write, void *context)
+{
+    return atom_format_source_options(vm, source, write, context, 0);
 }
 
 bool atom_source_continues(AtomVM *vm, const AtomSource *source)

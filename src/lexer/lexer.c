@@ -11,6 +11,7 @@ typedef struct {
     size_t indent_tokens[128];
     unsigned depth;
     bool line_start, indentation;
+    SourceIssue issue;
 } Lexer;
 
 static unsigned char peek(const Lexer *lexer, size_t ahead)
@@ -34,6 +35,10 @@ static void advance(Lexer *lexer)
 static AtomStatus emit(Lexer *lexer, TokenKind kind, size_t offset, Location loc)
 {
     Tokens *out = lexer->out;
+    if (lexer->issue.report && out->count >= 150000) {
+        lexer->issue.report(lexer->issue.context, loc, "Source has too many tokens for editor analysis");
+        return ATOM_NO_MEMORY;
+    }
     if (!mem_grow((void **)&out->items, &out->capacity, out->count + 1,
                   sizeof(*out->items), false)) return ATOM_NO_MEMORY;
     out->items[out->count++] = (Token){kind, lexer->source->source + offset,
@@ -43,6 +48,10 @@ static AtomStatus emit(Lexer *lexer, TokenKind kind, size_t offset, Location loc
 
 static AtomStatus failure(Lexer *lexer, Location loc, const char *message)
 {
+    if (lexer->issue.report) {
+        lexer->issue.report(lexer->issue.context, loc, message);
+        return ATOM_SYNTAX_ERROR;
+    }
     return vm_fail(lexer->vm, ATOM_SYNTAX_ERROR, lexer->source->filename, loc, "%s", message);
 }
 
@@ -225,16 +234,20 @@ static AtomStatus start_line(Lexer *lexer, int width)
     return ATOM_OK;
 }
 
-AtomStatus lex(AtomVM *vm, const AtomSource *source, Location origin, bool indentation, Tokens *out)
+AtomStatus lex_editor(AtomVM *vm, const AtomSource *source, Location origin, bool indentation,
+                      Tokens *out, SourceIssue issue)
 {
     Lexer lexer = {.vm = vm, .source = source, .out = out, .loc = origin,
-                   .line_start = true, .indentation = indentation};
+                   .line_start = true, .indentation = indentation, .issue = issue};
     int width = 0;
     while (lexer.pos < source->length) {
         unsigned char ch = peek(&lexer, 0);
         if (ch == ' ' || ch == '\t' || ch == '\r') {
-            if (lexer.line_start && indentation && ch == '\t')
-                return failure(&lexer, lexer.loc, "use spaces for indentation");
+            if (lexer.line_start && indentation && ch == '\t') {
+                AtomStatus status = failure(&lexer, lexer.loc, "use spaces for indentation");
+                if (!issue.report) return status;
+                width += 4;
+            }
             if (lexer.line_start && ch == ' ') {
                 if (width == INT_MAX) return failure(&lexer, lexer.loc, "indentation is too wide");
                 ++width;
@@ -244,13 +257,21 @@ AtomStatus lex(AtomVM *vm, const AtomSource *source, Location origin, bool inden
         }
         if (ch == '/' && peek(&lexer, 1) == '*') {
             uint32_t line = lexer.loc.line;
+            size_t start = lexer.pos;
+            Location loc = lexer.loc;
+            size_t index = out->count;
+            if (issue.report && emit(&lexer, T_COMMENT, start, loc) != ATOM_OK) return ATOM_NO_MEMORY;
             AtomStatus status = block_comment(&lexer);
-            if (status != ATOM_OK) return status;
+            if (status != ATOM_OK && (!issue.report || status != ATOM_SYNTAX_ERROR)) return status;
+            if (issue.report) out->items[index].length = lexer.pos - start;
             if (lexer.loc.line != line) width = 0;
             continue;
         }
         if (ch == '/' && peek(&lexer, 1) == '/') {
+            size_t start = lexer.pos;
+            Location loc = lexer.loc;
             while (lexer.pos < source->length && peek(&lexer, 0) != '\n') advance(&lexer);
+            if (issue.report && emit(&lexer, T_COMMENT, start, loc) != ATOM_OK) return ATOM_NO_MEMORY;
             continue;
         }
         if (ch == '\n') {
@@ -265,7 +286,7 @@ AtomStatus lex(AtomVM *vm, const AtomSource *source, Location origin, bool inden
         }
         if (lexer.line_start) {
             AtomStatus status = start_line(&lexer, width);
-            if (status != ATOM_OK) return status;
+            if (status != ATOM_OK && (!issue.report || status != ATOM_SYNTAX_ERROR)) return status;
             lexer.line_start = false;
         }
         size_t start = lexer.pos;
@@ -278,10 +299,21 @@ AtomStatus lex(AtomVM *vm, const AtomSource *source, Location origin, bool inden
             kind = number(&lexer);
         } else if (ch == '\'') {
             AtomStatus status = quoted(&lexer, &kind, 0);
-            if (status != ATOM_OK) return status;
+            if (status != ATOM_OK) {
+                if (!issue.report || status != ATOM_SYNTAX_ERROR) return status;
+                lexer.pos = start;
+                lexer.loc = loc;
+                while (lexer.pos < source->length && peek(&lexer, 0) != '\n') advance(&lexer);
+                kind = T_INVALID;
+            }
         } else {
             kind = punctuation(&lexer);
-            if (kind == T_EOF) return failure(&lexer, loc, "unexpected character");
+            if (kind == T_EOF) {
+                AtomStatus status = failure(&lexer, loc, "unexpected character");
+                if (!issue.report) return status;
+                while ((peek(&lexer, 0) & 0xc0) == 0x80) advance(&lexer);
+                kind = T_INVALID;
+            }
         }
         AtomStatus status = emit(&lexer, kind, start, loc);
         if (status != ATOM_OK) return status;
@@ -292,4 +324,9 @@ AtomStatus lex(AtomVM *vm, const AtomSource *source, Location origin, bool inden
     }
     AtomStatus status = start_line(&lexer, 0);
     return status == ATOM_OK ? emit(&lexer, T_EOF, lexer.pos, lexer.loc) : status;
+}
+
+AtomStatus lex(AtomVM *vm, const AtomSource *source, Location origin, bool indentation, Tokens *out)
+{
+    return lex_editor(vm, source, origin, indentation, out, (SourceIssue){0});
 }

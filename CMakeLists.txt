@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Atom VERSION 0.1.0 LANGUAGES C)
+project(Atom VERSION 0.2.0 LANGUAGES C)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -41,6 +41,7 @@ if(ATOM_WITH_HTTP AND (NOT ATOM_WITH_TLS OR NOT ATOM_WITH_UV))
 endif()
 option(ATOM_BUILD_SHARED "Build the shared embedding library" ON)
 option(ATOM_BUILD_CLI "Build the Atom command-line tools" ON)
+option(ATOM_BUILD_LSP "Build the Atom language server" ${ATOM_BUILD_CLI})
 set(atom_external_root "${CMAKE_CURRENT_BINARY_DIR}")
 if(MINGW AND (ATOM_WITH_FFI OR ATOM_WITH_TLS))
     include(cmake/MinGW.cmake)
@@ -158,6 +159,18 @@ if(ATOM_WITH_SQLITE)
     list(APPEND atom_sources src/stdlib/sqlite.c)
 endif()
 
+set(atom_feature_definitions
+        $<$<BOOL:${ATOM_WITH_JSON}>:ATOM_WITH_JSON>
+        $<$<BOOL:${ATOM_WITH_ARCHIVE}>:ATOM_WITH_ARCHIVE>
+        $<$<BOOL:${ATOM_WITH_SQLITE}>:ATOM_WITH_SQLITE>
+        $<$<BOOL:${ATOM_WITH_JIT}>:ATOM_WITH_JIT>
+        $<$<BOOL:${ATOM_WITH_RANDOM}>:ATOM_WITH_RANDOM>
+        $<$<BOOL:${ATOM_WITH_REGEX}>:ATOM_WITH_REGEX>
+        $<$<BOOL:${ATOM_WITH_UV}>:ATOM_WITH_UV>
+        $<$<BOOL:${ATOM_WITH_TLS}>:ATOM_WITH_TLS>
+        $<$<BOOL:${ATOM_WITH_HTTP}>:ATOM_WITH_HTTP>
+        $<$<BOOL:${ATOM_WITH_FFI}>:ATOM_WITH_FFI>)
+
 function(atom_library target kind)
     add_library(${target} ${kind} ${atom_sources})
     # Compile against the bundled dependency headers even when CPATH has other versions.
@@ -170,16 +183,7 @@ function(atom_library target kind)
     target_compile_definitions(${target} PRIVATE GC_THREADS
         $<$<PLATFORM_ID:Linux>:_GNU_SOURCE>
         $<$<PLATFORM_ID:Darwin>:_DARWIN_C_SOURCE>
-        $<$<BOOL:${ATOM_WITH_JSON}>:ATOM_WITH_JSON>
-        $<$<BOOL:${ATOM_WITH_ARCHIVE}>:ATOM_WITH_ARCHIVE>
-        $<$<BOOL:${ATOM_WITH_SQLITE}>:ATOM_WITH_SQLITE>
-        $<$<BOOL:${ATOM_WITH_JIT}>:ATOM_WITH_JIT>
-        $<$<BOOL:${ATOM_WITH_RANDOM}>:ATOM_WITH_RANDOM>
-        $<$<BOOL:${ATOM_WITH_REGEX}>:ATOM_WITH_REGEX>
-        $<$<BOOL:${ATOM_WITH_UV}>:ATOM_WITH_UV>
-        $<$<BOOL:${ATOM_WITH_TLS}>:ATOM_WITH_TLS>
-        $<$<BOOL:${ATOM_WITH_HTTP}>:ATOM_WITH_HTTP>
-        $<$<BOOL:${ATOM_WITH_FFI}>:ATOM_WITH_FFI>)
+        ${atom_feature_definitions})
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4)
     else()
@@ -243,6 +247,39 @@ if(ATOM_BUILD_CLI)
         endif()
     endforeach()
     install(TARGETS atom atomc)
+endif()
+
+if(ATOM_BUILD_LSP)
+    add_executable(atomls
+        src/lsp/server.c src/lsp/protocol.c src/lsp/workspace.c src/lsp/text.c
+        src/lsp/analysis.c src/lsp/inference.c src/lsp/metadata.c
+        src/lsp/intelligence.c src/lsp/navigation.c src/lsp/presentation.c src/lsp/diagnostics.c
+        src/lexer/lexer.c src/parser/parser.c src/parser/expression.c src/parser/literal.c
+        src/compiler/resolve.c src/tooling/format.c src/vm/diagnostic.c
+        src/common/files.c src/common/memory.c src/common/heap.c src/common/number.c
+        src/common/unicode.c src/runtime/value.c src/runtime/table.c cli/project.c)
+    target_include_directories(atomls PRIVATE include src cli)
+    set_property(TARGET atomls PROPERTY NO_SYSTEM_FROM_IMPORTED TRUE)
+    target_compile_definitions(atomls PRIVATE GC_THREADS ${atom_feature_definitions}
+        $<$<PLATFORM_ID:Linux>:_GNU_SOURCE> $<$<PLATFORM_ID:Darwin>:_DARWIN_C_SOURCE>)
+    target_link_libraries(atomls PRIVATE gc atom_unicode atom_hash atom_json uv_a)
+    if(WIN32)
+        target_sources(atomls PRIVATE src/common/windows_entry.c)
+        target_link_libraries(atomls PRIVATE shell32)
+    else()
+        target_link_libraries(atomls PRIVATE m)
+    endif()
+    if(MINGW)
+        target_link_options(atomls PRIVATE -static)
+    endif()
+    if(MSVC)
+        target_compile_options(atomls PRIVATE /W4)
+    else()
+        target_compile_options(atomls PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    install(TARGETS atomls)
+    install(DIRECTORY editors/vim editors/neovim DESTINATION "${CMAKE_INSTALL_DATADIR}/atom/editors")
+    install(FILES docs/ATOM.md docs/editors.md DESTINATION "${CMAKE_INSTALL_DATADIR}/atom")
 endif()
 
 install(TARGETS atom_static EXPORT AtomTargets)

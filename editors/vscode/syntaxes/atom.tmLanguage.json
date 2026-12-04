@@ -1,0 +1,163 @@
+{
+  "name": "Atom",
+  "scopeName": "source.atom",
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#text"
+    },
+    {
+      "include": "#functions"
+    },
+    {
+      "name": "constant.language.atom",
+      "match": "\\b(?:null|true|false)\\b"
+    },
+    {
+      "name": "keyword.control.atom",
+      "match": "\\b(?:if|elif|else|while|for|in|try|catch|finally|return|yield|throw|break|continue|pass)\\b"
+    },
+    {
+      "name": "keyword.declaration.atom",
+      "match": "\\b(?:const|func|use|as|export)\\b"
+    },
+    {
+      "name": "storage.type.atom",
+      "match": "\\b(?:i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|char|string|array|dict|table|function|ptr|cstring|void|range|packed|module|library|file|coroutine|task|channel|socket|process|database|layout)\\b"
+    },
+    {
+      "name": "support.function.atom",
+      "match": "\\b(?:get|set|add|remove|find|count|copy|clear|create|convert|type|read|write|print|assert)\\b(?=\\s*\\()"
+    },
+    {
+      "name": "constant.numeric.atom",
+      "match": "\\b(?:0[xX][\\da-fA-F]+|0[bB][01]+|\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)\\b"
+    },
+    {
+      "name": "variable.other.property.atom",
+      "match": "(?<=\\.)(?!\\.)(?:[A-Za-z_]\\w*)"
+    },
+    {
+      "name": "keyword.operator.atom",
+      "match": "\\b(?:and|or|not)\\b|\\?\\?|\\?\\.|\\.{2,3}|\\*\\*|<<|>>|[-+*/%=!<>]=?|[&|^~]"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.atom",
+          "match": "//.*$"
+        },
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "block-comment": {
+      "name": "comment.block.atom",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "patterns": [
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "escapes": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.atom",
+          "match": "\\\\(?:[nrt0\\\\'{}]|u\\{[0-9a-fA-F]{1,6}\\})"
+        },
+        {
+          "name": "invalid.illegal.escape.atom",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "interpolation": {
+      "name": "meta.interpolation.atom",
+      "begin": "\\{",
+      "end": "\\}",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.begin.atom"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.atom"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#braced-expression"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "braced-expression": {
+      "name": "meta.dictionary.atom",
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#braced-expression"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "text": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.atom",
+          "begin": "'''",
+          "end": "'''",
+          "patterns": [
+            {
+              "include": "#escapes"
+            },
+            {
+              "include": "#interpolation"
+            }
+          ]
+        },
+        {
+          "name": "constant.character.atom",
+          "match": "(?<!')'(?:\\\\(?:[nrt0\\\\'{}]|u\\{[0-9a-fA-F]{1,6}\\})|[^'\\\\{}\\r\\n])'(?!')"
+        },
+        {
+          "name": "string.quoted.single.atom",
+          "begin": "'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "include": "#escapes"
+            },
+            {
+              "include": "#interpolation"
+            }
+          ]
+        }
+      ]
+    },
+    "functions": {
+      "match": "\\b(func)\\s+([A-Za-z_]\\w*)\\s*(?=\\()",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.function.atom"
+        },
+        "2": {
+          "name": "entity.name.function.atom"
+        }
+      }
+    }
+  }
+}

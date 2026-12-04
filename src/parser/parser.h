@@ -14,7 +14,7 @@ typedef enum {
 typedef struct Node Node;
 struct Node {
     NodeKind kind;
-    Location loc;
+    Location loc, end, name_loc;
     TokenKind op;
     Node *left, *right, *body, *extra, *next;
     AtomValue value;
@@ -32,6 +32,7 @@ typedef struct {
     size_t pos;
     unsigned depth;
     AtomStatus status;
+    SourceIssue issue;
 } Parser;
 
 Node *node(Parser *parser, NodeKind kind, Location loc);
@@ -42,9 +43,11 @@ void parse_error(Parser *parser, Location loc, const char *message);
 const char *token_name(Parser *parser, Token token);
 bool layout(Parser *parser);
 Node *expression(Parser *parser, int precedence);
+size_t interpolation_end(const char *bytes, size_t at, size_t end, unsigned recursion);
 Node *text_literal(Parser *parser, Token token);
 Node *function_expr(Parser *parser, Location loc);
 Node *suite(Parser *parser);
+AtomStatus parse_editor(AtomVM *vm, const AtomSource *source, Tokens *tokens, Node **out, SourceIssue issue);
 AtomStatus parse(AtomVM *vm, const AtomSource *source, Node **out);
 
 #endif

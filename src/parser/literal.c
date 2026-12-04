@@ -41,7 +41,7 @@ static bool escape(Parser *parser, Token token, size_t *at, size_t end, Buffer *
     return true;
 }
 
-static size_t interpolation_end(const char *bytes, size_t at, size_t end, unsigned recursion);
+size_t interpolation_end(const char *bytes, size_t at, size_t end, unsigned recursion);
 
 static size_t skip_quote(const char *bytes, size_t at, size_t end, unsigned recursion)
 {
@@ -56,7 +56,7 @@ static size_t skip_quote(const char *bytes, size_t at, size_t end, unsigned recu
     return end;
 }
 
-static size_t interpolation_end(const char *bytes, size_t at, size_t end, unsigned recursion)
+size_t interpolation_end(const char *bytes, size_t at, size_t end, unsigned recursion)
 {
     if (recursion >= 64) return end;
     size_t depth = 1;
@@ -102,8 +102,9 @@ Node *text_literal(Parser *parser, Token token)
     for (size_t at = width; at < end && parser->status == ATOM_OK;) {
         char ch = token.text[at++];
         if (ch == '\\') {
+            size_t start = at - 1;
             if (!escape(parser, token, &at, end, &buffer))
-                parse_error(parser, token.loc, "invalid text escape");
+                parse_error(parser, offset_location(token, start), "invalid text escape");
         } else if (ch == '{') {
             size_t closing = interpolation_end(token.text, at, end, 0);
             if (closing == end) {

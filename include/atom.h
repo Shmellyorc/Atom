@@ -21,7 +21,7 @@ extern "C" {
 # define ATOM_API
 #endif
 
-#define ATOM_VERSION "0.1.0"
+#define ATOM_VERSION "0.2.0"
 
 typedef struct AtomVM AtomVM;
 typedef struct AtomProgram AtomProgram;

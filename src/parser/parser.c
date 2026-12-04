@@ -19,8 +19,11 @@ Token expect(Parser *parser, TokenKind kind, const char *message)
 
 void parse_error(Parser *parser, Location loc, const char *message)
 {
-    if (parser->status == ATOM_OK)
-        parser->status = vm_fail(parser->vm, ATOM_SYNTAX_ERROR, parser->filename, loc, "%s", message);
+    if (parser->status != ATOM_OK) return;
+    if (parser->issue.report) {
+        parser->issue.report(parser->issue.context, loc, message);
+        parser->status = ATOM_SYNTAX_ERROR;
+    } else parser->status = vm_fail(parser->vm, ATOM_SYNTAX_ERROR, parser->filename, loc, "%s", message);
 }
 
 Node *node(Parser *parser, NodeKind kind, Location loc)
@@ -64,15 +67,24 @@ static Node *statements(Parser *parser)
         if (take(parser, T_NEWLINE)) continue;
         Token token = current(parser);
         if (token.kind == T_EOF || token.kind == T_DEDENT) break;
-        *next = statement(parser);
-        if (!*next) break;
-        next = &(*next)->next;
-        if (parser->status != ATOM_OK) break;
-        if (take(parser, T_NEWLINE) || current(parser).kind == T_EOF ||
-            current(parser).kind == T_DEDENT ||
-            (parser->pos && parser->tokens.items[parser->pos - 1].kind == T_DEDENT))
-            continue;
-        parse_error(parser, current(parser).loc, "expected end of statement");
+        size_t start = parser->pos;
+        Node *item = statement(parser);
+        if (parser->status == ATOM_OK && !take(parser, T_NEWLINE) &&
+            current(parser).kind != T_EOF && current(parser).kind != T_DEDENT &&
+            !(parser->pos && parser->tokens.items[parser->pos - 1].kind == T_DEDENT))
+            parse_error(parser, current(parser).loc, "expected end of statement");
+        if (parser->status == ATOM_OK && item) {
+            *next = item;
+            next = &item->next;
+        } else if (parser->issue.report && parser->status == ATOM_SYNTAX_ERROR) {
+            // Recover at the first physical statement boundary, even if an open
+            // delimiter made the parser consume part of the following statement.
+            parser->pos = start;
+            while (current(parser).kind != T_EOF && current(parser).kind != T_DEDENT &&
+                   !take(parser, T_NEWLINE)) ++parser->pos;
+            if (current(parser).kind == T_INDENT) parser->pos = current(parser).length + 1;
+            parser->status = ATOM_OK;
+        } else break;
     }
     return head;
 }
@@ -81,9 +93,11 @@ Node *suite(Parser *parser)
 {
     expect(parser, T_COLON, "expected ':' before the block");
     expect(parser, T_NEWLINE, "expected a line break before the block");
-    expect(parser, T_INDENT, "expected an indented block");
+    Token opening = expect(parser, T_INDENT, "expected an indented block");
     Node *body = statements(parser);
-    if (!body) parse_error(parser, current(parser).loc, "expected a statement");
+    if (!body && !(parser->issue.report && opening.kind == T_INDENT &&
+                   current(parser).kind == T_DEDENT))
+        parse_error(parser, current(parser).loc, "expected a statement");
     expect(parser, T_DEDENT, "expected end of block");
     return body;
 }
@@ -147,6 +161,7 @@ Node *function_expr(Parser *parser, Location loc)
     }
     expect(parser, T_RP, "expected ')' after parameters");
     function->body = suite(parser);
+    function->end = parser->tokens.items[parser->pos ? parser->pos - 1 : 0].loc;
     return function;
 }
 
@@ -155,6 +170,7 @@ static Node *import_stmt(Parser *parser, Location loc)
     Node *result = node(parser, N_USE, loc);
     if (!result) return NULL;
     Token module = current(parser);
+    result->name_loc = module.loc;
     if (take(parser, T_ID)) {
         result->name = token_name(parser, module);
         AtomStatus status = atom_string(module.text, module.length, &result->value);
@@ -171,6 +187,7 @@ static Node *import_stmt(Parser *parser, Location loc)
     if (take(parser, T_AS)) {
         Token alias = expect(parser, T_ID, "expected an alias");
         result->name = token_name(parser, alias);
+        result->name_loc = alias.loc;
     } else if (result->flag) {
         parse_error(parser, module.loc, "file imports require an alias");
     }
@@ -310,12 +327,42 @@ static Node *statement(Parser *parser)
     return result;
 }
 
+AtomStatus parse_editor(AtomVM *vm, const AtomSource *source, Tokens *tokens, Node **out, SourceIssue issue)
+{
+    Parser parser = {.vm = vm, .filename = source->filename, .issue = issue};
+    AtomStatus status = lex_editor(vm, source, (Location){1, 1}, true, &parser.tokens, issue);
+    if (status != ATOM_OK) return status;
+    if (tokens) {
+        *tokens = parser.tokens;
+        // Keep original layout links for editor features. The parser rewrites
+        // collection dedents as line breaks as it consumes them.
+        parser.tokens = (Tokens){0};
+        size_t *indexes = mem_atomic(tokens->count * sizeof(*indexes));
+        if (!indexes || !mem_grow((void **)&parser.tokens.items, &parser.tokens.capacity,
+                                   tokens->count, sizeof(Token), false)) return ATOM_NO_MEMORY;
+        for (size_t i = 0; i < tokens->count; ++i) {
+            indexes[i] = parser.tokens.count;
+            if (tokens->items[i].kind != T_COMMENT)
+                parser.tokens.items[parser.tokens.count++] = tokens->items[i];
+        }
+        for (size_t i = 0; i < parser.tokens.count; ++i)
+            if (parser.tokens.items[i].kind == T_INDENT)
+                parser.tokens.items[i].length = indexes[parser.tokens.items[i].length];
+    }
+    Node **next = out;
+    do {
+        *next = statements(&parser);
+        while (*next) next = &(*next)->next;
+        expect(&parser, T_EOF, "unexpected indentation");
+        if (!issue.report || parser.status != ATOM_SYNTAX_ERROR) break;
+        if (current(&parser).kind == T_INDENT) parser.pos = current(&parser).length + 1;
+        else if (!take(&parser, T_DEDENT)) break;
+        parser.status = ATOM_OK;
+    } while (current(&parser).kind != T_EOF);
+    return parser.status;
+}
+
 AtomStatus parse(AtomVM *vm, const AtomSource *source, Node **out)
 {
-    Parser parser = {.vm = vm, .filename = source->filename};
-    AtomStatus status = lex(vm, source, (Location){1, 1}, true, &parser.tokens);
-    if (status != ATOM_OK) return status;
-    *out = statements(&parser);
-    expect(&parser, T_EOF, "unexpected indentation");
-    return parser.status;
+    return parse_editor(vm, source, NULL, out, (SourceIssue){0});
 }

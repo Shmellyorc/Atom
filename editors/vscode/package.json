@@ -1,0 +1,359 @@
+{
+  "name": "atom-language",
+  "displayName": "Atom Language",
+  "description": "Language support for Atom",
+  "version": "0.2.0",
+  "publisher": "shmellyorc",
+  "license": "MIT",
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Shmellyorc/Atom.git"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:atom"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Language features are available. Running Atom programs and workspace toolchain overrides require trust.",
+      "restrictedConfigurations": [
+        "atom.toolchainPath",
+        "atom.languageServerPath",
+        "atom.runtimePath"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/vscode": "1.91.0",
+    "@vscode/vsce": "4.1.1",
+    "typescript": "7.0.2"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "atom",
+        "aliases": [
+          "Atom"
+        ],
+        "extensions": [
+          ".atom"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "atom",
+        "scopeName": "source.atom",
+        "path": "./syntaxes/atom.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "atom",
+        "path": "./snippets/atom.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "atom.run",
+        "title": "Run Current File",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.runProject",
+        "title": "Run Project",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.runVM",
+        "title": "Run Using VM",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.runJIT",
+        "title": "Run Using JIT",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.compile",
+        "title": "Compile Bytecode",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.build",
+        "title": "Build Native Executable",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.publish",
+        "title": "Publish Standalone Executable",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.check",
+        "title": "Check Current File",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.format",
+        "title": "Format Current File",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.repl",
+        "title": "Open REPL",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.restartLanguageServer",
+        "title": "Restart Language Server",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.showToolchain",
+        "title": "Show Toolchain Information",
+        "category": "Atom"
+      },
+      {
+        "command": "atom.showLogs",
+        "title": "Open Language Server Logs",
+        "category": "Atom"
+      }
+    ],
+    "configuration": {
+      "title": "Atom",
+      "properties": {
+        "atom.toolchainPath": {
+          "type": "string",
+          "default": "",
+          "description": "Atom installation or bin directory.",
+          "scope": "machine-overridable"
+        },
+        "atom.languageServerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Override the path to atomls.",
+          "scope": "machine-overridable"
+        },
+        "atom.runtimePath": {
+          "type": "string",
+          "default": "",
+          "description": "Override the path to the Atom runtime.",
+          "scope": "machine-overridable"
+        },
+        "atom.executionMode": {
+          "type": "string",
+          "default": "vm",
+          "description": "Backend used by Run Current File and Run Project.",
+          "enum": [
+            "vm",
+            "jit"
+          ]
+        },
+        "atom.projectEntry": {
+          "type": "string",
+          "default": "main.atom",
+          "description": "Entry file relative to the Atom project directory."
+        },
+        "atom.programArguments": {
+          "type": "array",
+          "default": [],
+          "description": "Arguments passed to the program.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "atom.modulePaths": {
+          "type": "array",
+          "default": [],
+          "description": "Additional import directories.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "atom.formatting.indentWidth": {
+          "type": "integer",
+          "default": 0,
+          "description": "Indentation width in spaces. Zero uses the editor tab size.",
+          "minimum": 0,
+          "maximum": 16
+        },
+        "atom.diagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Publish Atom diagnostics."
+        },
+        "atom.warnings.unusedLocals": {
+          "type": "boolean",
+          "default": false,
+          "description": "Warn about unused locals."
+        },
+        "atom.warnings.unusedImports": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn about unused imports."
+        },
+        "atom.warnings.shadowing": {
+          "type": "boolean",
+          "default": false,
+          "description": "Warn about shadowed bindings."
+        },
+        "atom.warnings.unreachableCode": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn about unreachable statements."
+        },
+        "atom.warnings.suspiciousExpressions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Warn about discarded expressions."
+        },
+        "atom.warnings.invalidOperations": {
+          "type": "boolean",
+          "default": false,
+          "description": "Warn about statically suspicious operations."
+        },
+        "atom.inlayHints.parameterNames": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show parameter names at call sites."
+        },
+        "atom.inlayHints.inferredValues": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show inferred value representations."
+        },
+        "atom.inlayHints.packedFields": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show known packed representations."
+        },
+        "atom.inlayHints.functionReturns": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show inferred function return representations."
+        },
+        "atom.indexing.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Index Atom sources within workspace folders."
+        },
+        "atom.indexing.exclude": {
+          "type": "array",
+          "default": [],
+          "description": "Exclude matching paths from background indexing.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "atom.serverLogging": {
+          "type": "boolean",
+          "default": false,
+          "description": "Write AtomLS status information to the output channel."
+        },
+        "atom.trace.server": {
+          "type": "string",
+          "default": "off",
+          "description": "Language server protocol tracing.",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ]
+        },
+        "atom.build.output": {
+          "type": "string",
+          "default": "",
+          "description": "Output path relative to the project directory. Empty uses the source basename."
+        },
+        "atom.build.bytecodeOutput": {
+          "type": "string",
+          "default": "",
+          "description": "Output path relative to the project directory. Empty uses the source basename."
+        },
+        "atom.publish.output": {
+          "type": "string",
+          "default": "",
+          "description": "Output path relative to the project directory. Empty uses the source basename."
+        },
+        "atom.build.profile": {
+          "type": "string",
+          "default": "default",
+          "description": "Native build options.",
+          "enum": [
+            "default",
+            "strip",
+            "debug"
+          ]
+        },
+        "atom.build.resources": {
+          "type": "object",
+          "default": {},
+          "description": "Resource names mapped to files relative to the project directory.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "atom.publish.resources": {
+          "type": "object",
+          "default": {},
+          "description": "Resource names mapped to files relative to the project directory.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[atom]": {
+        "editor.insertSpaces": true,
+        "editor.tabSize": 4,
+        "editor.formatOnSave": true,
+        "editor.semanticHighlighting.enabled": true
+      }
+    },
+    "semanticTokenTypes": [
+      {
+        "id": "character",
+        "superType": "string",
+        "description": "Atom character literal"
+      },
+      {
+        "id": "nativeFunction",
+        "superType": "function",
+        "description": "Native Atom function"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "atom",
+        "scopes": {
+          "character": [
+            "constant.character.atom"
+          ],
+          "nativeFunction": [
+            "entity.name.function.atom"
+          ]
+        }
+      }
+    ]
+  }
+}

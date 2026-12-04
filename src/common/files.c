@@ -1,4 +1,4 @@
-#include "atom_native.h"
+#include "files_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,9 +52,8 @@ char *atom_file_canonical(const char *path)
 #endif
 }
 
-bool atom_file_module_load(void *context, const char *importer, const char *name, AtomSource *source)
+char *atom_module_candidate(const char *importer, const char *name)
 {
-    (void)context;
     const char *slash = strrchr(importer, '/');
 #ifdef _WIN32
     const char *backslash = strrchr(importer, '\\');
@@ -65,15 +64,24 @@ bool atom_file_module_load(void *context, const char *importer, const char *name
 #endif
     size_t directory = !absolute && slash ? (size_t)(slash - importer + 1) : 0;
     size_t length = strlen(name);
-    if (length >= SIZE_MAX - directory) return false;
+    if (length >= SIZE_MAX - directory) return NULL;
     char *candidate = malloc(directory + length + 1);
-    if (!candidate) return false;
+    if (!candidate) return NULL;
     memcpy(candidate, importer, directory);
     memcpy(candidate + directory, name, length + 1);
+    return candidate;
+}
+
+bool atom_file_module_load(void *context, const char *importer, const char *name, AtomSource *source)
+{
+    (void)context;
+    char *candidate = atom_module_candidate(importer, name);
+    if (!candidate) return false;
     char *path = atom_file_canonical(candidate);
     free(candidate);
     if (!path) return false;
     char *text;
+    size_t length;
     if (!atom_file_read(path, &text, &length)) {
         free(path);
         return false;
@@ -89,16 +97,16 @@ void atom_file_module_release(void *context, const AtomSource *source)
     free((void *)source->source);
 }
 
-bool atom_path_module_load(void *context, const char *importer, const char *name, AtomSource *source)
+bool atom_module_search(const AtomModulePaths *paths, const char *importer, const char *name,
+                        AtomLoadModule load, void *context, AtomSource *source)
 {
-    if (atom_file_module_load(NULL, importer, name, source)) return true;
-    if (!context || !*name || name[0] == '/' || name[0] == '\\' ||
+    if (load(context, importer, name, source)) return true;
+    if (!paths || !*name || name[0] == '/' || name[0] == '\\' ||
         (name[0] == '.' && (name[1] == '/' || name[1] == '\\' ||
          (name[1] == '.' && (name[2] == '/' || name[2] == '\\'))))) return false;
 #ifdef _WIN32
     if (name[1] == ':') return false;
 #endif
-    const AtomModulePaths *paths = context;
     size_t length = strlen(name);
     for (size_t i = 0; i < paths->count; ++i) {
         const char *directory = paths->directories[i];
@@ -108,9 +116,14 @@ bool atom_path_module_load(void *context, const char *importer, const char *name
         if (!anchor) return false;
         memcpy(anchor, directory, prefix);
         memcpy(anchor + prefix, "/_", 3);
-        bool found = atom_file_module_load(NULL, anchor, name, source);
+        bool found = load(context, anchor, name, source);
         free(anchor);
         if (found) return true;
     }
     return false;
+}
+
+bool atom_path_module_load(void *context, const char *importer, const char *name, AtomSource *source)
+{
+    return atom_module_search(context, importer, name, atom_file_module_load, NULL, source);
 }

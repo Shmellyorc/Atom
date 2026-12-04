@@ -14,7 +14,7 @@ typedef enum {
     T_RANGE, T_SPREAD, T_OPTIONAL, T_COALESCE,
     T_ASSIGN, T_ADD_ASSIGN, T_SUB_ASSIGN, T_MUL_ASSIGN, T_DIV_ASSIGN, T_MOD_ASSIGN,
     T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT, T_POWER, T_EQ, T_NE,
-    T_LT, T_LE, T_GT, T_GE, T_BAND, T_BOR, T_BXOR, T_BNOT, T_SHL, T_SHR
+    T_LT, T_LE, T_GT, T_GE, T_BAND, T_BOR, T_BXOR, T_BNOT, T_SHL, T_SHR, T_INVALID, T_COMMENT
 } TokenKind;
 
 typedef struct {
@@ -29,6 +29,13 @@ typedef struct {
     size_t count, capacity;
 } Tokens;
 
+typedef struct {
+    void (*report)(void *context, Location loc, const char *message);
+    void *context;
+} SourceIssue;
+
+AtomStatus lex_editor(AtomVM *vm, const AtomSource *source, Location origin, bool indentation,
+                      Tokens *out, SourceIssue issue);
 AtomStatus lex(AtomVM *vm, const AtomSource *source, Location origin, bool indentation, Tokens *out);
 
 #endif

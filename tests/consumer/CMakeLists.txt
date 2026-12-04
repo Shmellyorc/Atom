@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(AtomConsumer LANGUAGES C)
 
-find_package(Atom 0.1 CONFIG REQUIRED)
+find_package(Atom ${ATOM_TEST_PACKAGE_VERSION} EXACT CONFIG REQUIRED)
 find_package(Threads REQUIRED)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)

@@ -25,6 +25,7 @@ typedef struct {
     AtomVM *vm;
     ProgramData *program;
     AtomStatus status;
+    SourceIssue issue;
 } Compiler;
 
 typedef struct Loop Loop;
@@ -54,6 +55,7 @@ typedef struct {
 } Emitter;
 
 void compile_error(Compiler *compiler, Location loc, const char *message);
+Binding *resolve_lookup(Scope *scope, const char *name);
 Scope *resolve(Compiler *compiler, Scope *parent, Node *parameters, Node *body);
 unsigned alloc_regs(Emitter *emitter, unsigned count, Location loc);
 size_t emit_word(Emitter *emitter, Word instruction, Location loc);

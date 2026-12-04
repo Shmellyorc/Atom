@@ -12,7 +12,7 @@ cmake --build build --parallel
 build/atom run examples/config.atom
 ~~~
 
-The [platform and validation guide](docs/local-validation.md) lists native configurations, build prerequisites, and the v0.1.0 conformance matrix. Individual modules can be selected at configure time.
+The [platform and validation guide](docs/local-validation.md) lists native configurations, build prerequisites, and the hosted conformance matrix. Individual modules can be selected at configure time.
 
 | CMake option | Controls |
 | --- | --- |
@@ -89,4 +89,4 @@ The source distribution uses the versioned source tree. An SDK distribution come
 
 The [examples directory](examples) includes TCP and HTTP programs, coroutines, parallel workers, native calls, an embedded VM, and two raylib applications. Run the raylib programs with a local raylib 6.0 shared library, for example `build/atom run examples/raylib/window.atom -- libraylib.so`. Pass `--verify` after the library path to exercise the native records or callback. Pass `--verify-window` to render three frames in a hidden window on an available display. [raylib 6.0 release](https://github.com/raysan5/raylib/releases/tag/6.0)
 
-To enable Vim or Neovim highlighting, add the [Atom Vim runtime directory](editors/vim) to your runtime path and enable filetype detection and syntax highlighting. This associates `.atom` files with the Atom language.
+The SDK includes AtomLS for completion, diagnostics, navigation, rename, and formatting. The [Atom Language Bible](docs/ATOM.md) covers the language, standard library, embedding API, and complete example programs. See the [editor setup guide](docs/editors.md) for VS Code, VSCodium, Neovim, and Vim.
