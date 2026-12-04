@@ -3,7 +3,8 @@
 
 #include "vm/vm.h"
 
-typedef struct {
+typedef struct
+{
     const char *name;
     AtomNative function;
     void *context;

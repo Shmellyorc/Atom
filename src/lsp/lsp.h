@@ -18,14 +18,16 @@ typedef struct Server Server;
 typedef struct Index Index;
 typedef struct Input Input;
 
-typedef struct {
+typedef struct
+{
     const char *message, *code;
     Location loc;
     unsigned severity;
     const Node *related;
 } Issue;
 
-typedef struct {
+typedef struct
+{
     Binding *binding;
     Node *decl, *value, *import, *receiver;
     Document *imported;
@@ -37,26 +39,30 @@ typedef struct {
     unsigned reads;
 } Symbol;
 
-typedef struct {
+typedef struct
+{
     Node *node;
     Scope *scope;
     size_t start, end;
     bool write;
 } Occurrence;
 
-typedef struct {
+typedef struct
+{
     Scope *scope;
     Node *function;
     size_t start, end;
 } Region;
 
-typedef struct {
+typedef struct
+{
     Node *receiver, *call;
     Scope *scope;
     const char *name;
 } NativeBinding;
 
-struct Document {
+struct Document
+{
     const char *uri, *path, *text;
     size_t size, line_count, *lines;
     unsigned char *wide_lines;
@@ -80,7 +86,8 @@ struct Document {
     size_t dependency_count, dependency_capacity;
 };
 
-typedef struct {
+typedef struct
+{
     bool diagnostics, unused_locals, unused_imports, shadow, unreachable, suspicious, operations;
     bool parameter_hints, value_hints, return_hints, packed_hints, indexing, logging;
     unsigned indent;
@@ -88,7 +95,8 @@ typedef struct {
     size_t exclusion_count, module_path_count;
 } Settings;
 
-struct Server {
+struct Server
+{
     AtomVM vm;
     Settings settings;
     Index *index;
@@ -103,18 +111,31 @@ struct Server {
     bool configure_request, watch_request, custom_tokens;
 };
 
-typedef enum {
-    SH_UNKNOWN, SH_LITERAL, SH_DICT, SH_ARRAY, SH_LAYOUT, SH_PACKED, SH_PACKED_ARRAY,
-    SH_FUNCTION, SH_MODULE, SH_NATIVE, SH_DESCRIPTOR, SH_UNION
+typedef enum
+{
+    SH_UNKNOWN,
+    SH_LITERAL,
+    SH_DICT,
+    SH_ARRAY,
+    SH_LAYOUT,
+    SH_PACKED,
+    SH_PACKED_ARRAY,
+    SH_FUNCTION,
+    SH_MODULE,
+    SH_NATIVE,
+    SH_DESCRIPTOR,
+    SH_UNION
 } ShapeKind;
 
-typedef struct {
+typedef struct
+{
     const char *module, *name, *parameters, *result, *docs;
     bool enabled;
 } Metadata;
 
 typedef struct Shape Shape;
-struct Shape {
+struct Shape
+{
     ShapeKind kind;
     const char *type;
     Document *doc;
@@ -128,7 +149,8 @@ struct Shape {
     Shape *variants;
 };
 
-typedef struct {
+typedef struct
+{
     const char *name;
     Shape shape;
     Document *doc;
@@ -136,7 +158,8 @@ typedef struct {
     const char *origin;
 } Member;
 
-typedef struct {
+typedef struct
+{
     Server *server;
     Reply *reply;
     Document *doc;
@@ -147,22 +170,40 @@ typedef struct {
     int error_code;
 } Request;
 
-static inline Json *get(Json *object, const char *key) { return yyjson_obj_get(object, key); }
+static inline Json *get(Json *object, const char *key)
+{
+    return yyjson_obj_get(object, key);
+}
 static inline const char *str(Json *value)
 {
     const char *text = yyjson_get_str(value);
     return text && strlen(text) == yyjson_get_len(value) ? text : NULL;
 }
-static inline const char *field(Json *object, const char *key) { return str(get(object, key)); }
-static inline Value *object(Reply *r) { return yyjson_mut_obj(r); }
-static inline Value *array(Reply *r) { return yyjson_mut_arr(r); }
+static inline const char *field(Json *object, const char *key)
+{
+    return str(get(object, key));
+}
+static inline Value *object(Reply *r)
+{
+    return yyjson_mut_obj(r);
+}
+static inline Value *array(Reply *r)
+{
+    return yyjson_mut_arr(r);
+}
 static inline void put(Value *o, Reply *r, const char *key, Value *v)
 {
-    if (v) yyjson_mut_obj_add_val(r, o, key, v);
+    if (v)
+    {
+        yyjson_mut_obj_add_val(r, o, key, v);
+    }
 }
 static inline void string(Value *o, Reply *r, const char *key, const char *v)
 {
-    if (v) yyjson_mut_obj_add_strcpy(r, o, key, v);
+    if (v)
+    {
+        yyjson_mut_obj_add_strcpy(r, o, key, v);
+    }
 }
 static inline void integer(Value *o, Reply *r, const char *key, int64_t v)
 {
@@ -172,7 +213,13 @@ static inline void put_bool(Value *o, Reply *r, const char *key, bool v)
 {
     yyjson_mut_obj_add_bool(r, o, key, v);
 }
-static inline void push(Value *a, Value *v) { if (v) yyjson_mut_arr_append(a, v); }
+static inline void push(Value *a, Value *v)
+{
+    if (v)
+    {
+        yyjson_mut_arr_append(a, v);
+    }
+}
 
 bool input_start(Server *s);
 yyjson_doc *input_next(Server *s, bool background, bool *closed, bool *invalid);
@@ -212,8 +259,8 @@ const char *path_uri(const char *path);
 const char *atom_text(AtomValue value);
 
 void analyze(Server *s, Document *doc);
-void issue_add(Document *doc, Location loc, const char *message, const char *code,
-               unsigned severity, const Node *related);
+void issue_add(
+    Document *doc, Location loc, const char *message, const char *code, unsigned severity, const Node *related);
 Symbol *symbol_for(Document *doc, Binding *binding);
 Scope *scope_at(Document *doc, size_t offset);
 Occurrence *occurrence_at(Document *doc, size_t offset);

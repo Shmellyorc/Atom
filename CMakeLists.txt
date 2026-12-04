@@ -3,10 +3,26 @@ project(Atom VERSION 0.2.0 LANGUAGES C)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
+include(CheckCSourceCompiles)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+# The VM uses the same handlers with a standard switch when these extensions are unavailable.
+check_c_source_compiles([=[
+int main(int argc, char **argv)
+{
+    (void)argv;
+    __extension__ static const void *const targets[] = { &&zero, &&nonzero };
+    __asm__ __volatile__("" : : "i" (__LINE__));
+    __extension__ ({ goto *targets[argc != 0]; });
+zero:
+    return 0;
+nonzero:
+    return 1;
+}
+]=] ATOM_COMPUTED_GOTO)
 
 option(ATOM_WITH_JIT "Build MIR native code generation" OFF)
 option(ATOM_WITH_ARCHIVE "Build the optional archive module" ON)
@@ -59,8 +75,10 @@ set(atom_sources
     src/api/embedding.c
     src/aot/emit.c
     src/aot/modules.c
+    src/aot/range.c
     src/bytecode/codec.c
     src/bytecode/disassemble.c
+    src/bytecode/native_range.c
     src/bytecode/validate.c
     src/common/files.c
     src/common/heap.c
@@ -181,6 +199,7 @@ function(atom_library target kind)
         PRIVATE src)
     target_link_libraries(${target} PRIVATE ${atom_dependencies})
     target_compile_definitions(${target} PRIVATE GC_THREADS
+        $<$<BOOL:${ATOM_COMPUTED_GOTO}>:ATOM_COMPUTED_GOTO>
         $<$<PLATFORM_ID:Linux>:_GNU_SOURCE>
         $<$<PLATFORM_ID:Darwin>:_DARWIN_C_SOURCE>
         ${atom_feature_definitions})

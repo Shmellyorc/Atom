@@ -1,0 +1,62 @@
+{
+  "release_flags": "-O3 -DNDEBUG",
+  "linux": {
+    "image": "docker.io/library/gcc:16.2.0-trixie@sha256:b560ecf8f694944afa8137ba7462a73f75bb799880535fcd7e0dfc890ba8b27a",
+    "compiler": "/usr/local/bin/gcc",
+    "compiler_version": "16.2.0",
+    "linker_version": "2.44",
+    "libc": "glibc 2.41",
+    "glibc_abi_max": "2.38"
+  },
+  "windows": {
+    "version": "20261202",
+    "compiler_version": "23.1.7",
+    "linker_version": "23.1.7",
+    "sha256": {
+      "x86_64": "89853ceeae5863c9e69b13576d0da910b586aff5b250a3a4c2951cd71b497158",
+      "arm64": "cd0f47fbc4ce22b9b584fc57e0b9a0107fca4230c462c26302415834fa880d0a"
+    }
+  },
+  "macos": {
+    "x86_64": {
+      "xcode": "16.4",
+      "xcode_build": "16F6",
+      "compiler_version": "17.0.0",
+      "compiler_build": "17000013",
+      "linker_version": "1167.5",
+      "sdk": "15.5",
+      "deployment_target": "15.0"
+    },
+    "arm64": {
+      "xcode": "26.5",
+      "xcode_build": "17F42",
+      "compiler_version": "21.0.0",
+      "compiler_build": "21000101",
+      "linker_version": "1267.0",
+      "sdk": "26.5",
+      "deployment_target": "26.0"
+    }
+  },
+  "cmake": {
+    "version": "4.3.4",
+    "assets": {
+      "linux-x86_64": ["linux-x86_64.tar.gz", "ca6f08ccbd5e6b0a9068d33317d0d1aff7278d08cccaed4529b8fbead7942a68"],
+      "linux-arm64": ["linux-aarch64.tar.gz", "56a8014a8f28b8ff9cbe2c6fa8beebc028ac5b1987195d122b847fb486dc5282"],
+      "windows-x86_64": ["windows-x86_64.zip", "86e5fcafb38bdf58346a78b187c7b6b4f252ae5242cffe24c463a92bbd2e77d1"],
+      "windows-arm64": ["windows-arm64.zip", "91a59ca6ffbcec18e1fb05431fa22f538ab615b6e525d1bfd0b8dd67a4d45685"],
+      "macos-x86_64": ["macos-universal.tar.gz", "bf6647c78ac295c54dbe0a094d4428f495be93c1f810fd8bde57374e8b548523"],
+      "macos-arm64": ["macos-universal.tar.gz", "bf6647c78ac295c54dbe0a094d4428f495be93c1f810fd8bde57374e8b548523"]
+    }
+  },
+  "ninja": {
+    "version": "1.13.2",
+    "assets": {
+      "linux-x86_64": ["linux.zip", "5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6"],
+      "linux-arm64": ["linux-aarch64.zip", "fd2cacc8050a7f12a16a2e48f9e06fca5c14fc4c2bee2babb67b58be17a607fc"],
+      "windows-x86_64": ["win.zip", "07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65"],
+      "windows-arm64": ["winarm64.zip", "e52f0bdef9dfb1003229dbd6508a508c4073fd017247002adc66e5e806cb0391"],
+      "macos-x86_64": ["mac.zip", "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b"],
+      "macos-arm64": ["mac.zip", "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b"]
+    }
+  }
+}

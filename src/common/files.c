@@ -15,21 +15,35 @@ bool atom_file_read(const char *path, char **out, size_t *length)
 #else
     FILE *file = fopen(path, "rb");
 #endif
-    if (!file) return false;
+    if (!file)
+    {
+        return false;
+    }
     size_t used = 0, capacity = 8192;
     char *data = malloc(capacity);
-    while (data) {
+    while (data)
+    {
         used += fread(data + used, 1, capacity - used, file);
-        if (ferror(file)) break;
-        if (feof(file)) {
+        if (ferror(file))
+        {
+            break;
+        }
+        if (feof(file))
+        {
             fclose(file);
             *out = data;
             *length = used;
             return true;
         }
-        if (capacity > SIZE_MAX / 2) break;
+        if (capacity > SIZE_MAX / 2)
+        {
+            break;
+        }
         char *next = realloc(data, capacity * 2);
-        if (!next) break;
+        if (!next)
+        {
+            break;
+        }
         data = next;
         capacity *= 2;
     }
@@ -57,16 +71,25 @@ char *atom_module_candidate(const char *importer, const char *name)
     const char *slash = strrchr(importer, '/');
 #ifdef _WIN32
     const char *backslash = strrchr(importer, '\\');
-    if (backslash && (!slash || backslash > slash)) slash = backslash;
+    if (backslash && (!slash || backslash > slash))
+    {
+        slash = backslash;
+    }
     bool absolute = name[0] == '/' || name[0] == '\\' || (name[0] && name[1] == ':');
 #else
     bool absolute = name[0] == '/';
 #endif
     size_t directory = !absolute && slash ? (size_t)(slash - importer + 1) : 0;
     size_t length = strlen(name);
-    if (length >= SIZE_MAX - directory) return NULL;
+    if (length >= SIZE_MAX - directory)
+    {
+        return NULL;
+    }
     char *candidate = malloc(directory + length + 1);
-    if (!candidate) return NULL;
+    if (!candidate)
+    {
+        return NULL;
+    }
     memcpy(candidate, importer, directory);
     memcpy(candidate + directory, name, length + 1);
     return candidate;
@@ -76,17 +99,24 @@ bool atom_file_module_load(void *context, const char *importer, const char *name
 {
     (void)context;
     char *candidate = atom_module_candidate(importer, name);
-    if (!candidate) return false;
+    if (!candidate)
+    {
+        return false;
+    }
     char *path = atom_file_canonical(candidate);
     free(candidate);
-    if (!path) return false;
+    if (!path)
+    {
+        return false;
+    }
     char *text;
     size_t length;
-    if (!atom_file_read(path, &text, &length)) {
+    if (!atom_file_read(path, &text, &length))
+    {
         free(path);
         return false;
     }
-    *source = (AtomSource){path, text, length};
+    *source = (AtomSource){ path, text, length };
     return true;
 }
 
@@ -97,28 +127,51 @@ void atom_file_module_release(void *context, const AtomSource *source)
     free((void *)source->source);
 }
 
-bool atom_module_search(const AtomModulePaths *paths, const char *importer, const char *name,
-                        AtomLoadModule load, void *context, AtomSource *source)
+bool atom_module_search(const AtomModulePaths *paths,
+                        const char *importer,
+                        const char *name,
+                        AtomLoadModule load,
+                        void *context,
+                        AtomSource *source)
 {
-    if (load(context, importer, name, source)) return true;
+    if (load(context, importer, name, source))
+    {
+        return true;
+    }
     if (!paths || !*name || name[0] == '/' || name[0] == '\\' ||
-        (name[0] == '.' && (name[1] == '/' || name[1] == '\\' ||
-         (name[1] == '.' && (name[2] == '/' || name[2] == '\\'))))) return false;
+        (name[0] == '.' &&
+         (name[1] == '/' || name[1] == '\\' || (name[1] == '.' && (name[2] == '/' || name[2] == '\\')))))
+    {
+        return false;
+    }
 #ifdef _WIN32
-    if (name[1] == ':') return false;
+    if (name[1] == ':')
+    {
+        return false;
+    }
 #endif
     size_t length = strlen(name);
-    for (size_t i = 0; i < paths->count; ++i) {
+    for (size_t i = 0; i < paths->count; ++i)
+    {
         const char *directory = paths->directories[i];
         size_t prefix = strlen(directory);
-        if (length > SIZE_MAX - prefix - 2) return false;
+        if (length > SIZE_MAX - prefix - 2)
+        {
+            return false;
+        }
         char *anchor = malloc(prefix + 3);
-        if (!anchor) return false;
+        if (!anchor)
+        {
+            return false;
+        }
         memcpy(anchor, directory, prefix);
         memcpy(anchor + prefix, "/_", 3);
         bool found = load(context, anchor, name, source);
         free(anchor);
-        if (found) return true;
+        if (found)
+        {
+            return true;
+        }
     }
     return false;
 }

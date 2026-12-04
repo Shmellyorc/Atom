@@ -6,19 +6,20 @@
 #include <stdint.h>
 
 #ifdef __cplusplus
-extern "C" {
+extern "C"
+{
 #endif
 
 #if defined(_WIN32) && defined(ATOM_SHARED)
-# if defined(ATOM_EXPORTS)
-#  define ATOM_API __declspec(dllexport)
-# else
-#  define ATOM_API __declspec(dllimport)
-# endif
-#elif defined(ATOM_EXPORTS) && (defined(__GNUC__) || defined(__clang__))
-# define ATOM_API __attribute__((visibility("default")))
+#if defined(ATOM_EXPORTS)
+#define ATOM_API __declspec(dllexport)
 #else
-# define ATOM_API
+#define ATOM_API __declspec(dllimport)
+#endif
+#elif defined(ATOM_EXPORTS) && (defined(__GNUC__) || defined(__clang__))
+#define ATOM_API __attribute__((visibility("default")))
+#else
+#define ATOM_API
 #endif
 
 #define ATOM_VERSION "0.2.0"
@@ -28,17 +29,41 @@ typedef struct AtomProgram AtomProgram;
 typedef struct AtomRoot AtomRoot;
 typedef struct AtomObject AtomObject;
 
-typedef enum {
-    ATOM_NULL, ATOM_BOOL, ATOM_INT, ATOM_UINT, ATOM_FLOAT, ATOM_CHAR, ATOM_STRING,
-    ATOM_ARRAY, ATOM_DICT, ATOM_TABLE, ATOM_RANGE, ATOM_FUNCTION, ATOM_TYPE,
-    ATOM_PACKED, ATOM_MODULE, ATOM_POINTER, ATOM_LIBRARY, ATOM_FILE,
-    ATOM_COROUTINE, ATOM_TASK, ATOM_CHANNEL, ATOM_SOCKET, ATOM_PROCESS, ATOM_DATABASE, ATOM_LAYOUT
+typedef enum
+{
+    ATOM_NULL,
+    ATOM_BOOL,
+    ATOM_INT,
+    ATOM_UINT,
+    ATOM_FLOAT,
+    ATOM_CHAR,
+    ATOM_STRING,
+    ATOM_ARRAY,
+    ATOM_DICT,
+    ATOM_TABLE,
+    ATOM_RANGE,
+    ATOM_FUNCTION,
+    ATOM_TYPE,
+    ATOM_PACKED,
+    ATOM_MODULE,
+    ATOM_POINTER,
+    ATOM_LIBRARY,
+    ATOM_FILE,
+    ATOM_COROUTINE,
+    ATOM_TASK,
+    ATOM_CHANNEL,
+    ATOM_SOCKET,
+    ATOM_PROCESS,
+    ATOM_DATABASE,
+    ATOM_LAYOUT
 } AtomType;
 
-typedef struct {
+typedef struct
+{
     AtomType type;
     uint8_t representation;
-    union {
+    union
+    {
         bool boolean;
         int64_t integer;
         uint64_t unsigned_integer;
@@ -48,12 +73,21 @@ typedef struct {
     } as;
 } AtomValue;
 
-typedef enum {
-    ATOM_OK, ATOM_SYNTAX_ERROR, ATOM_COMPILE_ERROR, ATOM_BYTECODE_ERROR,
-    ATOM_RUNTIME_ERROR, ATOM_INTERRUPTED, ATOM_LIMIT, ATOM_NO_MEMORY, ATOM_IO_ERROR
+typedef enum
+{
+    ATOM_OK,
+    ATOM_SYNTAX_ERROR,
+    ATOM_COMPILE_ERROR,
+    ATOM_BYTECODE_ERROR,
+    ATOM_RUNTIME_ERROR,
+    ATOM_INTERRUPTED,
+    ATOM_LIMIT,
+    ATOM_NO_MEMORY,
+    ATOM_IO_ERROR
 } AtomStatus;
 
-typedef struct {
+typedef struct
+{
     AtomStatus status;
     const char *filename;
     uint32_t line;
@@ -62,30 +96,32 @@ typedef struct {
     const char *trace;
 } AtomDiagnostic;
 
-typedef struct {
+typedef struct
+{
     uint64_t instructions, native_entries, jit_compilations;
     uint64_t jit_entries, aot_entries, native_instructions, runtime_steps;
     bool enabled;
 } AtomProfile;
 
 typedef bool (*AtomWrite)(void *context, const char *bytes, size_t length);
-typedef AtomStatus (*AtomNative)(AtomVM *, void *context, size_t argc,
-                                  const AtomValue *argv, AtomValue *result);
+typedef AtomStatus (*AtomNative)(
+    AtomVM *, void *context, size_t argc, const AtomValue *argv, AtomValue *result);
 
-typedef struct {
+typedef struct
+{
     const char *filename;
     const char *source;
     size_t length;
 } AtomSource;
 
-typedef bool (*AtomLoadModule)(void *context, const char *importer,
-                               const char *name, AtomSource *source);
+typedef bool (*AtomLoadModule)(void *context, const char *importer, const char *name, AtomSource *source);
 typedef void (*AtomReleaseModule)(void *context, const AtomSource *source);
 typedef bool (*AtomLoadResource)(void *context, const char *name, const void **bytes, size_t *length);
 typedef void *(*AtomNativeAlloc)(void *context, size_t bytes);
 typedef void (*AtomNativeFree)(void *context, void *address);
 
-typedef struct {
+typedef struct
+{
     AtomWrite write;
     void *write_context;
     AtomLoadModule load_module;
@@ -137,8 +173,8 @@ ATOM_API AtomStatus atom_eval_interactive(AtomVM *vm, const AtomSource *source, 
 ATOM_API AtomStatus atom_format_source(AtomVM *vm, const AtomSource *source, AtomWrite write, void *context);
 ATOM_API bool atom_source_continues(AtomVM *vm, const AtomSource *source);
 ATOM_API AtomStatus atom_write_value(AtomValue value, AtomWrite write, void *context);
-ATOM_API AtomStatus atom_call(AtomVM *vm, AtomValue function, size_t argc,
-                             const AtomValue *argv, AtomValue *result);
+ATOM_API AtomStatus
+atom_call(AtomVM *vm, AtomValue function, size_t argc, const AtomValue *argv, AtomValue *result);
 
 ATOM_API AtomValue atom_null(void);
 ATOM_API AtomValue atom_bool(bool value);

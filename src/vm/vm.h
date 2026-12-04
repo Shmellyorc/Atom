@@ -7,20 +7,23 @@
 
 typedef struct Frame Frame;
 typedef struct Module Module;
-typedef struct {
+typedef struct
+{
     const struct Layout *record;
     const String *key;
     struct Layout *field;
     size_t offset;
 } PackedFieldCache;
 
-typedef struct {
+typedef struct
+{
     const struct Layout *record;
     const AtomObject *keys[4];
     size_t left, right;
 } PackedPairCache;
 
-struct AtomVM {
+struct AtomVM
+{
     AtomConfig config;
     HeapBudget *heap;
     AtomDiagnostic diagnostic;
@@ -58,18 +61,19 @@ struct AtomVM {
 
 static inline void *vm_identity(AtomVM *vm)
 {
-    if (!vm->identity) vm->identity = mem_atomic(1);
+    if (!vm->identity)
+    {
+        vm->identity = mem_atomic(1);
+    }
     return vm->identity;
 }
 
-AtomStatus vm_fail(AtomVM *vm, AtomStatus status, const char *filename,
-                   Location loc, const char *format, ...);
+AtomStatus vm_fail(AtomVM *vm, AtomStatus status, const char *filename, Location loc, const char *format, ...);
 AtomStatus vm_raise(AtomVM *vm, AtomValue value);
 void vm_clear(AtomVM *vm);
 void vm_begin(AtomVM *vm);
 void vm_end(AtomVM *vm, AtomStatus status);
-AtomStatus vm_execute(AtomVM *vm, AtomValue function, size_t argc,
-                      const AtomValue *args, AtomValue *result);
+AtomStatus vm_execute(AtomVM *vm, AtomValue function, size_t argc, const AtomValue *args, AtomValue *result);
 AtomStatus vm_program(AtomVM *vm, const ProgramData *data, AtomValue exports, AtomValue *out);
 AtomStatus vm_import(AtomVM *vm, const char *importer, AtomValue name, bool file, AtomValue *out);
 AtomStatus vm_register_core(AtomVM *vm);

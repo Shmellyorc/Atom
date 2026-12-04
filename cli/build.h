@@ -4,8 +4,8 @@
 #include "files.h"
 
 #ifdef ATOM_CLI_NATIVE
-bool native_build(const AtomProgram *program, const AtomNativePackage *package, const char *output,
-                  bool strip, bool debug);
+bool native_build(
+    const AtomProgram *program, const AtomNativePackage *package, const char *output, bool strip, bool debug);
 bool compiler_run(const char *compiler, char *const args[]);
 #endif
 

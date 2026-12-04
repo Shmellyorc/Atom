@@ -4,6 +4,7 @@
 #include "jit.h"
 #include <mir-gen.h>
 
-AtomNativeEntry jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const AtomValue *sample);
+AtomNativeEntry
+jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const AtomValue *sample);
 
 #endif

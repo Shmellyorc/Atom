@@ -5,9 +5,10 @@
 #include "bytecode/bytecode.h"
 #include "packed/packed.h"
 
-struct Frame {
+struct Frame
+{
     Frame *caller;
-    Function *function;
+    const Function *function;
     AtomValue exports;
     AtomValue *regs;
     Cell *cells;

@@ -58,7 +58,21 @@ ASAN_OPTIONS=detect_stack_use_after_return=0:detect_leaks=1 \
 BDWGC 8.2.12 uses the real native stack for conservative roots. Keep
 AddressSanitizer's optional fake stack disabled for this build.
 
+## C source formatting
+
+Use the repository's `.clang-format` for maintained C source and headers. Keep braces on control bodies, put distinct operations on separate lines, and split functions by responsibility. CI verifies the same formatter version as the local check.
+
+~~~sh
+python3 -m venv build/format-tools
+build/format-tools/bin/pip install clang-format==22.1.8
+python3 .github/scripts/check-c-format.py --clang-format build/format-tools/bin/clang-format
+~~~
+
+The check covers Atom's maintained C sources and headers in `benchmarks`, `cli`, `examples`, `include`, `src`, and `tests`. It leaves generated native C and dependency sources out of the formatting pass.
+
 ## Benchmarks
+
+For published SDK baselines, use the pinned build environment and provenance checks in the [release toolchain guide](release-toolchain.md#benchmark-a-release-sdk).
 
 The benchmark driver takes local Lua, LuaJIT and Go toolchains. It checks
 workload results across the runtimes before recording wall time, resident

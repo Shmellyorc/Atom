@@ -6,14 +6,16 @@
 #include "vm/vm.h"
 
 typedef struct Scope Scope;
-typedef struct Binding {
+typedef struct Binding
+{
     Scope *owner;
     const char *name;
     uint8_t reg, cell;
     bool constant;
 } Binding;
 
-struct Scope {
+struct Scope
+{
     Scope *parent;
     Binding *locals[255];
     Binding *captured[255];
@@ -21,7 +23,8 @@ struct Scope {
     uint8_t local_count, capture_count, cell_count;
 };
 
-typedef struct {
+typedef struct
+{
     AtomVM *vm;
     ProgramData *program;
     AtomStatus status;
@@ -30,13 +33,15 @@ typedef struct {
 
 typedef struct Loop Loop;
 typedef struct Cleanup Cleanup;
-struct Cleanup {
+struct Cleanup
+{
     Cleanup *parent;
     Node *body;
     Loop *loop;
 };
 
-struct Loop {
+struct Loop
+{
     Loop *parent;
     Cleanup *cleanup;
     unsigned start;
@@ -44,7 +49,8 @@ struct Loop {
     size_t count, capacity;
 };
 
-typedef struct {
+typedef struct
+{
     Compiler *compiler;
     Scope *scope;
     Prototype *proto;
@@ -67,8 +73,13 @@ void emit_stmts(Emitter *emitter, Node *body);
 unsigned local_register(const Emitter *emitter, const Node *node);
 void emit_read(Emitter *emitter, Node *node, unsigned dest);
 void emit_write(Emitter *emitter, Node *node, unsigned src);
-unsigned emit_function(Compiler *compiler, Scope *scope, const char *name, Node *parameters,
-                       Node *body, uint16_t parent, Location loc);
+unsigned emit_function(Compiler *compiler,
+                       Scope *scope,
+                       const char *name,
+                       Node *parameters,
+                       Node *body,
+                       uint16_t parent,
+                       Location loc);
 AtomStatus compile_source(AtomVM *vm, const AtomSource *source, bool interactive, ProgramData **out);
 
 #endif

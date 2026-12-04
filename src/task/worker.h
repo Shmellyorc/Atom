@@ -4,7 +4,8 @@
 #include "vm/vm.h"
 #include <uv.h>
 
-typedef struct {
+typedef struct
+{
     AtomVM *source, *destination;
     AtomValue values, cells;
 } Transfer;
@@ -13,7 +14,8 @@ AtomStatus transfer_begin(AtomVM *source, AtomVM *destination, Transfer *transfe
 AtomStatus transfer_value(AtomVM *vm, Transfer *transfer, AtomValue value, AtomValue *out);
 bool vm_transfer_module(AtomVM *from, AtomVM *to, AtomValue value, bool *script, AtomValue *out);
 AtomStatus worker_spawn(AtomVM *vm, AtomValue function, size_t argc, const AtomValue *args, AtomValue *out);
-AtomStatus worker_spawn_builtin(AtomVM *vm, const char *name, size_t argc, const AtomValue *args, AtomValue *out);
+AtomStatus
+worker_spawn_builtin(AtomVM *vm, const char *name, size_t argc, const AtomValue *args, AtomValue *out);
 AtomStatus worker_wait(AtomVM *vm, AtomValue task, uint64_t duration, AtomValue *out);
 AtomStatus worker_status(AtomVM *vm, AtomValue task, AtomValue *out);
 AtomStatus worker_cancel(AtomVM *vm, AtomValue task, AtomValue *out);

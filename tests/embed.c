@@ -5,7 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct {
+typedef struct
+{
     unsigned char bytes[4096];
     size_t used;
 } Bytes;
@@ -13,7 +14,10 @@ typedef struct {
 static bool write_bytes(void *ctx, const char *data, size_t length)
 {
     Bytes *bytes = ctx;
-    if (length > sizeof(bytes->bytes) - bytes->used) return false;
+    if (length > sizeof(bytes->bytes) - bytes->used)
+    {
+        return false;
+    }
     memcpy(bytes->bytes + bytes->used, data, length);
     bytes->used += length;
     return true;
@@ -21,7 +25,7 @@ static bool write_bytes(void *ctx, const char *data, size_t length)
 
 static AtomStatus evaluate(AtomVM *vm, const char *code, AtomValue *out)
 {
-    AtomSource input = {"<test>", code, strlen(code)};
+    AtomSource input = { "<test>", code, strlen(code) };
     return atom_eval(vm, &input, out);
 }
 
@@ -36,15 +40,17 @@ static uint32_t next(uint32_t *state)
 
 static void exercise_decoders(AtomVM *vm)
 {
-    static const char code[] = "func f(a = 1):\n    try:\n        return (a + 1) * 2\n    finally:\n        pass\nreturn f(3)\n";
-    AtomSource input = {"fuzz.atom", code, sizeof(code) - 1};
+    static const char code[] =
+        "func f(a = 1):\n    try:\n        return (a + 1) * 2\n    finally:\n        pass\nreturn f(3)\n";
+    AtomSource input = { "fuzz.atom", code, sizeof(code) - 1 };
     AtomProgram *program = NULL;
     assert(atom_compile(vm, &input, &program) == ATOM_OK);
-    Bytes valid = {0};
+    Bytes valid = { 0 };
     assert(atom_encode(program, write_bytes, &valid) == ATOM_OK);
     atom_program_free(program);
 
-    for (size_t length = 0; length < valid.used; ++length) {
+    for (size_t length = 0; length < valid.used; ++length)
+    {
         assert(atom_decode(vm, valid.bytes, length, &program) != ATOM_OK);
         assert(program == NULL);
     }
@@ -52,24 +58,35 @@ static void exercise_decoders(AtomVM *vm)
     uint32_t seed = 0x03761128;
     static const char tokens[] = " \n\t.0x1a+-/*()[]{}':=,_abcdefghijklmnopqrstuvwxyz";
     unsigned malformed = 0;
-    for (size_t trial = 0; trial < 3000; ++trial) {
+    for (size_t trial = 0; trial < 3000; ++trial)
+    {
         Bytes changed = valid;
         size_t edits = next(&seed) % 5 + 1;
-        for (size_t i = 0; i < edits; ++i) {
+        for (size_t i = 0; i < edits; ++i)
+        {
             size_t slot = next(&seed) % changed.used;
             changed.bytes[slot] ^= (unsigned char)next(&seed);
         }
         AtomStatus status = atom_decode(vm, changed.bytes, changed.used, &program);
-        if (status != ATOM_OK) ++malformed;
+        if (status != ATOM_OK)
+        {
+            ++malformed;
+        }
         atom_program_free(program);
 
         char text[113];
         size_t length = next(&seed) % sizeof(text);
-        for (size_t i = 0; i < length; ++i) text[i] = tokens[next(&seed) % (sizeof(tokens) - 1)];
-        AtomSource mutated = {"fuzz.atom", text, length};
+        for (size_t i = 0; i < length; ++i)
+        {
+            text[i] = tokens[next(&seed) % (sizeof(tokens) - 1)];
+        }
+        AtomSource mutated = { "fuzz.atom", text, length };
         atom_compile(vm, &mutated, &program);
         atom_program_free(program);
-        if (trial % 100 == 0) atom_collect(vm);
+        if (trial % 100 == 0)
+        {
+            atom_collect(vm);
+        }
     }
     assert(malformed > 2000);
 }
@@ -81,7 +98,8 @@ static void *make_weak(void *ctx)
     AtomVM *vm = atom_vm_new(NULL);
     assert(vm);
     AtomValue weak;
-    assert(evaluate(vm, "use runtime\nvalue = []\nadd(value, value)\nreturn runtime.weak(value)\n", &weak) == ATOM_OK);
+    assert(evaluate(vm, "use runtime\nvalue = []\nadd(value, value)\nreturn runtime.weak(value)\n", &weak) ==
+           ATOM_OK);
     *root = atom_root_new(weak);
     assert(*root);
     atom_vm_free(vm);
@@ -97,7 +115,10 @@ static void exercise_weak(AtomVM *vm)
     assert(pthread_join(thread, NULL) == 0);
     assert(root);
     AtomValue result;
-    for (unsigned i = 0; i < 5; ++i) atom_collect(vm);
+    for (unsigned i = 0; i < 5; ++i)
+    {
+        atom_collect(vm);
+    }
     assert(atom_call(vm, atom_root_get(root), 0, NULL, &result) == ATOM_OK);
     assert(result.type == ATOM_NULL);
     atom_root_free(root);
@@ -105,8 +126,8 @@ static void exercise_weak(AtomVM *vm)
 
 static void exercise_heap_limits(void)
 {
-    AtomConfig limited = {.core_only = true, .heap_limit = 512 * 1024};
-    AtomConfig larger = {.core_only = true, .heap_limit = 2 * 1024 * 1024};
+    AtomConfig limited = { .core_only = true, .heap_limit = 512 * 1024 };
+    AtomConfig larger = { .core_only = true, .heap_limit = 2 * 1024 * 1024 };
     AtomVM *small = atom_vm_new(&limited), *large = atom_vm_new(&larger);
     assert(small && large && atom_vm_heap_bytes(small) > 0 && atom_vm_heap_bytes(large) > 0);
     AtomValue result;
@@ -115,7 +136,8 @@ static void exercise_heap_limits(void)
     AtomRoot *root = atom_root_new(result);
     assert(root && atom_vm_heap_bytes(large) >= 1048576);
     // Allocate 1 MiB in total while leaving room for conservatively retained temporaries.
-    assert(evaluate(small, "for i in 0..64:\n    x = create(u8, 16384)\nreturn count(x)\n", &result) == ATOM_OK);
+    assert(evaluate(small, "for i in 0..64:\n    x = create(u8, 16384)\nreturn count(x)\n", &result) ==
+           ATOM_OK);
     assert(result.type == ATOM_INT && result.as.integer == 16384);
     assert(atom_vm_heap_bytes(small) <= limited.heap_limit);
     atom_vm_free(large);
@@ -129,8 +151,8 @@ static void exercise_heap_limits(void)
 
 int main(void)
 {
-    const char *names[] = {"runtime", "task"};
-    AtomConfig config = {.modules = names, .module_count = 2, .instruction_limit = 150000};
+    const char *names[] = { "runtime", "task" };
+    AtomConfig config = { .modules = names, .module_count = 2, .instruction_limit = 150000 };
     AtomVM *vm = atom_vm_new(&config);
     assert(vm);
     AtomValue value;

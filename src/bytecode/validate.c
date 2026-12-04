@@ -5,60 +5,143 @@ static bool operand_valid(const ProgramData *p, size_t index, const Prototype *f
 {
     unsigned a = a_of(w), b = b_of(w), c = c_of(w), x = x_of(w);
     unsigned registers = f->registers;
-    switch (op_of(w)) {
-    case OP_LOAD: return a < registers && x < f->constant_count;
-    case OP_SESSION_STORE: case OP_SESSION_CONST:
-        if (!p->interactive || index) return false;
+    switch (op_of(w))
+    {
+    case OP_LOAD:
+        return a < registers && x < f->constant_count;
+    case OP_SESSION_STORE:
+    case OP_SESSION_CONST:
+        if (!p->interactive || index)
+        {
+            return false;
+        }
         /* Interactive stores use the same constant format as exports. */
         return a < registers && x < f->constant_count && f->constants[x].type == ATOM_STRING;
-    case OP_BUILTIN: case OP_IMPORT: case OP_IMPORT_FILE: case OP_EXPORT:
-        if (a >= registers || x >= f->constant_count || f->constants[x].type != ATOM_STRING) return false;
-        if (op_of(w) == OP_EXPORT && index) return false;
+    case OP_BUILTIN:
+    case OP_IMPORT:
+    case OP_IMPORT_FILE:
+    case OP_EXPORT:
+        if (a >= registers || x >= f->constant_count || f->constants[x].type != ATOM_STRING)
+        {
+            return false;
+        }
+        if (op_of(w) == OP_EXPORT && index)
+        {
+            return false;
+        }
         {
             String *text = (String *)f->constants[x].as.object;
             return !memchr(text->bytes, 0, text->length);
         }
-    case OP_CLOSURE: return a < registers && x > index && x < p->count &&
-                            p->functions[x] && p->functions[x]->parent == index;
-    case OP_NULL: case OP_ARRAY: case OP_DICT: case OP_TABLE: case OP_RETURN: case OP_CATCH: case OP_THROW: case OP_RETHROW:
+    case OP_CLOSURE:
+        return a < registers && x > index && x < p->count && p->functions[x] &&
+               p->functions[x]->parent == index;
+    case OP_NULL:
+    case OP_ARRAY:
+    case OP_DICT:
+    case OP_TABLE:
+    case OP_RETURN:
+    case OP_CATCH:
+    case OP_THROW:
+    case OP_RETHROW:
         return a < registers && x == 0;
-    case OP_YIELD: return index != 0 && a < registers && x == 0;
-    case OP_RETURN_MODULE: return index == 0 && a == 0 && x == 0;
-    case OP_LOCAL_GET: return a < registers && b < f->cells && c == 0;
-    case OP_LOCAL_SET: return a < f->cells && b < registers && c == 0;
-    case OP_UP_GET: return a < registers && b < f->capture_count && c == 0;
-    case OP_UP_SET: return a < f->capture_count && b < registers && c == 0;
-    case OP_JUMP: return a == 0 && x < f->length;
-    case OP_TRY: return a <= 1 && x < f->length && op_of(f->code[x]) == OP_CATCH;
-    case OP_END_TRY: return a == 0 && x == 0;
-    case OP_JFALSE: case OP_JTRUE: case OP_JNULL: case OP_JSET:
+    case OP_YIELD:
+        return index != 0 && a < registers && x == 0;
+    case OP_RETURN_MODULE:
+        return index == 0 && a == 0 && x == 0;
+    case OP_LOCAL_GET:
+        return a < registers && b < f->cells && c == 0;
+    case OP_LOCAL_SET:
+        return a < f->cells && b < registers && c == 0;
+    case OP_UP_GET:
+        return a < registers && b < f->capture_count && c == 0;
+    case OP_UP_SET:
+        return a < f->capture_count && b < registers && c == 0;
+    case OP_JUMP:
+        return a == 0 && x < f->length;
+    case OP_TRY:
+        return a <= 1 && x < f->length && op_of(f->code[x]) == OP_CATCH;
+    case OP_END_TRY:
+        return a == 0 && x == 0;
+    case OP_JFALSE:
+    case OP_JTRUE:
+    case OP_JNULL:
+    case OP_JSET:
         return a < registers && x < f->length;
-    case OP_CALL: return a < registers && b + c < registers;
-    case OP_ITER: return a < f->iterators && b < registers && c == 0;
-    case OP_NEXT: return a < registers && b < f->iterators && c + 1 < registers;
-    case OP_NEXT_VALUE: case OP_SUM_F64: return a < registers && b < f->iterators && c < registers && a != c;
-    case OP_RECORD_BATCH: return a < f->iterators && b < registers && c && c <= RECORD_BATCH_MAX;
-    case OP_RECORD_ADD: case OP_RECORD_SUB: case OP_RECORD_MUL:
-        if (a >= registers || x + 3 >= f->constant_count) return false;
+    case OP_CALL:
+        return a < registers && b + c < registers;
+    case OP_ITER:
+        return a < f->iterators && b < registers && c == 0;
+    case OP_NEXT:
+        return a < registers && b < f->iterators && c + 1 < registers;
+    case OP_NEXT_VALUE:
+    case OP_SUM_F64:
+        return a < registers && b < f->iterators && c < registers && a != c;
+    case OP_RECORD_BATCH:
+        return a < f->iterators && b < registers && c && c <= RECORD_BATCH_MAX;
+    case OP_RECORD_ADD:
+    case OP_RECORD_SUB:
+    case OP_RECORD_MUL:
+        if (a >= registers || x + 3 >= f->constant_count)
+        {
+            return false;
+        }
         for (unsigned i = x; i < x + 4; ++i)
-            if (f->constants[i].type != ATOM_STRING) return false;
+        {
+            if (f->constants[i].type != ATOM_STRING)
+            {
+                return false;
+            }
+        }
         return true;
-    case OP_MEMBER_CHAIN: return a < registers && b < registers && c + 1 < registers;
-    case OP_REST: return a < registers && b < registers;
-    case OP_MOVE: case OP_READ: case OP_NEG: case OP_POS: case OP_NOT: case OP_BNOT:
-    case OP_APPEND: case OP_SPREAD: case OP_TEXT: case OP_JOIN:
+    case OP_MEMBER_CHAIN:
+        return a < registers && b < registers && c + 1 < registers;
+    case OP_REST:
+        return a < registers && b < registers;
+    case OP_MOVE:
+    case OP_READ:
+    case OP_NEG:
+    case OP_POS:
+    case OP_NOT:
+    case OP_BNOT:
+    case OP_APPEND:
+    case OP_SPREAD:
+    case OP_TEXT:
+    case OP_JOIN:
         return a < registers && b < registers && c == 0;
-    case OP_CALL_LIST: case OP_ADD: case OP_SUB: case OP_MUL: case OP_DIV: case OP_MOD: case OP_POW:
-    case OP_EQ: case OP_NE: case OP_LT: case OP_LE: case OP_GT: case OP_GE:
-    case OP_BAND: case OP_BOR: case OP_BXOR: case OP_SHL: case OP_SHR:
-    case OP_GET: case OP_SET: case OP_MEMBER: case OP_RANGE:
-    case OP_MEMBER_TARGET: case OP_TARGET_GET: case OP_TARGET_SET:
+    case OP_CALL_LIST:
+    case OP_ADD:
+    case OP_SUB:
+    case OP_MUL:
+    case OP_DIV:
+    case OP_MOD:
+    case OP_POW:
+    case OP_EQ:
+    case OP_NE:
+    case OP_LT:
+    case OP_LE:
+    case OP_GT:
+    case OP_GE:
+    case OP_BAND:
+    case OP_BOR:
+    case OP_BXOR:
+    case OP_SHL:
+    case OP_SHR:
+    case OP_GET:
+    case OP_SET:
+    case OP_MEMBER:
+    case OP_RANGE:
+    case OP_MEMBER_TARGET:
+    case OP_TARGET_GET:
+    case OP_TARGET_SET:
         return a < registers && b < registers && c < registers;
-    default: return false;
+    default:
+        return false;
     }
 }
 
-typedef struct {
+typedef struct
+{
     int32_t *states, *parents;
     uint16_t *queue;
     size_t count;
@@ -68,8 +151,13 @@ typedef struct {
 static bool edge(Flow *flow, size_t pc, int32_t state, bool exceptional)
 {
     if (pc >= flow->function->length || (op_of(flow->function->code[pc]) == OP_CATCH) != exceptional)
+    {
         return false;
-    if (flow->states[pc] != INT32_MIN) return flow->states[pc] == state;
+    }
+    if (flow->states[pc] != INT32_MIN)
+    {
+        return flow->states[pc] == state;
+    }
     flow->states[pc] = state;
     flow->queue[flow->count++] = (uint16_t)pc;
     return true;
@@ -77,35 +165,72 @@ static bool edge(Flow *flow, size_t pc, int32_t state, bool exceptional)
 
 static AtomStatus flow_validate(const Prototype *f)
 {
-    Flow flow = {.function = f};
+    Flow flow = { .function = f };
     flow.states = mem_atomic(f->length * sizeof(*flow.states));
     flow.parents = mem_atomic(f->length * sizeof(*flow.parents));
     flow.queue = mem_atomic(f->length * sizeof(*flow.queue));
-    if (!flow.states || !flow.parents || !flow.queue) return ATOM_NO_MEMORY;
-    for (size_t i = 0; i < f->length; ++i) flow.states[i] = INT32_MIN;
-    if (!edge(&flow, 0, -1, false)) return ATOM_BYTECODE_ERROR;
-    for (size_t head = 0; head < flow.count; ++head) {
+    if (!flow.states || !flow.parents || !flow.queue)
+    {
+        return ATOM_NO_MEMORY;
+    }
+    for (size_t i = 0; i < f->length; ++i)
+    {
+        flow.states[i] = INT32_MIN;
+    }
+    if (!edge(&flow, 0, -1, false))
+    {
+        return ATOM_BYTECODE_ERROR;
+    }
+    for (size_t head = 0; head < flow.count; ++head)
+    {
         size_t pc = flow.queue[head];
         int32_t state = flow.states[pc];
         Word w = f->code[pc];
         Op op = op_of(w);
-        if (op == OP_TRY) {
-            if (!edge(&flow, x_of(w), state, true)) return ATOM_BYTECODE_ERROR;
+        if (op == OP_TRY)
+        {
+            if (!edge(&flow, x_of(w), state, true))
+            {
+                return ATOM_BYTECODE_ERROR;
+            }
             flow.parents[pc] = state;
             state = (int32_t)pc;
-        } else if (op == OP_END_TRY) {
-            if (state < 0) return ATOM_BYTECODE_ERROR;
-            state = flow.parents[state];
-        } else if (op == OP_RETURN || op == OP_RETURN_MODULE) {
-            if (state >= 0) return ATOM_BYTECODE_ERROR;
-            continue;
-        } else if (op == OP_THROW || op == OP_RETHROW) {
-            continue;
-        } else if (op >= OP_JUMP && op <= OP_JSET) {
-            if (!edge(&flow, x_of(w), state, false)) return ATOM_BYTECODE_ERROR;
-            if (op == OP_JUMP) continue;
         }
-        if (!edge(&flow, pc + 1, state, false)) return ATOM_BYTECODE_ERROR;
+        else if (op == OP_END_TRY)
+        {
+            if (state < 0)
+            {
+                return ATOM_BYTECODE_ERROR;
+            }
+            state = flow.parents[state];
+        }
+        else if (op == OP_RETURN || op == OP_RETURN_MODULE)
+        {
+            if (state >= 0)
+            {
+                return ATOM_BYTECODE_ERROR;
+            }
+            continue;
+        }
+        else if (op == OP_THROW || op == OP_RETHROW)
+        {
+            continue;
+        }
+        else if (op >= OP_JUMP && op <= OP_JSET)
+        {
+            if (!edge(&flow, x_of(w), state, false))
+            {
+                return ATOM_BYTECODE_ERROR;
+            }
+            if (op == OP_JUMP)
+            {
+                continue;
+            }
+        }
+        if (!edge(&flow, pc + 1, state, false))
+        {
+            return ATOM_BYTECODE_ERROR;
+        }
     }
     mem_free(flow.states);
     mem_free(flow.parents);
@@ -116,39 +241,67 @@ static AtomStatus flow_validate(const Prototype *f)
 AtomStatus bytecode_validate(AtomVM *vm, const ProgramData *program)
 {
     if (!program->count || program->count > UINT16_MAX)
-        return vm_fail(vm, ATOM_BYTECODE_ERROR, program->filename, (Location){0}, "invalid function count");
-    for (size_t i = 0; i < program->count; ++i) {
+    {
+        return vm_fail(vm, ATOM_BYTECODE_ERROR, program->filename, (Location){ 0 }, "invalid function count");
+    }
+    for (size_t i = 0; i < program->count; ++i)
+    {
         Prototype *f = program->functions[i];
         if (!f || !f->length || f->length > UINT16_MAX || f->constant_count > UINT16_MAX ||
-            f->parameters > f->registers || f->cells > f->registers ||
-            (f->variadic && !f->parameters) ||
-            f->required > (unsigned)f->parameters - f->variadic ||
-            (f->receiver && !f->required) ||
-            (!i && (f->parent != UINT16_MAX || f->capture_count || f->parameters)) ||
-            (i && f->parent >= i))
-            return vm_fail(vm, ATOM_BYTECODE_ERROR, program->filename, (Location){0},
-                           "invalid metadata for function %zu", i);
-        bool used[255] = {false};
-        for (unsigned param = 0; param < f->parameters; ++param) {
+            f->parameters > f->registers || f->cells > f->registers || (f->variadic && !f->parameters) ||
+            f->required > (unsigned)f->parameters - f->variadic || (f->receiver && !f->required) ||
+            (!i && (f->parent != UINT16_MAX || f->capture_count || f->parameters)) || (i && f->parent >= i))
+        {
+            return vm_fail(vm,
+                           ATOM_BYTECODE_ERROR,
+                           program->filename,
+                           (Location){ 0 },
+                           "invalid metadata for function %zu",
+                           i);
+        }
+        bool used[255] = { false };
+        for (unsigned param = 0; param < f->parameters; ++param)
+        {
             unsigned cell = f->parameter_cells[param];
-            if (cell == UINT8_MAX) continue;
+            if (cell == UINT8_MAX)
+            {
+                continue;
+            }
             if (cell >= f->cells || used[cell])
-                return vm_fail(vm, ATOM_BYTECODE_ERROR, program->filename, (Location){0}, "invalid parameter cell");
+            {
+                return vm_fail(
+                    vm, ATOM_BYTECODE_ERROR, program->filename, (Location){ 0 }, "invalid parameter cell");
+            }
             used[cell] = true;
         }
-        for (unsigned j = 0; j < f->capture_count; ++j) {
+        for (unsigned j = 0; j < f->capture_count; ++j)
+        {
             Capture capture = f->captures[j];
             Prototype *parent = program->functions[f->parent];
             if (capture.slot >= (capture.parent_cell ? parent->cells : parent->capture_count))
-                return vm_fail(vm, ATOM_BYTECODE_ERROR, program->filename, (Location){0}, "invalid capture slot");
+            {
+                return vm_fail(
+                    vm, ATOM_BYTECODE_ERROR, program->filename, (Location){ 0 }, "invalid capture slot");
+            }
         }
         for (size_t pc = 0; pc < f->length; ++pc)
+        {
             if (!operand_valid(program, i, f, f->code[pc]))
-                return vm_fail(vm, ATOM_BYTECODE_ERROR, program->filename, f->locations[pc],
-                               "invalid instruction at offset %zu", pc);
+            {
+                return vm_fail(vm,
+                               ATOM_BYTECODE_ERROR,
+                               program->filename,
+                               f->locations[pc],
+                               "invalid instruction at offset %zu",
+                               pc);
+            }
+        }
         AtomStatus status = flow_validate(f);
         if (status != ATOM_OK)
-            return vm_fail(vm, status, program->filename, (Location){0}, "invalid control flow in %s", f->name);
+        {
+            return vm_fail(
+                vm, status, program->filename, (Location){ 0 }, "invalid control flow in %s", f->name);
+        }
     }
     return ATOM_OK;
 }

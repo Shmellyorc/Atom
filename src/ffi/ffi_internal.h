@@ -5,7 +5,8 @@
 #include "stdlib/modules.h"
 #include <ffi.h>
 
-typedef struct {
+typedef struct
+{
     void *handle;
     AtomValue members;
     unsigned calls;
@@ -13,7 +14,8 @@ typedef struct {
 
 typedef struct NativeCallback NativeCallback;
 
-typedef struct {
+typedef struct
+{
     void *address;
     AtomValue owner;
     PackedStorage *storage;
@@ -24,9 +26,15 @@ typedef struct {
     NativeCallback *callback;
 } Pointer;
 
-typedef struct { Descriptor kind; Layout *layout; ffi_type *abi; } NativeType;
+typedef struct
+{
+    Descriptor kind;
+    Layout *layout;
+    ffi_type *abi;
+} NativeType;
 
-typedef struct {
+typedef struct
+{
     ffi_cif cif;
     Library *library;
     void (*address)(void);
@@ -35,7 +43,8 @@ typedef struct {
     NativeType args[];
 } NativeBinding;
 
-typedef struct ForeignCall {
+typedef struct ForeignCall
+{
     AtomVM *vm;
     AtomStatus status;
 } ForeignCall;

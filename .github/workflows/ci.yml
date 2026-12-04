@@ -71,6 +71,14 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check C source formatting
+        if: matrix.runner == 'ubuntu-24.04' && matrix.config == 'Release'
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/atom-format"
+          "$RUNNER_TEMP/atom-format/bin/pip" install clang-format==22.1.8
+          python3 .github/scripts/check-c-format.py --clang-format "$RUNNER_TEMP/atom-format/bin/clang-format"
+
       - name: Set up native Windows toolchain
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0

@@ -25,18 +25,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: linux, arch: x86_64, runner: ubuntu-24.04, cc: gcc }
-          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, cc: gcc }
-          - { os: windows, arch: x86_64, runner: windows-2025, cc: clang, msystem: CLANG64 }
-          - { os: windows, arch: arm64, runner: windows-11-arm, cc: clang, msystem: CLANGARM64, timeout: 45 }
-          - { os: macos, arch: x86_64, runner: macos-15-intel, cc: clang }
-          - { os: macos, arch: arm64, runner: macos-26, cc: clang }
+          - { os: linux, arch: x86_64, runner: ubuntu-24.04 }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
+          - { os: windows, arch: x86_64, runner: windows-2025, msystem: CLANG64 }
+          - { os: windows, arch: arm64, runner: windows-11-arm, msystem: CLANGARM64, timeout: 45 }
+          - { os: macos, arch: x86_64, runner: macos-15-intel }
+          - { os: macos, arch: arm64, runner: macos-26 }
     env:
       ATOM_RELEASE_TAG: ${{ inputs.tag }}
       ATOM_RELEASE_COMMIT: ${{ inputs.commit }}
       ATOM_RELEASE_OS: ${{ matrix.os }}
       ATOM_RELEASE_ARCH: ${{ matrix.arch }}
-      ATOM_RELEASE_CC: ${{ matrix.cc }}
       GC_MARKERS: '1'
 
     steps:
@@ -56,13 +55,13 @@ jobs:
           path: source
           persist-credentials: false
 
-      - name: Set up native Windows toolchain
+      - name: Set up Windows build utilities
         if: runner.os == 'Windows'
         uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
           msystem: ${{ matrix.msystem }}
           install: make perl
-          pacboy: clang:p cmake:p ninja:p python:p openssl:p
+          pacboy: python:p
 
       - name: Locate Git for Windows packaging
         if: runner.os == 'Windows'
@@ -71,8 +70,21 @@ jobs:
           $git = (Get-Command git.exe -ErrorAction Stop).Source
           "ATOM_RELEASE_GIT=$git" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Build and validate release archive on Unix
-        if: runner.os != 'Windows'
+      - name: Build and validate release archive in the pinned Linux image
+        if: matrix.os == 'linux'
+        shell: bash
+        env:
+          ATOM_RELEASE_CHECKOUT: ${{ steps.release-source.outputs.commit }}
+        run: |
+          image=$(python3 release-tools/.github/scripts/release_toolchain.py --linux-image)
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --volume "$GITHUB_WORKSPACE:/workspace" --workdir /workspace/source \
+            --env ATOM_RELEASE_TAG --env ATOM_RELEASE_COMMIT --env ATOM_RELEASE_CHECKOUT \
+            --env ATOM_RELEASE_OS --env ATOM_RELEASE_ARCH --env GC_MARKERS \
+            "$image" python3 ../release-tools/.github/scripts/package-release.py
+
+      - name: Build and validate release archive with pinned Xcode
+        if: matrix.os == 'macos'
         shell: bash
         working-directory: source
         env:
@@ -100,7 +112,7 @@ jobs:
         if: matrix.os == 'linux' && matrix.arch == 'x86_64' && hashFiles('source/editors/vscode/package-lock.json') != ''
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24'
+          node-version: '24.22.3'
           package-manager-cache: false
 
       - name: Package the VS Code extension

@@ -9,12 +9,15 @@
 #define FIXTURE_EXPORT
 #endif
 
-typedef struct { int32_t api, value; } Pair;
+typedef struct
+{
+    int32_t api, value;
+} Pair;
 typedef int64_t (*Callback)(int64_t);
 
 FIXTURE_EXPORT Pair pair_add(Pair a, Pair b)
 {
-    return (Pair){a.api + b.api, a.value + b.value};
+    return (Pair){ a.api + b.api, a.value + b.value };
 }
 
 FIXTURE_EXPORT void set_output(uint32_t *out)
@@ -36,7 +39,11 @@ FIXTURE_EXPORT int64_t invoke(Callback call, int64_t value)
     return call(value);
 }
 
-typedef struct { Callback call; int64_t value; } ForeignCall;
+typedef struct
+{
+    Callback call;
+    int64_t value;
+} ForeignCall;
 
 static void *invoke_on_thread(void *context)
 {
@@ -47,9 +54,15 @@ static void *invoke_on_thread(void *context)
 
 FIXTURE_EXPORT int64_t foreign_thread(Callback call)
 {
-    ForeignCall args = {call, 4};
+    ForeignCall args = { call, 4 };
     pthread_t thread;
-    if (pthread_create(&thread, NULL, invoke_on_thread, &args)) return -1;
-    if (pthread_join(thread, NULL)) return -1;
+    if (pthread_create(&thread, NULL, invoke_on_thread, &args))
+    {
+        return -1;
+    }
+    if (pthread_join(thread, NULL))
+    {
+        return -1;
+    }
     return args.value;
 }

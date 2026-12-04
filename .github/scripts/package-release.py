@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Build, test, and archive the SDK from a release tag checkout."""
 
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import tarfile
 import zipfile
+
+from release_toolchain import LOCK, check_linux_abi, configure
 
 
 def archive_sdk(sdk, asset, destination, windows):
@@ -26,34 +31,38 @@ def archive_sdk(sdk, asset, destination, windows):
             archive.extractall(destination, filter="data")
 
 
-def main():
+def package_release(tools):
     tag = os.environ["ATOM_RELEASE_TAG"]
     commit = os.environ["ATOM_RELEASE_COMMIT"]
     platform = os.environ["ATOM_RELEASE_OS"]
     arch = os.environ["ATOM_RELEASE_ARCH"]
-    compiler = shutil.which(os.environ["ATOM_RELEASE_CC"])
     git = os.environ.get("ATOM_RELEASE_GIT") or shutil.which("git")
     revision = os.environ["ATOM_RELEASE_CHECKOUT"]
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag) or not re.fullmatch(r"[0-9a-f]{40}", commit) or commit != revision:
         raise SystemExit(f"Release tag and checked-out commit do not match the requested release ({revision})")
-    if compiler is None:
-        raise SystemExit("Release C compiler is unavailable")
     if git is None:
         raise SystemExit("Git is unavailable for enumerating release sources")
-    compiler = Path(compiler).as_posix()
+    if subprocess.check_output([git, "rev-parse", "HEAD"], text=True).strip() != commit:
+        raise SystemExit("The working checkout does not match the requested commit")
+    cmake, compiler_path, toolchain_options, toolchain = configure(platform, arch, tools)
+    compiler = compiler_path.as_posix()
 
     root = Path.cwd()
     sys.path.insert(0, str(root / "tests"))
     import run as suite
 
-    build = root / "build-ci"
+    build = (root / "build-ci").resolve()
     work = build / "release-check"
     jit = "ON" if platform == "linux" else "OFF"
-    subprocess.run(["cmake", "-S", str(root), "-B", str(build), "-G", "Ninja",
-                    "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_C_COMPILER={compiler}",
-                    f"-DATOM_WITH_JIT={jit}", "-DATOM_WITH_SQLITE=ON"], check=True)
-    subprocess.run(["cmake", "--build", str(build), "--parallel", "4"], check=True)
-    subprocess.run([sys.executable, "tests/run.py", str(build), "--work", str(work), "--arch", arch], check=True)
+    features = {name: "ON" for name in ("ARCHIVE", "SQLITE", "JSON", "REGEX", "RANDOM", "UV", "FFI", "TLS", "HTTP")}
+    features["JIT"] = jit
+    subprocess.run([cmake, "-S", str(root), "-B", str(build), "-G", "Ninja", *toolchain_options,
+                    "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_C_FLAGS_RELEASE={LOCK['release_flags']}",
+                    "-DATOM_BUILD_CLI=ON", "-DATOM_BUILD_SHARED=ON",
+                    *(f"-DATOM_WITH_{name}={setting}" for name, setting in features.items())], check=True)
+    subprocess.run([cmake, "--build", str(build), "--parallel", "4"], check=True)
+    subprocess.run([sys.executable, "tests/run.py", str(build), "--work", str(work), "--arch", arch,
+                    "--cc", compiler], check=True)
 
     name = f"Atom-{tag}-{platform}-{arch}"
     sdk = work / name
@@ -67,6 +76,22 @@ def main():
         destination = sdk / filename
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / filename, destination)
+
+    if platform == "linux":
+        check_linux_abi(sdk)
+    atom_path = sdk / "bin" / f"atom{suite.EXE}"
+    dependency_recipes = ("cmake/Dependencies.cmake", "cmake/Libffi.cmake", "cmake/Transport.cmake")
+    provenance = {
+        "tag": tag, "commit": commit, "platform": platform, "arch": arch,
+        "toolchain": toolchain, "c_flags_release": LOCK["release_flags"], "features": features,
+        "aot_flags": ["-std=c17", "-O2", "-Wl,-dead_strip" if platform == "macos" else "-Wl,--gc-sections"],
+        "dependency_recipes_sha256": {path: hashlib.sha256((root / path).read_bytes()).hexdigest()
+                                       for path in dependency_recipes},
+        "atom_sha256": hashlib.sha256(atom_path.read_bytes()).hexdigest(),
+    }
+    if platform == "windows":
+        provenance["aot_flags"].append("-static")
+    (sdk / "release-build.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
 
     dist = root.parent / "release-assets"
     dist.mkdir(exist_ok=True)
@@ -98,4 +123,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    with tempfile.TemporaryDirectory(prefix="atom-release-toolchain-") as tools:
+        package_release(Path(tools))

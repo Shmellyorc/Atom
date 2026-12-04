@@ -2,10 +2,12 @@
 """Measure equivalent Atom, Lua, LuaJIT, Go and Python workloads on Linux."""
 import argparse
 from decimal import Decimal
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
+import shutil
 import statistics
 import subprocess
 import sys
@@ -51,6 +53,32 @@ def version(command, env):
     return (result.stdout + result.stderr).strip().splitlines()[0]
 
 
+def release_toolchain(atom, required):
+    manifest = atom.parent.parent / "release-build.json"
+    if not manifest.is_file():
+        if required:
+            raise SystemExit(f"The release SDK must include {manifest}")
+        return "cc", None
+    recipe = json.loads(manifest.read_text(encoding="utf-8"))
+    if recipe["platform"] != "linux" or recipe["features"]["JIT"] != "ON":
+        raise SystemExit("The cross-language suite requires a Linux release SDK with MIR enabled")
+    with atom.open("rb") as runtime:
+        if hashlib.file_digest(runtime, "sha256").hexdigest() != recipe["atom_sha256"]:
+            raise SystemExit("The Atom executable does not match its SDK manifest")
+    toolchain = recipe["toolchain"]
+    compiler = shutil.which(os.environ.get("ATOM_CC") or toolchain["compiler_executable"])
+    image = toolchain["image"]
+    if not compiler or version([compiler, "--version"], os.environ) != toolchain["compiler"]:
+        raise SystemExit(f"Select the SDK's compiler with ATOM_CC or run in {image}")
+    linker_name = version([compiler, "-print-prog-name=ld"], os.environ)
+    linker = shutil.which(linker_name)
+    if not linker or version([linker, "-v"], os.environ) != toolchain["linker"]:
+        raise SystemExit(f"Select the SDK's linker through the compiler or run in {image}")
+    if version(["getconf", "GNU_LIBC_VERSION"], os.environ) != toolchain["libc"]:
+        raise SystemExit(f"The SDK's benchmark environment requires {toolchain['libc']}. Run in {image}")
+    return compiler, recipe
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--atom", required=True, type=Path)
@@ -58,6 +86,8 @@ def main():
     parser.add_argument("--luajit", required=True, type=Path)
     parser.add_argument("--go", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--require-release-build", action="store_true",
+                        help="require a release manifest and its native toolchain")
     parser.add_argument("--samples", type=int, default=7)
     parser.add_argument("--steady-runs", type=int, default=5,
                         help="minimum additional runs for estimating warmed execution (0 disables)")
@@ -71,16 +101,19 @@ def main():
     if args.warmup_runs < 1:
         parser.error("at least one warm-up run is required")
     paths = {name: getattr(args, name).resolve() for name in ("atom", "lua", "luajit", "go")}
+    compiler, recipe = release_toolchain(paths["atom"], args.require_release_build)
     work = args.output.resolve()
     work.mkdir(parents=True, exist_ok=True)
     helper = work / "measure"
-    subprocess.run(["cc", "-O2", "-std=c17", SOURCE / "measure.c", "-o", helper], check=True)
+    subprocess.run([compiler, "-O2", "-std=c17", SOURCE / "measure.c", "-o", helper], check=True)
     affinity = os.sched_getaffinity(0)
     cpu = min(affinity)
     os.sched_setaffinity(0, {cpu})
     env = dict(os.environ, GOMAXPROCS="1", CGO_ENABLED="0", GOTOOLCHAIN="local",
                GOCACHE=str(work / "go-cache"),
                LUA_PATH=str(paths["luajit"].parent / "?.lua") + ";;")
+    if recipe:
+        env.update(ATOM_CC=compiler, GC_MARKERS="1")
     atom_source = SOURCE / "workload.atom"
     lua_source = SOURCE / "workload.lua"
     python_source = SOURCE / "workload.py"
@@ -167,6 +200,10 @@ def main():
         "and Atom, Go, and Python use mutable contiguous storage.", "",
     ]
     summary.extend(f"- {label} — {value}" for label, value in versions.items())
+    if recipe:
+        summary.extend((f"- Release C compiler — {recipe['toolchain']['compiler']}",
+                        f"- Release linker — {recipe['toolchain']['linker']}",
+                        f"- Release flags — {recipe['c_flags_release']}, AOT {' '.join(recipe['aot_flags'])}"))
     summary += ["", "| Runtime | Executable KiB | Startup ms | Startup RSS KiB |", "| --- | ---: | ---: | ---: |"]
     for name, path in executable.items():
         values = runtime["start"][name]
@@ -204,7 +241,7 @@ def main():
         "cpu": cpu, "compilation": compilation, "execution": runtime, "source_startup": source_start,
         "steady_runs": args.steady_runs, "repeat_counts": repeat_counts, "repeated_execution": repeated,
         "warmup_runs": args.warmup_runs, "warmup_execution": warmups,
-        "versions": versions,
+        "versions": versions, "release_build": recipe,
         "executable_bytes": {name: bare_size(path) for name, path in executable.items()},
     }, indent=2) + "\n")
 

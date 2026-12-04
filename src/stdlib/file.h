@@ -4,7 +4,8 @@
 #include "modules.h"
 #include <uv.h>
 
-typedef struct {
+typedef struct
+{
     uv_file handle;
     int64_t position;
     void *owner;

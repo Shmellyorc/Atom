@@ -4,20 +4,22 @@
 #include "atom.h"
 
 #ifdef __cplusplus
-extern "C" {
+extern "C"
+{
 #endif
 
 #define ATOM_EXTENSION_ABI 1
 
 #if defined(_WIN32)
-# define ATOM_EXTENSION_EXPORT __declspec(dllexport)
+#define ATOM_EXTENSION_EXPORT __declspec(dllexport)
 #elif defined(__GNUC__) || defined(__clang__)
-# define ATOM_EXTENSION_EXPORT __attribute__((visibility("default")))
+#define ATOM_EXTENSION_EXPORT __attribute__((visibility("default")))
 #else
-# define ATOM_EXTENSION_EXPORT
+#define ATOM_EXTENSION_EXPORT
 #endif
 
-typedef struct {
+typedef struct
+{
     unsigned version;
     AtomStatus (*error)(AtomVM *, const char *);
     AtomStatus (*string)(const char *, size_t, AtomValue *);
@@ -30,7 +32,8 @@ typedef struct {
     AtomStatus (*call)(AtomVM *, AtomValue, size_t, const AtomValue *, AtomValue *);
 } AtomExtensionAPI;
 
-typedef struct {
+typedef struct
+{
     const AtomExtensionAPI *api;
     AtomVM *vm;
     void *context;

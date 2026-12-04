@@ -5,9 +5,14 @@
 #include <stdatomic.h>
 
 typedef struct Layout Layout;
-typedef struct { Layout *layout; size_t offset; } Field;
+typedef struct
+{
+    Layout *layout;
+    size_t offset;
+} Field;
 
-struct Layout {
+struct Layout
+{
     size_t size, align, field_count;
     Descriptor primitive;
     unsigned depth;
@@ -17,14 +22,16 @@ struct Layout {
     Field fields[];
 };
 
-typedef struct {
+typedef struct
+{
     unsigned char *data;
     size_t length, capacity, generation;
     atomic_size_t pins;
     bool fixed;
 } PackedStorage;
 
-typedef struct {
+typedef struct
+{
     Layout *layout;
     PackedStorage *storage;
     size_t offset, length, generation;
@@ -40,8 +47,7 @@ bool layout_equal(const Layout *a, const Layout *b);
 AtomStatus packed_create(AtomVM *vm, AtomValue descriptor, bool sequence, size_t length, AtomValue *out);
 AtomStatus packed_get(AtomVM *vm, AtomValue input, AtomValue key, AtomValue *out);
 AtomStatus packed_set(AtomVM *vm, AtomValue input, AtomValue key, AtomValue value);
-AtomStatus packed_field_target(AtomVM *vm, AtomValue input, AtomValue key, Packed *target,
-                               AtomValue *fallback);
+AtomStatus packed_field_target(AtomVM *vm, AtomValue input, AtomValue key, Packed *target, AtomValue *fallback);
 AtomStatus packed_next(AtomVM *vm, AtomValue input, size_t index, AtomValue *out, bool *more);
 bool packed_record_pair(AtomVM *vm, AtomValue input, const AtomValue *keys, AtomNativeRecordPair *pair);
 bool packed_record_span(AtomValue input, Packed *first, size_t *count);

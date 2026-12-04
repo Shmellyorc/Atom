@@ -3,7 +3,8 @@
 
 #include "modules.h"
 
-typedef struct {
+typedef struct
+{
     const unsigned char *data;
     size_t length;
     char scratch[4];

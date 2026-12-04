@@ -6,7 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { uint32_t line, column; } Location;
+typedef struct
+{
+    uint32_t line, column;
+} Location;
 
 void mem_init(void);
 void *mem_alloc(size_t size);
@@ -19,7 +22,8 @@ void heap_initialize(void);
 HeapBudget *heap_new(size_t limit);
 HeapBudget *heap_enter(HeapBudget *budget);
 size_t heap_used(const HeapBudget *budget);
-typedef struct {
+typedef struct
+{
     size_t heap, free, unmapped, since_collection, total, collections;
 } MemoryStats;
 
@@ -31,7 +35,8 @@ void mem_finalize(void *pointer, void (*function)(void *, void *));
 bool mem_grow(void **data, size_t *capacity, size_t need, size_t size, bool atomic);
 char *mem_text(const char *data, size_t length);
 
-typedef struct {
+typedef struct
+{
     char *data;
     size_t length, capacity;
 } Buffer;
