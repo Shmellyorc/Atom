@@ -58,6 +58,58 @@ bool native_iterator_loop(const Prototype *code, size_t start, size_t *end)
     return true;
 }
 
+bool native_literal_read(const Prototype *code, const uint8_t *entries, size_t pc, NativeLiteralRead *plan)
+{
+    Word start = code->code[pc];
+    unsigned array = a_of(start), count = x_of(start);
+    // Keep the fast path small and keep each original instruction on the managed path.
+    if (op_of(start) != OP_ARRAY_RESERVE || !count || count > 4 || code->length - pc <= count * 2 + 3)
+    {
+        return false;
+    }
+    size_t key = pc + count * 2 + 1;
+    unsigned scratch = a_of(code->code[pc + 1]);
+    Word access = code->code[key + 1], index = code->code[key];
+    if (scratch == array || op_of(index) != OP_LOAD || a_of(index) != scratch || op_of(access) != OP_GET ||
+        a_of(access) != array || b_of(access) != array || c_of(access) != scratch)
+    {
+        return false;
+    }
+    AtomValue value = code->constants[x_of(index)];
+    if (value.type != ATOM_INT || (uint64_t)value.as.integer >= count)
+    {
+        return false;
+    }
+    for (size_t pos = pc + 1; pos <= key + 1; ++pos)
+    {
+        if (entries[pos])
+        {
+            return false;
+        }
+    }
+    for (size_t pos = pc + 1; pos < key; pos += 2)
+    {
+        Word init = code->code[pos], append = code->code[pos + 1];
+        if (a_of(init) != scratch || op_of(append) != OP_APPEND || a_of(append) != array ||
+            b_of(append) != scratch)
+        {
+            return false;
+        }
+        if (op_of(init) == OP_LOAD)
+        {
+            continue;
+        }
+        if (op_of(init) != OP_READ || b_of(init) == scratch || b_of(init) == array)
+        {
+            return false;
+        }
+    }
+    *plan = (NativeLiteralRead){
+        .key = key, .end = key + 1, .item = (unsigned)value.as.integer, .scratch = scratch
+    };
+    return true;
+}
+
 void native_flow_step(NativeFlow *flow, const Prototype *code, Word instruction)
 {
     AtomType *registers = flow->register_types;

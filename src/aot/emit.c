@@ -48,14 +48,56 @@ static void tick(Output *out, const Prototype *f, size_t pc)
          native_poll_at(f->code[pc], pc) ? "true" : "false");
 }
 
-static void runtime_step(Output *out, size_t pc, size_t length, const char *helper)
+static void literal_read(Output *out, const Prototype *function, size_t pc, const NativeLiteralRead *plan)
 {
-    LINE(out, "    next = %s(f, %zu);\n", helper, pc);
+    LINE(out, "    if (atom_native_unmetered(f)");
+    for (size_t pos = pc + 1; pos < plan->key; pos += 2)
+    {
+        Word init = function->code[pos];
+        if (op_of(init) == OP_READ)
+        {
+            LINE(out, " && (unsigned)r[%u].type != ATOM_NATIVE_UNSET", b_of(init));
+        }
+    }
+    LINE(out, ") {\n        AtomValue element;\n");
+    tick(out, function, pc);
+    for (size_t pos = pc + 1; pos < plan->key; pos += 2)
+    {
+        Word init = function->code[pos];
+        tick(out, function, pos);
+        if (op_of(init) == OP_LOAD)
+        {
+            LINE(out, "        r[%u] = constants[%u];\n", plan->scratch, x_of(init));
+        }
+        else
+        {
+            LINE(out, "        r[%u] = r[%u];\n", plan->scratch, b_of(init));
+        }
+        tick(out, function, pos + 1);
+        if ((pos - pc - 1) / 2 == plan->item)
+        {
+            LINE(out, "        element = r[%u];\n", plan->scratch);
+        }
+    }
+    tick(out, function, plan->key);
+    LINE(out, "        r[%u] = constants[%u];\n", plan->scratch, x_of(function->code[plan->key]));
+    tick(out, function, plan->end);
+    LINE(out, "        r[%u] = element;\n        goto l%zu;\n    }\n", a_of(function->code[pc]), plan->end + 1);
+}
+
+static void step_resume(Output *out, size_t pc, size_t length)
+{
     if (pc + 1 < length)
     {
         LINE(out, "    if (next == %zu) goto l%zu;\n", pc + 1, pc + 1);
     }
     LINE(out, "    goto resume;\n");
+}
+
+static void runtime_step(Output *out, size_t pc, size_t length, const char *helper)
+{
+    LINE(out, "    next = %s(f, %zu);\n", helper, pc);
+    step_resume(out, pc, length);
 }
 
 static void fallback(Output *out, size_t pc, size_t length)
@@ -117,7 +159,38 @@ static void integer_guard(Output *out, const NativeFlow *flow, unsigned left, un
 }
 
 static void
-instruction(Output *out, const Prototype *f, size_t pc, const AtomValue *hints, const NativeFlow *flow)
+range_value(Output *out, const Prototype *function, size_t pc, unsigned dest, unsigned slot, unsigned item)
+{
+    // Only add the extra fast path at loop heads initialized from a range expression.
+    if (pc < 2 || op_of(function->code[pc - 1]) != OP_ITER || op_of(function->code[pc - 2]) != OP_RANGE ||
+        a_of(function->code[pc - 1]) != slot || b_of(function->code[pc - 1]) != a_of(function->code[pc - 2]))
+    {
+        return;
+    }
+    // Keep range materialization separate from the mixed-value iterator join.
+    LINE(out,
+         "    {\n        AtomNativeIterator *items = *f->iterators;\n"
+         "        if (items && items[%u].mode == ATOM_ITER_RANGE) {\n",
+         slot);
+    tick(out, function, pc);
+    LINE(out,
+         "            AtomNativeIterator *iterator = items + %u;\n"
+         "            bool more = iterator->next < iterator->end;\n"
+         "            if (more) r[%u] = (AtomValue){.type=ATOM_INT,.as.integer=iterator->next++};\n"
+         "            r[%u] = (AtomValue){.type=ATOM_BOOL,.as.boolean=more};\n"
+         "            goto l%zu;\n        }\n    }\n",
+         slot,
+         item,
+         dest,
+         pc + 1);
+}
+
+static void instruction(Output *out,
+                        const Prototype *f,
+                        size_t pc,
+                        const AtomValue *hints,
+                        const NativeFlow *flow,
+                        const uint8_t *entries)
 {
     Word w = f->code[pc];
     unsigned a = a_of(w), b = b_of(w), c = c_of(w), x = x_of(w);
@@ -126,6 +199,16 @@ instruction(Output *out, const Prototype *f, size_t pc, const AtomValue *hints, 
     LINE(out, "l%zu: ;\n", pc);
     switch (op_of(w))
     {
+    case OP_ARRAY_RESERVE:
+    {
+        NativeLiteralRead plan;
+        if (native_literal_read(f, entries, pc, &plan))
+        {
+            literal_read(out, f, pc, &plan);
+        }
+        fallback(out, pc, f->length);
+        break;
+    }
     case OP_RETURN:
         if (type != ATOM_NULL)
         {
@@ -143,6 +226,14 @@ instruction(Output *out, const Prototype *f, size_t pc, const AtomValue *hints, 
         }
         break;
     case OP_CALL:
+        if (!reuse_ffi_record_at(f, pc))
+        {
+            LINE(out, "    next = atom_native_call_fixed(f, %zu, r + %u, r + %u, %u);\n", pc, a, b, c);
+            step_resume(out, pc, f->length);
+            break;
+        }
+        runtime_step(out, pc, f->length, "atom_native_call");
+        break;
     case OP_CALL_METHOD:
         runtime_step(
             out, pc, f->length, reuse_ffi_record_at(f, pc) ? "atom_native_call" : "atom_native_call_plain");
@@ -154,6 +245,19 @@ instruction(Output *out, const Prototype *f, size_t pc, const AtomValue *hints, 
         binding_instruction(out, f, pc);
         break;
     case OP_GET:
+        if (pc + 1 < f->length &&
+            (flow->register_types[c] == ATOM_INT || flow->register_types[b] == ATOM_ARRAY))
+        {
+            LINE(out,
+                 "    {\n        const AtomValue *slot = atom_native_dense_slot(r[%u], r[%u]);\n"
+                 "        if (slot) {\n",
+                 b,
+                 c);
+            tick(out, f, pc);
+            LINE(out, "            r[%u] = *slot;\n            goto l%zu;\n        }\n    }\n", a, pc + 1);
+        }
+        runtime_step(out, pc, f->length, "atom_native_access");
+        break;
     case OP_MEMBER:
     case OP_METHOD:
     case OP_SET:
@@ -200,6 +304,7 @@ instruction(Output *out, const Prototype *f, size_t pc, const AtomValue *hints, 
             {
                 aot_emit_range(out, f, pc, &plan);
             }
+            range_value(out, f, pc, a, b, c);
         }
         LINE(out,
              "    {\n        AtomNativeIterator *items = *f->iterators;\n"
@@ -560,7 +665,7 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
             {
                 flow = (NativeFlow){ 0 };
             }
-            instruction(out, f, pc, hints, &flow);
+            instruction(out, f, pc, hints, &flow, entries);
             native_flow_step(&flow, f, word);
             if (op_of(word) == OP_LOAD)
             {
@@ -603,7 +708,7 @@ AtomStatus aot_emit_build_c(const AtomProgram *program,
     }
     Output out = { .write = write, .context = context };
     LINE(&out,
-         "#include <atom_native_iter.h>\n#include <stdio.h>\n\n"
+         "#include <atom_native_collection.h>\n#include <atom_native_iter.h>\n#include <stdio.h>\n\n"
          "#if ATOM_NATIVE_ABI != %u\n#error Incompatible Atom native ABI\n#endif\n",
          ATOM_NATIVE_ABI);
     bool split = partitions && partitions->count > 1;

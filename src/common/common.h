@@ -17,6 +17,7 @@ void *mem_atomic(size_t size);
 void *mem_root(size_t size);
 void mem_free(void *pointer);
 void mem_collect(void);
+bool mem_has_heap_limit(void);
 typedef struct HeapBudget HeapBudget;
 void heap_initialize(void);
 HeapBudget *heap_new(size_t limit);

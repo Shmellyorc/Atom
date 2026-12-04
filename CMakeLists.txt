@@ -344,7 +344,7 @@ endif()
 if(ATOM_WITH_HTTP)
     install(FILES "${atom_curl_archive}" DESTINATION "${atom_private_libdir}")
 endif()
-install(FILES include/atom.h include/atom_native.h include/atom_native_iter.h include/atom_extension.h
+install(FILES include/atom.h include/atom_native.h include/atom_native_collection.h include/atom_native_iter.h include/atom_extension.h
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
 install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/atom")
 install(DIRECTORY licenses/ DESTINATION "${CMAKE_INSTALL_DATADIR}/atom/licenses")

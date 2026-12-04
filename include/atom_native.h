@@ -51,6 +51,9 @@ ATOM_API int atom_native_step(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_call(AtomNativeFrame *frame, unsigned pc);
 /* For a call site whose instruction plan rules out reuse of a native record result. */
 ATOM_API int atom_native_call_plain(AtomNativeFrame *frame, unsigned pc);
+/* For an ordinary call with decoded operands and no native record reuse. */
+ATOM_API int atom_native_call_fixed(
+    AtomNativeFrame *frame, unsigned pc, AtomValue *destination, AtomValue *callee, unsigned argc);
 ATOM_API int atom_native_access(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_iterate(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_binding(AtomNativeFrame *frame, unsigned pc);
@@ -60,6 +63,7 @@ ATOM_API int atom_native_pc(AtomNativeFrame *frame);
 ATOM_API AtomValue *atom_native_registers(AtomNativeFrame *frame);
 ATOM_API const AtomValue *atom_native_constants(AtomNativeFrame *frame);
 ATOM_API int atom_native_record_pair(AtomNativeFrame *frame, unsigned receiver, unsigned fields);
+ATOM_API bool atom_native_unmetered(const AtomNativeFrame *frame);
 
 static inline int atom_native_account(AtomNativeFrame *frame, unsigned pc, bool poll)
 {

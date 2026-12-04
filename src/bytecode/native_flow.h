@@ -20,6 +20,12 @@ typedef struct
     bool load, captured;
 } NativeBinding;
 
+typedef struct
+{
+    size_t key, end;
+    unsigned item, scratch;
+} NativeLiteralRead;
+
 static inline NativeBinding native_binding_operands(Word word)
 {
     Op op = op_of(word);
@@ -32,6 +38,7 @@ static inline NativeBinding native_binding_operands(Word word)
 
 uint8_t *native_entry_points(const Prototype *code);
 bool native_iterator_loop(const Prototype *code, size_t start, size_t *end);
+bool native_literal_read(const Prototype *code, const uint8_t *entries, size_t pc, NativeLiteralRead *plan);
 void native_flow_step(NativeFlow *flow, const Prototype *code, Word instruction);
 
 #endif

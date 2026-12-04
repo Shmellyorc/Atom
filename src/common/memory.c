@@ -72,9 +72,18 @@ void mem_stats(MemoryStats *out)
                           stats.gc_no };
 }
 
+static atomic_bool heap_limited;
+
+bool mem_has_heap_limit(void)
+{
+    return atomic_load_explicit(&heap_limited, memory_order_relaxed);
+}
+
 static void *set_heap_limit_locked(void *context)
 {
-    GC_set_max_heap_size(*(size_t *)context);
+    size_t limit = *(size_t *)context;
+    GC_set_max_heap_size(limit);
+    atomic_store_explicit(&heap_limited, limit != 0, memory_order_relaxed);
     return NULL;
 }
 

@@ -2,6 +2,7 @@
 #define ATOM_RUNTIME_H
 
 #include "common/common.h"
+#include "atom_native_collection.h"
 #include "atom_native_iter.h"
 
 #define VALUE_UNSET ((AtomType)127)
@@ -19,7 +20,7 @@ static inline bool string_equal(const String *left, const String *right)
                              !memcmp(left->bytes, right->bytes, left->length));
 }
 
-typedef struct
+typedef struct AtomNativeEntryPair
 {
     AtomValue key, value;
 } Entry;
@@ -31,15 +32,7 @@ enum
 
 typedef struct TableIndex TableIndex;
 
-typedef struct
-{
-    AtomValue *items;
-    size_t length, capacity;
-    Entry *entries;
-    size_t used, entry_capacity;
-    TableIndex *index;
-    size_t slot_capacity;
-} Table;
+typedef AtomNativeTable Table;
 
 typedef struct
 {

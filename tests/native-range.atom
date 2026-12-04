@@ -60,4 +60,30 @@ func rounded_product():
     return residual
 
 assert(rounded_product() == 0.0)
+
+func literal_element(first, second):
+    return [first, second, 'tail'][1]
+
+item = {value = 8}
+assert(literal_element(1, item) == item)
+literal_element(9, item).value = 12
+assert(item.value == 12 and literal_element(item, null) == null)
+
+func literal_bound(steps, value):
+    add(steps, value)
+    return value
+
+steps = []
+try:
+    ignored = [literal_bound(steps, 1), literal_bound(steps, 2)][2]
+    assert(false)
+catch error:
+    assert(error == 'array index is out of bounds')
+assert(count(steps) == 2 and steps[0] == 1 and steps[1] == 2)
+
+mixed = {item, 'text', label = true}
+assert(mixed[0] == item and mixed[1.0] == 'text' and mixed.label)
+mixed[0] = false
+assert(mixed[0] == false and count(mixed) == 3)
+
 print('native range paths passed')
