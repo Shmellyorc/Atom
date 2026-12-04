@@ -44,7 +44,7 @@ static AtomStatus view(PackedStorage *storage,
     return ATOM_OK;
 }
 
-static AtomStatus allocate(Layout *layout, bool sequence, size_t length, AtomValue *out)
+static AtomStatus allocate(Layout *layout, bool sequence, size_t length, const void *source, AtomValue *out)
 {
     if (length > SIZE_MAX / layout->size)
     {
@@ -61,7 +61,14 @@ static AtomStatus allocate(Layout *layout, bool sequence, size_t length, AtomVal
     {
         return ATOM_NO_MEMORY;
     }
-    memset(storage->data, 0, bytes);
+    if (source)
+    {
+        memcpy(storage->data, source, bytes);
+    }
+    else
+    {
+        memset(storage->data, 0, bytes);
+    }
     storage->length = storage->capacity = length;
     atomic_init(&storage->pins, 0);
     return view(storage, layout, 0, length, sequence, true, out);
@@ -84,7 +91,7 @@ AtomStatus packed_create(AtomVM *vm, AtomValue descriptor, bool sequence, size_t
         unsigned char zero[8] = { 0 };
         return packed_scalar_read(layout, zero, out);
     }
-    return allocate(layout, sequence, sequence ? length : 1, out);
+    return allocate(layout, sequence, sequence ? length : 1, NULL, out);
 }
 
 static bool index_of(AtomValue key, size_t *index)
@@ -482,12 +489,11 @@ AtomStatus packed_copy(AtomVM *vm, AtomValue input, AtomValue *out)
         return status;
     }
     Packed *packed = (Packed *)input.as.object;
-    status = allocate(packed->layout, packed->sequence, length_of(packed), out);
+    status = allocate(packed->layout, packed->sequence, length_of(packed), bytes, out);
     if (status == ATOM_OK)
     {
         Packed *copy = (Packed *)out->as.object;
         copy->storage->fixed = packed->owner && packed->storage->fixed;
-        memcpy(copy->storage->data, bytes, size);
     }
     return status;
 }
@@ -498,16 +504,12 @@ AtomStatus packed_from_native(Layout *layout, const void *data, AtomValue *out)
     {
         return packed_scalar_read(layout, data, out);
     }
-    AtomStatus status = layout->elements ? allocate(layout->element, true, layout->elements, out)
-                                         : allocate(layout, false, 1, out);
+    AtomStatus status = layout->elements ? allocate(layout->element, true, layout->elements, data, out)
+                                         : allocate(layout, false, 1, data, out);
     if (status == ATOM_OK)
     {
         Packed *packed = (Packed *)out->as.object;
         packed->storage->fixed = layout->elements != 0;
-        if (data)
-        {
-            memcpy(packed->storage->data, data, layout->size);
-        }
     }
     return status;
 }

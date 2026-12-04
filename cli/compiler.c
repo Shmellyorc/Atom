@@ -1,3 +1,6 @@
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include "build.h"
 
 #ifdef _WIN32
@@ -59,7 +62,14 @@ static wchar_t *command_line(char *const args[])
     return wide;
 }
 
-bool compiler_run(const char *compiler, char *const args[])
+unsigned compiler_parallelism(void)
+{
+    SYSTEM_INFO system;
+    GetSystemInfo(&system);
+    return system.dwNumberOfProcessors ? system.dwNumberOfProcessors : 1;
+}
+
+bool compiler_start(const char *compiler, char *const args[], CompilerProcess *child)
 {
     wchar_t *command = command_line(args);
     if (!command)
@@ -76,29 +86,59 @@ bool compiler_run(const char *compiler, char *const args[])
         return false;
     }
     CloseHandle(process.hThread);
+    *child = process.hProcess;
+    return true;
+}
+
+bool compiler_wait(const char *compiler, CompilerProcess child)
+{
+    (void)compiler;
     DWORD code;
-    bool ok = WaitForSingleObject(process.hProcess, INFINITE) == WAIT_OBJECT_0 &&
-              GetExitCodeProcess(process.hProcess, &code) && code == 0;
-    CloseHandle(process.hProcess);
+    bool ok =
+        WaitForSingleObject(child, INFINITE) == WAIT_OBJECT_0 && GetExitCodeProcess(child, &code) && code == 0;
+    CloseHandle(child);
     return ok;
 }
 #else
 #include <errno.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
-bool compiler_run(const char *compiler, char *const args[])
+unsigned compiler_parallelism(void)
 {
-    pid_t child = fork();
-    if (child < 0)
+#ifdef __linux__
+    cpu_set_t allowed;
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0)
+    {
+        int count = CPU_COUNT(&allowed);
+        return count > 0 ? (unsigned)count : 1;
+    }
+#endif
+    long count = sysconf(_SC_NPROCESSORS_ONLN);
+    return count > 0 ? (unsigned)count : 1;
+}
+
+bool compiler_start(const char *compiler, char *const args[], CompilerProcess *child)
+{
+    pid_t pid = fork();
+    if (pid < 0)
     {
         return false;
     }
-    if (!child)
+    if (!pid)
     {
         execvp(compiler, args);
         _exit(127);
     }
+    *child = pid;
+    return true;
+}
+
+bool compiler_wait(const char *compiler, CompilerProcess child)
+{
     int result;
     pid_t waited;
     do
@@ -116,3 +156,9 @@ bool compiler_run(const char *compiler, char *const args[])
     return WEXITSTATUS(result) == 0;
 }
 #endif
+
+bool compiler_run(const char *compiler, char *const args[])
+{
+    CompilerProcess child;
+    return compiler_start(compiler, args, &child) && compiler_wait(compiler, child);
+}

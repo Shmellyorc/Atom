@@ -1,5 +1,7 @@
 #include "emit.h"
 #include "atom_native.h"
+#include "bytecode/native_flow.h"
+#include "partition.h"
 
 AtomStatus
 aot_emit_registry(const AtomProgram *program, const AtomNativePackage *package, AtomWrite write, void *context);
@@ -17,6 +19,7 @@ static bool encoded_byte(void *context, const char *data, size_t size)
 {
     static const char hex_digits[] = "0123456789abcdef";
     Output *out = context;
+    out->encoded_bytes += size;
     for (size_t i = 0; i < size && out->status == ATOM_OK; ++i)
     {
         unsigned byte = (unsigned char)data[i];
@@ -60,25 +63,59 @@ static void fallback(Output *out, size_t pc, size_t length)
     runtime_step(out, pc, length, "atom_native_step");
 }
 
-static void instruction(Output *out, const Prototype *f, size_t pc, const AtomValue *hints)
+static void integer_guard(Output *out, const NativeFlow *flow, unsigned left, unsigned right, bool shift)
+{
+    LINE(out, "    ");
+    bool check_left = flow->register_types[left] != ATOM_INT;
+    bool check_right = flow->register_types[right] != ATOM_INT;
+    if (check_left || check_right || shift)
+    {
+        LINE(out, "if (");
+        if (check_left)
+        {
+            LINE(out, "r[%u].type == ATOM_INT", left);
+        }
+        if (check_right)
+        {
+            LINE(out, "%sr[%u].type == ATOM_INT", check_left ? " && " : "", right);
+        }
+        if (shift)
+        {
+            LINE(out, "%s(uint64_t)r[%u].as.integer < 64", check_left || check_right ? " && " : "", right);
+        }
+        LINE(out, ") ");
+    }
+    LINE(out, "{\n");
+}
+
+static void
+instruction(Output *out, const Prototype *f, size_t pc, const AtomValue *hints, const NativeFlow *flow)
 {
     Word w = f->code[pc];
     unsigned a = a_of(w), b = b_of(w), c = c_of(w), x = x_of(w);
+    AtomType type = flow->register_types[a];
+    bool signed_operands = flow->register_types[b] == ATOM_INT && flow->register_types[c] == ATOM_INT;
     LINE(out, "l%zu: ;\n", pc);
     switch (op_of(w))
     {
     case OP_RETURN:
-        LINE(out,
-             "    if ((unsigned)r[%u].type != ATOM_NATIVE_UNSET)\n"
-             "    {\n"
-             "        return atom_native_return(f, %zu, r[%u]);\n"
-             "    }\n",
-             a,
-             pc,
-             a);
-        fallback(out, pc, f->length);
+        if (type != ATOM_NULL)
+        {
+            LINE(out, "    return atom_native_return(f, %zu, r[%u]);\n", pc, a);
+        }
+        else
+        {
+            LINE(out,
+                 "    if ((unsigned)r[%u].type != ATOM_NATIVE_UNSET) {\n"
+                 "        return atom_native_return(f, %zu, r[%u]);\n    }\n",
+                 a,
+                 pc,
+                 a);
+            fallback(out, pc, f->length);
+        }
         break;
     case OP_CALL:
+    case OP_CALL_METHOD:
         runtime_step(out, pc, f->length, "atom_native_call");
         break;
     case OP_LOCAL_GET:
@@ -89,6 +126,7 @@ static void instruction(Output *out, const Prototype *f, size_t pc, const AtomVa
         break;
     case OP_GET:
     case OP_MEMBER:
+    case OP_METHOD:
     case OP_SET:
         runtime_step(out, pc, f->length, "atom_native_access");
         break;
@@ -183,10 +221,18 @@ static void instruction(Output *out, const Prototype *f, size_t pc, const AtomVa
             fallback(out, pc, f->length);
             break;
         }
-        LINE(out, "    if ((unsigned)r[%u].type != ATOM_NATIVE_UNSET) {\n", b);
+        bool guard = flow->register_types[b] == ATOM_NULL;
+        if (guard)
+        {
+            LINE(out, "    if ((unsigned)r[%u].type != ATOM_NATIVE_UNSET) {\n", b);
+        }
         tick(out, f, pc);
-        LINE(out, "    r[%u] = r[%u];\n    goto l%zu;\n    }\n", a, b, pc + 1);
-        fallback(out, pc, f->length);
+        LINE(out, "    r[%u] = r[%u];\n    goto l%zu;\n", a, b, pc + 1);
+        if (guard)
+        {
+            LINE(out, "    }\n");
+            fallback(out, pc, f->length);
+        }
         break;
     case OP_ADD:
     case OP_SUB:
@@ -203,12 +249,10 @@ static void instruction(Output *out, const Prototype *f, size_t pc, const AtomVa
                                : op == OP_SUB ? "atom_sub_i64"
                                : op == OP_MUL ? "atom_mul_i64"
                                               : "atom_mod_i64";
+        integer_guard(out, flow, b, c, false);
         LINE(out,
-             "    if (r[%u].type == ATOM_INT && r[%u].type == ATOM_INT) {\n"
              "        int64_t answer;\n"
              "        if (%s(r[%u].as.integer, r[%u].as.integer, &answer)) {\n",
-             b,
-             c,
              function,
              b,
              c);
@@ -218,7 +262,7 @@ static void instruction(Output *out, const Prototype *f, size_t pc, const AtomVa
              "    goto l%zu;\n        }\n    }\n",
              a,
              pc + 1);
-        if (op != OP_MOD)
+        if (op != OP_MOD && !signed_operands)
         {
             LINE(out,
                  "    if ((r[%u].type == ATOM_FLOAT && (r[%u].type == ATOM_FLOAT || r[%u].type == ATOM_INT)) "
@@ -263,7 +307,7 @@ static void instruction(Output *out, const Prototype *f, size_t pc, const AtomVa
             break;
         }
         static const char *const operators[] = { "==", "!=", "<", "<=", ">", ">=" };
-        LINE(out, "    if (r[%u].type == ATOM_INT && r[%u].type == ATOM_INT) {\n", b, c);
+        integer_guard(out, flow, b, c, false);
         tick(out, f, pc);
         LINE(out,
              "    r[%u] = (AtomValue){.type=ATOM_BOOL,.as.boolean=r[%u].as.integer %s r[%u].as.integer};\n"
@@ -273,7 +317,58 @@ static void instruction(Output *out, const Prototype *f, size_t pc, const AtomVa
              operators[op_of(w) - OP_EQ],
              c,
              pc + 1);
-        fallback(out, pc, f->length);
+        if (!signed_operands)
+        {
+            fallback(out, pc, f->length);
+        }
+        break;
+    }
+    case OP_BAND:
+    case OP_BOR:
+    case OP_BXOR:
+    case OP_SHL:
+    case OP_SHR:
+    {
+        if (pc + 1 == f->length)
+        {
+            fallback(out, pc, f->length);
+            break;
+        }
+        Op op = op_of(w);
+        bool shift = op == OP_SHL || op == OP_SHR;
+        integer_guard(out, flow, b, c, shift);
+        tick(out, f, pc);
+        if (op == OP_SHL)
+        {
+            LINE(out,
+                 "    int64_t answer = atom_signed_bits((uint64_t)r[%u].as.integer << r[%u].as.integer);\n",
+                 b,
+                 c);
+        }
+        else if (op == OP_SHR)
+        {
+            LINE(out,
+                 "    int64_t answer = atom_shift_right_i64(r[%u].as.integer, (unsigned)r[%u].as.integer);\n",
+                 b,
+                 c);
+        }
+        else
+        {
+            static const char operators[] = { '&', '|', '^' };
+            LINE(out,
+                 "    int64_t answer = r[%u].as.integer %c r[%u].as.integer;\n",
+                 b,
+                 operators[op - OP_BAND],
+                 c);
+        }
+        LINE(out,
+             "    r[%u] = (AtomValue){.type=ATOM_INT,.as.integer=answer};\n    goto l%zu;\n    }\n",
+             a,
+             pc + 1);
+        if (shift || !signed_operands)
+        {
+            fallback(out, pc, f->length);
+        }
         break;
     }
     case OP_JUMP:
@@ -291,7 +386,8 @@ static void instruction(Output *out, const Prototype *f, size_t pc, const AtomVa
             break;
         }
         Op op = op_of(w);
-        if (op != OP_JSET)
+        bool guard = op != OP_JSET && type == ATOM_NULL;
+        if (guard)
         {
             LINE(out, "    if ((unsigned)r[%u].type != ATOM_NATIVE_UNSET) {\n", a);
         }
@@ -306,20 +402,27 @@ static void instruction(Output *out, const Prototype *f, size_t pc, const AtomVa
         }
         if (op == OP_JTRUE || op == OP_JFALSE)
         {
-            LINE(out,
-                 "    if (%s(r[%u].type != ATOM_NULL && "
-                 "(r[%u].type != ATOM_BOOL || r[%u].as.boolean))) {\n",
-                 op == OP_JFALSE ? "!" : "",
-                 a,
-                 a,
-                 a);
+            if (type == ATOM_BOOL)
+            {
+                LINE(out, "    if (%sr[%u].as.boolean) {\n", op == OP_JFALSE ? "!" : "", a);
+            }
+            else
+            {
+                LINE(out,
+                     "    if (%s(r[%u].type != ATOM_NULL && "
+                     "(r[%u].type != ATOM_BOOL || r[%u].as.boolean))) {\n",
+                     op == OP_JFALSE ? "!" : "",
+                     a,
+                     a,
+                     a);
+            }
         }
         LINE(out,
              "        goto l%u;\n    }\n"
              "    goto l%zu;\n",
              x,
              pc + 1);
-        if (op != OP_JSET)
+        if (guard)
         {
             LINE(out, "    }\n");
             fallback(out, pc, f->length);
@@ -360,42 +463,11 @@ bool atom_visit_file_imports(const AtomProgram *program, AtomImportVisitor visit
     return true;
 }
 
-static bool *resume_entries(const Prototype *prototype)
+static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t index, unsigned part)
 {
-    bool *entries = mem_atomic(prototype->length * sizeof(*entries));
-    if (!entries)
-    {
-        return NULL;
-    }
-
-    memset(entries, 0, prototype->length * sizeof(*entries));
-    entries[0] = true;
-
-    // A native frame starts at zero, resumes after a suspended call or yield,
-    // or transfers to a handler. Ordinary fallback steps go directly to the next label.
-    for (size_t pc = 0; pc < prototype->length; ++pc)
-    {
-        Word instruction = prototype->code[pc];
-        Op opcode = op_of(instruction);
-        if (opcode == OP_CALL || opcode == OP_CALL_LIST || opcode == OP_YIELD)
-        {
-            if (pc + 1 < prototype->length)
-            {
-                entries[pc + 1] = true;
-            }
-        }
-        else if (opcode == OP_TRY || (opcode >= OP_JUMP && opcode <= OP_JSET))
-        {
-            entries[x_of(instruction)] = true;
-        }
-    }
-
-    return entries;
-}
-
-static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t index)
-{
-    LINE(out, "static const unsigned char bytecode_%zu[] = {\n", index);
+    const char *linkage = part ? "" : "static ";
+    LINE(out, "%sconst unsigned char bytecode_%zu[] = {\n", linkage, index);
+    out->encoded_bytes = 0;
     AtomStatus status = atom_encode(program, encoded_byte, out);
     if (out->status != ATOM_OK)
     {
@@ -409,7 +481,7 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
     for (size_t i = 0; i < program->data->count && out->status == ATOM_OK; ++i)
     {
         const Prototype *f = program->data->functions[i];
-        bool *entries = resume_entries(f);
+        uint8_t *entries = native_entry_points(f);
         if (!entries)
         {
             return ATOM_NO_MEMORY;
@@ -423,10 +495,16 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
              i);
         // Earlier literals provide speculative types. The generated loop checks the actual values.
         AtomValue hints[256] = { 0 };
+        NativeFlow flow = { 0 };
         for (size_t pc = 0; pc < f->length; ++pc)
         {
             Word word = f->code[pc];
-            instruction(out, f, pc, hints);
+            if (entries[pc])
+            {
+                flow = (NativeFlow){ 0 };
+            }
+            instruction(out, f, pc, hints, &flow);
+            native_flow_step(&flow, f, word);
             if (op_of(word) == OP_LOAD)
             {
                 hints[a_of(word)].type = f->constants[x_of(word)].type;
@@ -439,14 +517,14 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
         LINE(out, "resume:\n    switch (next) {\n");
         for (size_t pc = 0; pc < f->length; ++pc)
         {
-            if (entries[pc])
+            if (entries[pc] & NATIVE_RESUME)
             {
                 LINE(out, "    case %zu: goto l%zu;\n", pc, pc);
             }
         }
         LINE(out, "    default: return next;\n    }\n}\n");
     }
-    LINE(out, "\nstatic const AtomNativeEntry functions_%zu[] = {\n", index);
+    LINE(out, "\n%sconst AtomNativeEntry functions_%zu[] = {\n", linkage, index);
     for (size_t i = 0; i < program->data->count; ++i)
     {
         LINE(out, "    function_%zu_%zu,\n", index, i);
@@ -455,10 +533,11 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
     return out->status;
 }
 
-AtomStatus atom_emit_packaged_c(const AtomProgram *program,
-                                const AtomNativePackage *package,
-                                AtomWrite write,
-                                void *context)
+AtomStatus aot_emit_build_c(const AtomProgram *program,
+                            const AtomNativePackage *package,
+                            const AotPartitions *partitions,
+                            AtomWrite write,
+                            void *context)
 {
     if (!program || !write ||
         (package && ((package->size && !package->data) || (package->module_count && !package->modules))))
@@ -470,7 +549,12 @@ AtomStatus atom_emit_packaged_c(const AtomProgram *program,
          "#include <atom_native_iter.h>\n#include <stdio.h>\n\n"
          "#if ATOM_NATIVE_ABI != %u\n#error Incompatible Atom native ABI\n#endif\n",
          ATOM_NATIVE_ABI);
-    AtomStatus status = emit_program(&out, program, 0);
+    bool split = partitions && partitions->count > 1;
+    if (split)
+    {
+        LINE(&out, "#if ATOM_NATIVE_PART == 0\n");
+    }
+    AtomStatus status = emit_program(&out, program, 0, 0);
     if (status != ATOM_OK)
     {
         return status;
@@ -483,6 +567,10 @@ AtomStatus atom_emit_packaged_c(const AtomProgram *program,
     }
     if (package && package->module_count)
     {
+        if (split)
+        {
+            LINE(&out, "#endif\n");
+        }
         for (size_t i = 0; i < package->module_count; ++i)
         {
             const AtomProgram *module = package->modules[i];
@@ -490,14 +578,38 @@ AtomStatus atom_emit_packaged_c(const AtomProgram *program,
             {
                 return ATOM_IO_ERROR;
             }
-            status = emit_program(&out, module, i + 1);
+            unsigned part = split ? partitions->modules[i] : 0;
+            if (split)
+            {
+                LINE(&out, "#if ATOM_NATIVE_PART == %u\n", part);
+            }
+            status = emit_program(&out, module, i + 1, part);
             if (status != ATOM_OK)
             {
                 return status;
             }
+            if (part)
+            {
+                LINE(&out,
+                     "#elif ATOM_NATIVE_PART == 0\n"
+                     "extern const unsigned char bytecode_%zu[%zu];\n"
+                     "extern const AtomNativeEntry functions_%zu[%zu];\n",
+                     i + 1,
+                     out.encoded_bytes,
+                     i + 1,
+                     module->data->count);
+            }
             LINE(&out, "static const char module_name_%zu[] = {\n", i + 1);
             encoded_byte(&out, module->data->filename, strlen(module->data->filename) + 1);
             LINE(&out, "\n};\n");
+            if (split)
+            {
+                LINE(&out, "#endif\n");
+            }
+        }
+        if (split)
+        {
+            LINE(&out, "#if ATOM_NATIVE_PART == 0\n");
         }
         LINE(&out, "static const AtomNativeModule native_modules[] = {\n");
         for (size_t i = 1; i <= package->module_count; ++i)
@@ -557,7 +669,19 @@ AtomStatus atom_emit_packaged_c(const AtomProgram *program,
          "int main(int argc, char **argv)\n{\n"
          "#ifdef _WIN32\n    (void)argc;\n    (void)argv;\n    return atom_windows_main(atom_main);\n"
          "#else\n    return atom_main(argc, argv);\n#endif\n}\n");
+    if (split)
+    {
+        LINE(&out, "#endif\n");
+    }
     return out.status;
+}
+
+AtomStatus atom_emit_packaged_c(const AtomProgram *program,
+                                const AtomNativePackage *package,
+                                AtomWrite write,
+                                void *context)
+{
+    return aot_emit_build_c(program, package, NULL, write, context);
 }
 
 AtomStatus atom_emit_c(const AtomProgram *program, AtomWrite write, void *context)

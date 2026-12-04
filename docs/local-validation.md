@@ -99,9 +99,12 @@ untimed calls before a directly timed batch in the same process. Every
 timed result must match the workload checksum multiplied by its repetition
 count. Raw samples go to `results.json` and medians go to `results.md`.
 
-The driver uses one logical CPU. Pass `--cpu` to select it and
-`--parallel-cpus` with distinct cores for the parallel case. Compilation
-measurements use primed caches. Atom's bytecode artifact contains the entry
+The driver uses one logical CPU. Pass `--cpu` to select it, `--build-cpus` to
+measure compilation on multiple cores, and `--parallel-cpus` with distinct
+cores for the parallel case. Compilation measurements use primed caches.
+Large AOT packages distribute generated code across up to four compiler
+processes. Compilation RSS is the peak for a single process.
+Atom's bytecode artifact contains the entry
 program. The VM and JIT compile imported source modules during cold startup.
 The AOT build emits and links all imported modules. Lua bytecode compilation
 uses the `luac` executable alongside the selected interpreter. LuaJIT's

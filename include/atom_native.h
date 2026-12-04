@@ -116,6 +116,17 @@ ATOM_API AtomStatus atom_emit_packaged_c(const AtomProgram *program,
                                          void *context);
 ATOM_API AtomStatus atom_emit_c(const AtomProgram *program, AtomWrite write, void *context);
 
+static inline int64_t atom_signed_bits(uint64_t bits)
+{
+    return bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
+}
+
+static inline int64_t atom_shift_right_i64(int64_t value, unsigned shift)
+{
+    uint64_t sign = value < 0 ? UINT64_MAX : 0;
+    return atom_signed_bits((((uint64_t)value ^ sign) >> shift) ^ sign);
+}
+
 static inline bool atom_add_i64(int64_t a, int64_t b, int64_t *result)
 {
 #if defined(__GNUC__) || defined(__clang__)

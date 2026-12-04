@@ -19,11 +19,6 @@ static double real(AtomValue v)
     return (double)v.as.integer;
 }
 
-static int64_t signed_bits(uint64_t bits)
-{
-    return bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
-}
-
 static uint64_t bits(AtomValue v)
 {
     return v.type == ATOM_UINT ? v.as.unsigned_integer : (uint64_t)v.as.integer;
@@ -61,7 +56,7 @@ static AtomStatus bitwise(AtomVM *vm, Op op, AtomValue a, AtomValue b, AtomValue
         }
     }
     *out = a.type == ATOM_UINT || (op <= OP_BXOR && b.type == ATOM_UINT) ? atom_uint(result)
-                                                                         : atom_int(signed_bits(result));
+                                                                         : atom_int(atom_signed_bits(result));
     return ATOM_OK;
 }
 
@@ -217,7 +212,7 @@ AtomStatus bytecode_unary(AtomVM *vm, Op op, AtomValue value, AtomValue *out)
     {
         if (value.type == ATOM_INT)
         {
-            *out = atom_int(signed_bits(~bits(value)));
+            *out = atom_int(atom_signed_bits(~bits(value)));
         }
         else if (value.type == ATOM_UINT)
         {
@@ -236,7 +231,7 @@ AtomStatus bytecode_unary(AtomVM *vm, Op op, AtomValue value, AtomValue *out)
     }
     if (value.type == ATOM_UINT && value.as.unsigned_integer <= (UINT64_C(1) << 63))
     {
-        *out = atom_int(signed_bits(0 - value.as.unsigned_integer));
+        *out = atom_int(atom_signed_bits(0 - value.as.unsigned_integer));
         return ATOM_OK;
     }
     if (value.type == ATOM_INT && value.as.integer != INT64_MIN)

@@ -94,8 +94,16 @@ static ffi_call_plan *find_plan(AtomVM *vm, NativeBinding *binding)
     return free_entry->plan;
 }
 
-static AtomStatus marshal(AtomVM *vm, NativeType type, AtomValue value, Storage *raw, void **arg)
+static AtomStatus marshal(AtomVM *vm, NativeType type, const AtomValue *input, Storage *raw, void **arg)
 {
+    AtomValue value = *input;
+    if ((type.kind == D_I64 && value.type == ATOM_INT) || (type.kind == D_U64 && value.type == ATOM_UINT) ||
+        (type.kind == D_F64 && value.type == ATOM_FLOAT))
+    {
+        // libffi reads scalar arguments from these addresses before entering the callee.
+        *arg = (void *)&input->as;
+        return ATOM_OK;
+    }
     *arg = raw;
     switch (type.kind)
     {
@@ -200,7 +208,7 @@ static AtomStatus unmarshal(AtomVM *vm, NativeBinding *binding, const void *resu
             }
             return ATOM_OK;
         }
-        return packed_from_native(type.layout, raw->bytes, out);
+        return packed_scalar_read(type.layout, raw->bytes, out);
     }
 }
 
@@ -232,7 +240,7 @@ AtomStatus native_call(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
     size_t pinned = 0;
     for (size_t i = 0; i < argc; ++i)
     {
-        AtomStatus status = marshal(vm, binding->args[i], argv[i], &raw[i], &args[i]);
+        AtomStatus status = marshal(vm, binding->args[i], &argv[i], &raw[i], &args[i]);
         if (status != ATOM_OK)
         {
             return status;

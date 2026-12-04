@@ -9,6 +9,7 @@ typedef struct
     void *context;
     Buffer line;
     AtomStatus status;
+    size_t encoded_bytes;
 } Output;
 
 void aot_flush(Output *output);

@@ -84,9 +84,10 @@ static AtomStatus resolve_layout(
     layout->primitive = D_COUNT;
     layout->field_count = table->used;
     layout->align = 1;
+    const Entry *entries = table_ordered_entries(table);
     for (size_t i = 0; i < table->used; ++i)
     {
-        Entry entry = table->entries[i];
+        Entry entry = entries[i];
         if (entry.key.type != ATOM_STRING && entry.key.type != ATOM_CHAR)
         {
             return atom_error(vm, "packed field names must be text");
@@ -209,12 +210,11 @@ bool layout_equal(const Layout *a, const Layout *b)
     {
         return true;
     }
-    Table *names = (Table *)a->names.as.object;
+    const Entry *names = table_ordered_entries((Table *)a->names.as.object);
     for (size_t i = 0; i < a->field_count; ++i)
     {
         Field x = a->fields[i], y;
-        if (!layout_field(b, names->entries[i].key, &y) || x.offset != y.offset ||
-            !layout_equal(x.layout, y.layout))
+        if (!layout_field(b, names[i].key, &y) || x.offset != y.offset || !layout_equal(x.layout, y.layout))
         {
             return false;
         }

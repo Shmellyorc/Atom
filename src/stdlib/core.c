@@ -268,9 +268,10 @@ copy_value(AtomVM *vm, AtomValue input, bool deep, AtomValue seen, unsigned dept
             return status;
         }
     }
+    const Entry *entries = table_ordered_entries(table);
     for (size_t i = 0; i < table->used; ++i)
     {
-        AtomValue key = table->entries[i].key, value = table->entries[i].value;
+        AtomValue key = entries[i].key, value = entries[i].value;
         if (deep)
         {
             status = copy_value(vm, key, true, seen, depth + 1, &key);

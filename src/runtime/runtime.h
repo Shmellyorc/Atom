@@ -24,15 +24,16 @@ typedef struct
     AtomValue key, value;
 } Entry;
 
+typedef struct TableIndex TableIndex;
+
 typedef struct
 {
     AtomValue *items;
     size_t length, capacity;
     Entry *entries;
     size_t used, entry_capacity;
-    size_t *slots;
+    TableIndex *index;
     size_t slot_capacity;
-    Entry embedded[];
 } Table;
 
 typedef struct
@@ -148,6 +149,8 @@ AtomStatus table_new(AtomType type, AtomValue *out);
 AtomStatus table_array_reserve(size_t capacity, AtomValue *out);
 AtomStatus table_array_copy(const AtomValue *items, size_t count, AtomValue *out);
 bool table_lookup(AtomValue table, AtomValue key, AtomValue *out);
+void table_read_member(AtomVM *vm, AtomValue table, AtomValue key, AtomValue *out);
+const Entry *table_ordered_entries(Table *table);
 AtomStatus table_store(AtomVM *vm, AtomValue table, AtomValue key, AtomValue value);
 // On success, returns a value slot for a new text key, or NULL for an existing key.
 AtomStatus table_insert_text(AtomValue dict, AtomValue key, AtomValue **out);

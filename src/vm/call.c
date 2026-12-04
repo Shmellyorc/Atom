@@ -56,6 +56,16 @@ AtomStatus vm_native(AtomNative callback, void *context, AtomValue *out)
     return ATOM_OK;
 }
 
+static bool binds_receiver(AtomValue function)
+{
+    if (function.type != ATOM_FUNCTION)
+    {
+        return false;
+    }
+    const Function *target = (const Function *)function.as.object;
+    return target->prototype && target->prototype->receiver;
+}
+
 AtomStatus vm_member(AtomVM *vm, AtomValue receiver, AtomValue member, AtomValue *out)
 {
     if (!value_table(receiver))
@@ -67,21 +77,33 @@ AtomStatus vm_member(AtomVM *vm, AtomValue receiver, AtomValue member, AtomValue
                        "cannot access a member of %s",
                        value_name(receiver));
     }
-    table_lookup(receiver, member, out);
-    if (receiver.type != ATOM_MODULE && out->type == ATOM_FUNCTION)
+    table_read_member(vm, receiver, member, out);
+    if (receiver.type != ATOM_MODULE && binds_receiver(*out))
     {
-        Function *function = (Function *)out->as.object;
-        if (function->prototype && function->prototype->receiver)
+        Function *bound = mem_alloc(sizeof(*bound));
+        if (!bound)
         {
-            Function *bound = mem_alloc(sizeof(*bound));
-            if (!bound)
-            {
-                return ATOM_NO_MEMORY;
-            }
-            bound->target = *out;
-            bound->receiver = receiver;
-            *out = value_object(ATOM_FUNCTION, bound);
+            return ATOM_NO_MEMORY;
         }
+        bound->target = *out;
+        bound->receiver = receiver;
+        *out = value_object(ATOM_FUNCTION, bound);
+    }
+    return ATOM_OK;
+}
+
+AtomStatus vm_method(AtomVM *vm, AtomValue *callee, AtomValue key, AtomValue *receiver)
+{
+    AtomValue object = *callee;
+    *receiver = atom_null();
+    if (!value_table(object))
+    {
+        return value_get(vm, object, key, true, callee);
+    }
+    table_read_member(vm, object, key, callee);
+    if (object.type != ATOM_MODULE && binds_receiver(*callee))
+    {
+        *receiver = object;
     }
     return ATOM_OK;
 }
@@ -263,6 +285,19 @@ AtomStatus vm_execute(AtomVM *vm, AtomValue value, size_t argc, const AtomValue 
     {
         status = run_frame(vm, func, atom_null(), argc, args, out);
     }
+    --vm->depth;
+    return status;
+}
+
+AtomStatus vm_execute_method(AtomVM *vm, AtomValue target, size_t argc, const AtomValue *args, AtomValue *out)
+{
+    // A bound call consumes one depth for the wrapper and another for its target.
+    if (vm->depth >= vm->config.call_limit)
+    {
+        return vm_fail(vm, ATOM_LIMIT, NULL, (Location){ 0 }, "call depth limit exceeded");
+    }
+    ++vm->depth;
+    AtomStatus status = vm_execute(vm, target, argc, args, out);
     --vm->depth;
     return status;
 }

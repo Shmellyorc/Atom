@@ -35,6 +35,7 @@ struct AtomVM
     AtomDiagnostic diagnostic;
     AtomValue builtins, interactive, interactive_constants;
     BuiltinCache builtin_cache[16];
+    size_t member_offsets[64];
     PackedFieldCache packed_fields[8][2];
     PackedPairCache packed_pairs[8];
     Module *modules;

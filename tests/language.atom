@@ -45,6 +45,13 @@ func bump(self, increment = 1):
 obj = { value = 2, bump = bump }
 bound = obj.bump
 assert(bound() == 3 and obj.bump(3) == 6 and obj['bump'](obj, 2) == 8)
+assert(bound != obj.bump)
+func replace_bump():
+    obj.bump = func(self, increment):
+        return increment
+    return 7
+assert(obj.bump(replace_bump()) == 15)
+assert(obj.bump(3) == 3 and bound() == 16)
 cyclic = {}
 cyclic.next = cyclic
 snapshot = copy(cyclic, true)
@@ -71,6 +78,25 @@ for i, key in collection.keys(ordered):
     else:
         expected = (i - 96) * 2
     assert(key == expected * 11 and ordered[key] == expected)
+cursor = {a = 1, b = null, c = 3, d = 4}
+remaining_keys = []
+for key, value in cursor:
+    add(remaining_keys, key)
+    if key == 'a':
+        remove(cursor, 'a')
+        cursor.e = 5
+assert(count(remaining_keys) == 4 and remaining_keys[0] == 'a' and remaining_keys[1] == 'c')
+assert(remaining_keys[2] == 'd' and remaining_keys[3] == 'e' and collection.contains(cursor, 'b'))
+assert(cursor.c == 3 and cursor.e == 5)
+remove(cursor, 'c')
+cursor.c = 6
+assert(cursor.c == 6 and cursor.e == 5)
+inline_array = [snapshot, cyclic]
+add(inline_array, 8)
+assert(inline_array[0] == snapshot and inline_array[1] == cyclic and inline_array[2] == 8)
+clear(inline_array)
+add(inline_array, 9)
+assert(count(inline_array) == 1 and inline_array[0] == 9)
 
 // Closures, variadics, recursion, default parameters, and cleanup.
 func capture(initial):

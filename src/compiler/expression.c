@@ -57,7 +57,23 @@ static void call(Emitter *e, Node *n, unsigned dest)
         }
     }
     unsigned base = alloc_regs(e, spread ? 3 : count + 1, n->loc);
-    emit_expr(e, n->left, base);
+    Node *callee = n->left;
+    bool method = !spread && callee->kind == N_MEMBER && callee->left->kind != N_MEMBER;
+    if (method)
+    {
+        emit_expr(e, callee->left, base);
+        unsigned mark = e->next;
+        unsigned key = alloc_regs(e, 1, callee->loc);
+        emit_expr(e, callee->right, key);
+        // The result is a scratch register until the call completes. Keep the receiver
+        // there while evaluating arguments, which can change the member being called.
+        emit_word(e, abc(OP_METHOD, base, dest, key), callee->loc);
+        e->next = mark;
+    }
+    else
+    {
+        emit_expr(e, callee, base);
+    }
     if (!spread)
     {
         unsigned arg_reg = base + 1;
@@ -65,7 +81,7 @@ static void call(Emitter *e, Node *n, unsigned dest)
         {
             emit_expr(e, arg, arg_reg++);
         }
-        emit_word(e, abc(OP_CALL, dest, base, count), n->loc);
+        emit_word(e, abc(method ? OP_CALL_METHOD : OP_CALL, dest, base, count), n->loc);
         return;
     }
     emit_word(e, abc(OP_ARRAY, base + 1, 0, 0), n->loc);
@@ -81,6 +97,17 @@ static void call(Emitter *e, Node *n, unsigned dest)
 static void collection(Emitter *e, Node *n, unsigned dest)
 {
     Op op = n->kind == N_ARRAY ? OP_ARRAY : OP_DICT;
+    unsigned capacity = 0;
+    if (op == OP_ARRAY)
+    {
+        for (Node *item = n->body; item && capacity < UINT16_MAX; item = item->next)
+        {
+            if (item->kind != N_SPREAD)
+            {
+                ++capacity;
+            }
+        }
+    }
     if (op == OP_DICT)
     {
         for (Node *item = n->body; item; item = item->next)
@@ -92,7 +119,7 @@ static void collection(Emitter *e, Node *n, unsigned dest)
             }
         }
     }
-    emit_word(e, abc(op, dest, 0, 0), n->loc);
+    emit_word(e, abx(capacity ? OP_ARRAY_RESERVE : op, dest, capacity), n->loc);
     if (!n->body)
     {
         return;

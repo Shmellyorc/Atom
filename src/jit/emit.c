@@ -1,4 +1,5 @@
 #include "emit.h"
+#include "bytecode/native_flow.h"
 #include "range.h"
 
 AtomNativeEntry
@@ -6,7 +7,8 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
 {
     MIR_label_t *labels = mem_atomic(code->length * sizeof(*labels));
     MIR_op_t *branches = mem_atomic((code->length + 1) * sizeof(*branches));
-    if (!labels || !branches)
+    uint8_t *entries = native_entry_points(code);
+    if (!labels || !branches || !entries)
     {
         return NULL;
     }
@@ -108,11 +110,20 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         MIR_new_mem_op(context, MIR_T_U64, offsetof(Frame, regs), active, 0, 1));
     INS(MOV, next, MEM(active, offsetof(Frame, pc), U64));
     INS(JMP, d);
+    NativeFlow flow = { 0 };
     for (size_t i = 0; i < code->length; ++i)
     {
         APPEND(labels[i]);
         Word word = code->code[i];
         Op op = op_of(word);
+        if (entries[i])
+        {
+            flow = (NativeFlow){ 0 };
+        }
+        unsigned a = a_of(word), b = b_of(word), c = c_of(word);
+        AtomType left_type = flow.register_types[b], right_type = flow.register_types[c];
+        AtomType value_type = flow.register_types[a];
+        native_flow_step(&flow, code, word);
         if (op == OP_NEXT_VALUE)
         {
             MIR_label_t fallback = jit_emit_range(
@@ -130,7 +141,7 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
             INS(JMP, MIR_new_label_op(context, labels[x_of(word)]));
             continue;
         }
-        if (op == OP_CALL)
+        if (op == OP_CALL || op == OP_CALL_METHOD)
         {
             APPEND(MIR_new_call_insn(context, 5, REF(step_proto), REF(call), next, frame, IMM(i)));
             if (i + 1 < code->length)
@@ -142,10 +153,12 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         }
         MIR_label_t slow = MIR_new_label(context);
         MIR_op_t slow_path = MIR_new_label_op(context, slow);
-        unsigned a = a_of(word), b = b_of(word), c = c_of(word);
         if (op == OP_RETURN)
         {
-            INS(BEQ, slow_path, REG_FIELD(a, type, U32), IMM(VALUE_UNSET));
+            if (value_type == ATOM_NULL)
+            {
+                INS(BEQ, slow_path, REG_FIELD(a, type, U32), IMM(VALUE_UNSET));
+            }
             ACCOUNT();
             INS(MOV, ptr, MEM(argument, offsetof(AtomNativeFrame, result), U64));
             COPY_VALUE(pointer, 0, registers, a * sizeof(AtomValue));
@@ -182,9 +195,15 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         else if (i + 1 < code->length && (op == OP_GET || op == OP_SET))
         {
             unsigned array = op == OP_GET ? b : a, key = op == OP_GET ? c : b;
-            INS(BNE, slow_path, REG_FIELD(array, type, U32), IMM(ATOM_ARRAY));
-            INS(BNE, slow_path, REG_FIELD(key, type, U32), IMM(ATOM_INT));
-            if (op == OP_SET)
+            if ((op == OP_GET ? left_type : value_type) != ATOM_ARRAY)
+            {
+                INS(BNE, slow_path, REG_FIELD(array, type, U32), IMM(ATOM_ARRAY));
+            }
+            if ((op == OP_GET ? right_type : left_type) != ATOM_INT)
+            {
+                INS(BNE, slow_path, REG_FIELD(key, type, U32), IMM(ATOM_INT));
+            }
+            if (op == OP_SET && right_type == ATOM_NULL)
             {
                 INS(BEQ, slow_path, REG_FIELD(c, type, U32), IMM(VALUE_UNSET));
             }
@@ -293,8 +312,14 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
             MIR_label_t floating = op == OP_MOD ? NULL : MIR_new_label(context);
             MIR_op_t floats = floating ? MIR_new_label_op(context, floating) : slow_path;
             MIR_op_t left = REG_FIELD(b, type, U32), right = REG_FIELD(c, type, U32);
-            INS(BNE, floats, left, IMM(ATOM_INT));
-            INS(BNE, floats, right, IMM(ATOM_INT));
+            if (left_type != ATOM_INT)
+            {
+                INS(BNE, floats, left, IMM(ATOM_INT));
+            }
+            if (right_type != ATOM_INT)
+            {
+                INS(BNE, floats, right, IMM(ATOM_INT));
+            }
             MIR_op_t lhs = REG_FIELD(b, as.integer, I64), rhs = REG_FIELD(c, as.integer, I64);
             if (op == OP_MOD)
             {
@@ -347,8 +372,14 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         else if (i + 1 < code->length && op >= OP_EQ && op <= OP_GE)
         {
             static const MIR_insn_code_t comparisons[] = { MIR_EQ, MIR_NE, MIR_LT, MIR_LE, MIR_GT, MIR_GE };
-            INS(BNE, slow_path, REG_FIELD(b, type, U32), IMM(ATOM_INT));
-            INS(BNE, slow_path, REG_FIELD(c, type, U32), IMM(ATOM_INT));
+            if (left_type != ATOM_INT)
+            {
+                INS(BNE, slow_path, REG_FIELD(b, type, U32), IMM(ATOM_INT));
+            }
+            if (right_type != ATOM_INT)
+            {
+                INS(BNE, slow_path, REG_FIELD(c, type, U32), IMM(ATOM_INT));
+            }
             ACCOUNT();
             APPEND(MIR_new_insn(context,
                                 comparisons[op - OP_EQ],
@@ -358,9 +389,30 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
             BOX(a, IMM(ATOM_BOOL), zero, ir);
             INS(JMP, branches[i + 2]);
         }
+        else if (i + 1 < code->length && op >= OP_BAND && op <= OP_SHR && op != OP_BNOT)
+        {
+            static const MIR_insn_code_t operations[] = { MIR_AND, MIR_OR, MIR_XOR, 0, MIR_LSH, MIR_RSH };
+            if (left_type != ATOM_INT)
+            {
+                INS(BNE, slow_path, REG_FIELD(b, type, U32), IMM(ATOM_INT));
+            }
+            if (right_type != ATOM_INT)
+            {
+                INS(BNE, slow_path, REG_FIELD(c, type, U32), IMM(ATOM_INT));
+            }
+            MIR_op_t rhs = REG_FIELD(c, as.integer, I64);
+            if (op == OP_SHL || op == OP_SHR)
+            {
+                INS(UBGE, slow_path, rhs, IMM(64));
+            }
+            ACCOUNT();
+            APPEND(MIR_new_insn(context, operations[op - OP_BAND], ir, REG_FIELD(b, as.integer, I64), rhs));
+            BOX(a, IMM(ATOM_INT), zero, ir);
+            INS(JMP, branches[i + 2]);
+        }
         else if (i + 1 < code->length && (op == OP_MOVE || op == OP_READ || op == OP_LOAD || op == OP_NULL))
         {
-            if (op == OP_READ)
+            if (op == OP_READ && left_type == ATOM_NULL)
             {
                 INS(BEQ, slow_path, REG_FIELD(b, type, U32), IMM(VALUE_UNSET));
             }
@@ -386,7 +438,7 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
             MIR_label_t taken = MIR_new_label(context);
             MIR_op_t take = MIR_new_label_op(context, taken), follow = branches[i + 2];
             MIR_op_t type = REG_FIELD(a, type, U32);
-            if (op != OP_JSET)
+            if (op != OP_JSET && value_type == ATOM_NULL)
             {
                 INS(BEQ, slow_path, type, IMM(VALUE_UNSET));
             }
@@ -401,14 +453,20 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
             }
             else if (op == OP_JFALSE)
             {
-                INS(BEQ, take, type, IMM(ATOM_NULL));
-                INS(BNE, follow, type, IMM(ATOM_BOOL));
+                if (value_type != ATOM_BOOL)
+                {
+                    INS(BEQ, take, type, IMM(ATOM_NULL));
+                    INS(BNE, follow, type, IMM(ATOM_BOOL));
+                }
                 INS(BEQ, take, REG_FIELD(a, as.boolean, U8), zero);
             }
             else
             {
-                INS(BEQ, follow, type, IMM(ATOM_NULL));
-                INS(BNE, take, type, IMM(ATOM_BOOL));
+                if (value_type != ATOM_BOOL)
+                {
+                    INS(BEQ, follow, type, IMM(ATOM_NULL));
+                    INS(BNE, take, type, IMM(ATOM_BOOL));
+                }
                 INS(BNE, take, REG_FIELD(a, as.boolean, U8), zero);
             }
             INS(JMP, follow);
@@ -417,7 +475,7 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         }
         APPEND(slow);
         MIR_item_t helper = step;
-        if (op == OP_GET || op == OP_MEMBER || op == OP_SET)
+        if (op == OP_GET || op == OP_MEMBER || op == OP_METHOD || op == OP_SET)
         {
             // Keep native array indexing above and use the shared helper when its guard fails.
             helper = access;
@@ -436,6 +494,13 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
     APPEND(dispatch);
     INS(BLT, out, next, zero);
     INS(BGE, bad, next, IMM(code->length));
+    for (size_t i = 0; i < code->length; ++i)
+    {
+        if (!entries[i])
+        {
+            branches[i + 1] = bad;
+        }
+    }
     APPEND(MIR_new_insn_arr(context, MIR_SWITCH, code->length + 1, branches));
     APPEND(invalid);
     APPEND(MIR_new_ret_insn(context, 1, IMM(-1 - ATOM_BYTECODE_ERROR)));

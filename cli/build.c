@@ -1,4 +1,6 @@
 #include "build.h"
+#include "aot/partition.h"
+#include "common/common.h"
 #include "native_paths.h"
 #include <stdlib.h>
 #include <string.h>
@@ -65,6 +67,54 @@ static bool available(const char *path)
 #endif
 }
 
+static bool compile_objects(char *compiler,
+                            char *source,
+                            const char *include,
+                            const char *output,
+                            bool debug,
+                            unsigned parts,
+                            char **objects)
+{
+    unsigned jobs = compiler_parallelism();
+    for (unsigned i = 0; i < parts;)
+    {
+        CompilerProcess children[AOT_MAX_PARTITIONS];
+        unsigned running = 0;
+        bool ok = true;
+        while (i < parts && running < jobs && ok)
+        {
+            FILE *object = file_temporary(output, &objects[i]);
+            if (!object || fclose(object))
+            {
+                ok = false;
+                break;
+            }
+            char define[32];
+            snprintf(define, sizeof(define), "-DATOM_NATIVE_PART=%u", i);
+            char *args[] = { compiler, "-O2",  "-std=c17", "-I",       (char *)include,     define, "-x", "c",
+                             "-c",     source, "-o",       objects[i], debug ? "-g" : NULL, NULL };
+            ok = compiler_start(compiler, args, &children[running]);
+            if (ok)
+            {
+                ++running;
+                ++i;
+            }
+        }
+        for (unsigned j = 0; j < running; ++j)
+        {
+            if (!compiler_wait(compiler, children[j]))
+            {
+                ok = false;
+            }
+        }
+        if (!ok)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool native_build(
     const AtomProgram *program, const AtomNativePackage *package, const char *output, bool strip, bool debug)
 {
@@ -76,7 +126,10 @@ bool native_build(
     }
     AtomNativePackage selected = package ? *package : (AtomNativePackage){ 0 };
     selected.prune_modules = selected.size != 0;
-    bool ok = atom_emit_packaged_c(program, &selected, file_write, file) == ATOM_OK;
+    AotPartitions partitions = aot_partitions(program, &selected);
+    unsigned parts = partitions.count;
+    bool ok = aot_emit_build_c(program, &selected, &partitions, file_write, file) == ATOM_OK;
+    mem_free(partitions.modules);
     if (fclose(file))
     {
         ok = false;
@@ -90,6 +143,7 @@ bool native_build(
     char *header = prefix ? join(prefix, atom_install_include) : NULL;
     char *archive = prefix ? join(prefix, atom_install_archives[0]) : NULL;
     bool installed = header && archive && available(header) && available(archive);
+    const char *include = installed ? header : atom_build_include;
     free(archive);
 
     enum
@@ -98,7 +152,8 @@ bool native_build(
         SYSTEM_COUNT = sizeof(atom_native_system) / sizeof(*atom_native_system)
     };
     char *resolved[COUNT] = { 0 };
-    char *args[COUNT + SYSTEM_COUNT + 20];
+    char *objects[AOT_MAX_PARTITIONS] = { 0 };
+    char *args[COUNT + SYSTEM_COUNT + AOT_MAX_PARTITIONS + 20];
     size_t argc = 0;
     char *compiler = getenv("ATOM_CC");
     if (!compiler || !*compiler)
@@ -127,15 +182,26 @@ bool native_build(
     {
         args[argc++] = "-g";
     }
-    args[argc++] = "-std=c17";
-    args[argc++] = "-I";
-    args[argc++] = installed ? header : (char *)atom_build_include;
-    args[argc++] = "-x";
-    args[argc++] = "c";
-    args[argc++] = source;
-    args[argc++] = "-x";
-    args[argc++] = "none";
     ok = ok && executable != NULL;
+    if (parts > 1)
+    {
+        ok = ok && compile_objects(compiler, source, include, output, debug, parts, objects);
+        for (unsigned i = 0; i < parts && ok; ++i)
+        {
+            args[argc++] = objects[i];
+        }
+    }
+    else
+    {
+        args[argc++] = "-std=c17";
+        args[argc++] = "-I";
+        args[argc++] = (char *)include;
+        args[argc++] = "-x";
+        args[argc++] = "c";
+        args[argc++] = source;
+        args[argc++] = "-x";
+        args[argc++] = "none";
+    }
     for (size_t i = 0; i < COUNT && ok; ++i)
     {
         if (installed)
@@ -182,6 +248,14 @@ bool native_build(
         file_remove(executable);
     }
     file_remove(source);
+    for (unsigned i = 0; i < parts; ++i)
+    {
+        if (objects[i])
+        {
+            file_remove(objects[i]);
+            free(objects[i]);
+        }
+    }
     for (size_t i = 0; i < COUNT; ++i)
     {
         free(resolved[i]);

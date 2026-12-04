@@ -70,9 +70,16 @@ def packaging(atom, work, env):
         "use './middle.atom' as module\nuse binary\nuse resource\n"
         "assert(binary.text(resource.read('title')) == module.answer())\nprint(module.answer())\n"
     )
-    (project / "middle.atom").write_text("use './leaf.atom' as leaf\nexport func answer():\n    return leaf.name\n")
+    # Give both imported modules enough code to exercise partitioned native builds.
+    increment = "    value += 1\n" * 610
+    (project / "middle.atom").write_text(
+        "use './leaf.atom' as leaf\nexport func answer():\n"
+        "    assert(leaf.steps(steps(0)) == 1220)\n    return leaf.name\n"
+        f"func steps(value):\n{increment}    return value\n"
+    )
     (project / "leaf.atom").write_text(
         "use math\nassert(math.floor(1.5) == 1)\nexport const name = 'relocatable'\n"
+        f"export func steps(value):\n{increment}    return value\n"
     )
     asset = project / "title.txt"
     asset.write_text("relocatable")

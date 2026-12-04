@@ -45,6 +45,8 @@ static bool operand_valid(const ProgramData *p, size_t index, const Prototype *f
     case OP_THROW:
     case OP_RETHROW:
         return a < registers && x == 0;
+    case OP_ARRAY_RESERVE:
+        return a < registers && x > 0;
     case OP_YIELD:
         return index != 0 && a < registers && x == 0;
     case OP_RETURN_MODULE:
@@ -70,6 +72,10 @@ static bool operand_valid(const ProgramData *p, size_t index, const Prototype *f
         return a < registers && x < f->length;
     case OP_CALL:
         return a < registers && b + c < registers;
+    case OP_CALL_METHOD:
+        return a < b && b + c < registers;
+    case OP_METHOD:
+        return b < a && a < registers && c < registers;
     case OP_ITER:
         return a < f->iterators && b < registers && c == 0;
     case OP_NEXT:

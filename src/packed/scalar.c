@@ -10,20 +10,26 @@ AtomStatus packed_scalar_read(Layout *layout, const unsigned char *data, AtomVal
         *out = (AtomValue){ .type = ATOM_FLOAT, .representation = D_F64 + 1, .as.real = value };
         return ATOM_OK;
     }
-#define READ(tag, c_type, constructor) \
-    case tag: { c_type value; memcpy(&value, data, sizeof(value)); *out = value_narrow(constructor(value), tag); return ATOM_OK; }
+#define READ(tag, c_type, kind, field) \
+    case tag: \
+    { \
+        c_type value; \
+        memcpy(&value, data, sizeof(value)); \
+        *out = (AtomValue){ .type = kind, .representation = tag + 1, .as.field = value }; \
+        return ATOM_OK; \
+    }
     switch (layout->primitive)
     {
-        READ(D_I8, int8_t, atom_int)
-        READ(D_I16, int16_t, atom_int)
-        READ(D_I32, int32_t, atom_int)
-        READ(D_I64, int64_t, atom_int)
-        READ(D_U8, uint8_t, atom_uint)
-        READ(D_U16, uint16_t, atom_uint)
-        READ(D_U32, uint32_t, atom_uint)
-        READ(D_U64, uint64_t, atom_uint)
-        READ(D_F32, float, atom_float)
-        READ(D_BOOL, uint8_t, atom_bool)
+        READ(D_I8, int8_t, ATOM_INT, integer)
+        READ(D_I16, int16_t, ATOM_INT, integer)
+        READ(D_I32, int32_t, ATOM_INT, integer)
+        READ(D_I64, int64_t, ATOM_INT, integer)
+        READ(D_U8, uint8_t, ATOM_UINT, unsigned_integer)
+        READ(D_U16, uint16_t, ATOM_UINT, unsigned_integer)
+        READ(D_U32, uint32_t, ATOM_UINT, unsigned_integer)
+        READ(D_U64, uint64_t, ATOM_UINT, unsigned_integer)
+        READ(D_F32, float, ATOM_FLOAT, real)
+        READ(D_BOOL, uint8_t, ATOM_BOOL, boolean)
     case D_CHAR:
     {
         uint32_t scalar;
@@ -55,6 +61,28 @@ AtomStatus packed_scalar_write(AtomVM *vm, Layout *layout, unsigned char *data, 
     {
         memcpy(data, &value.as.unsigned_integer, sizeof(value.as.unsigned_integer));
         return ATOM_OK;
+    }
+    if (value.type == ATOM_INT)
+    {
+        int64_t number = value.as.integer;
+#define STORE_SIGNED(tag, c_type, minimum, maximum) \
+        case tag: \
+            if (number >= minimum && number <= maximum) \
+            { \
+                c_type raw = (c_type)number; \
+                memcpy(data, &raw, sizeof(raw)); \
+                return ATOM_OK; \
+            } \
+            break;
+        switch (layout->primitive)
+        {
+            STORE_SIGNED(D_I8, int8_t, INT8_MIN, INT8_MAX)
+            STORE_SIGNED(D_I16, int16_t, INT16_MIN, INT16_MAX)
+            STORE_SIGNED(D_I32, int32_t, INT32_MIN, INT32_MAX)
+        default:
+            break;
+        }
+#undef STORE_SIGNED
     }
     AtomValue converted;
     AtomStatus status = value_convert(vm, layout->primitive, value, &converted);

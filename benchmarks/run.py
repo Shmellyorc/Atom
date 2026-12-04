@@ -278,6 +278,7 @@ def options():
     parser.add_argument("--warmup-runs", type=int, default=6)
     parser.add_argument("--target-ms", type=float, default=16, help="target duration per warm sample, up to 256 calls")
     parser.add_argument("--cpu", type=int)
+    parser.add_argument("--build-cpus", type=int, nargs="+", help="CPU set used for artifact compilation")
     parser.add_argument("--parallel-cpus", type=int, nargs="+", help="CPU set used only for the parallel workload")
     parser.add_argument("--size", type=int, action="append", help="workload size (repeatable)")
     parser.add_argument("--seed", type=int, default=SEED)
@@ -321,8 +322,9 @@ def main():
         raise SystemExit("The benchmark driver requires Linux CPU affinity and wait4 measurements")
     affinity = os.sched_getaffinity(0)
     cpu = min(affinity) if args.cpu is None else args.cpu
+    build_cpus = set(args.build_cpus or [cpu])
     parallel_cpus = set(args.parallel_cpus or [cpu])
-    if cpu not in affinity or not parallel_cpus <= affinity:
+    if cpu not in affinity or not build_cpus <= affinity or not parallel_cpus <= affinity:
         raise SystemExit(f"Requested CPUs must be in the available affinity set {sorted(affinity)}")
     os.sched_setaffinity(0, {cpu})
     compiler_name = args.aot_cc
@@ -346,10 +348,13 @@ def main():
 
     invoke((args.cc, "-O2", "-std=c17", SOURCE / "measure.c", "-o", helper), env)
     invoke((args.cc, "-O2", "-std=c17", "-shared", "-fPIC", SOURCE / "cases/native.c", "-o", native), env)
+    os.sched_setaffinity(0, build_cpus)
     runtimes, compilation, artifacts, source, provenance = build_artifacts(args, directory, helper, fixture, env)
+    os.sched_setaffinity(0, {cpu})
     results = {
         "environment": {"kernel": platform.release(), "machine": platform.machine(), "cpu": cpu,
-                        "parallel_cpus": sorted(parallel_cpus), "seed": args.seed, "samples": args.samples,
+                        "build_cpus": sorted(build_cpus), "parallel_cpus": sorted(parallel_cpus),
+                        "seed": args.seed, "samples": args.samples,
                         "compile_samples": args.compile_samples,
                         "warmups": args.warmup_runs, "steady_runs": args.steady_runs, "target_ms": args.target_ms,
                         "aot_compiler": version((compiler, "--version"), env),

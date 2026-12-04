@@ -75,9 +75,11 @@ set(atom_sources
     src/api/embedding.c
     src/aot/emit.c
     src/aot/modules.c
+    src/aot/partition.c
     src/aot/range.c
     src/bytecode/codec.c
     src/bytecode/disassemble.c
+    src/bytecode/native_flow.c
     src/bytecode/native_range.c
     src/bytecode/validate.c
     src/common/files.c

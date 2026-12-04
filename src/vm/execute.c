@@ -76,8 +76,9 @@ static inline AtomStatus tick(AtomVM *vm, Frame *frame, size_t pc)
     return ATOM_OK;
 }
 
-static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, unsigned a, unsigned b, unsigned argc)
+static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, Word instruction)
 {
+    unsigned a = a_of(instruction), b = b_of(instruction), argc = c_of(instruction);
     if (regs[b].type == VALUE_UNSET)
     {
         return atom_error(vm, "binding has no value yet");
@@ -91,7 +92,21 @@ static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, unsigned a, unsign
         }
     }
     AtomValue result;
-    AtomStatus status = vm_execute(vm, regs[b], argc, args, &result);
+    AtomStatus status;
+    if (op_of(instruction) == OP_CALL_METHOD && regs[a].type != ATOM_NULL)
+    {
+        if (regs[a].type == VALUE_UNSET)
+        {
+            return atom_error(vm, "binding has no value yet");
+        }
+        AtomValue target = regs[b];
+        regs[b] = regs[a];
+        status = vm_execute_method(vm, target, argc + 1, regs + b, &result);
+    }
+    else
+    {
+        status = vm_execute(vm, regs[b], argc, args, &result);
+    }
     if (status == ATOM_OK)
     {
         regs[a] = result;
@@ -101,15 +116,21 @@ static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, unsigned a, unsign
 
 static AtomStatus get_registers(AtomVM *vm, AtomValue *registers, Word instruction)
 {
-    AtomValue receiver = registers[b_of(instruction)];
+    Op op = op_of(instruction);
+    unsigned a = a_of(instruction), b = b_of(instruction);
+    AtomValue receiver = registers[op == OP_METHOD ? a : b];
     AtomValue key = registers[c_of(instruction)];
     if (receiver.type == VALUE_UNSET || key.type == VALUE_UNSET)
     {
         return atom_error(vm, "binding has no value yet");
     }
 
-    bool member = op_of(instruction) == OP_MEMBER;
-    return value_get(vm, receiver, key, member, &registers[a_of(instruction)]);
+    if (op == OP_METHOD)
+    {
+        return vm_method(vm, &registers[a], key, &registers[b]);
+    }
+    bool member = op == OP_MEMBER;
+    return value_get(vm, receiver, key, member, &registers[a]);
 }
 
 static AtomStatus set_registers(AtomVM *vm, AtomValue *registers, Word instruction)
@@ -282,7 +303,8 @@ VM_CASE(CLOSURE)
     status = vm_closure(frame, x, &r[a]);
     VM_NEXT();
 VM_CASE(CALL)
-    status = call_registers(vm, r, a, b, c);
+VM_CASE(CALL_METHOD)
+    status = call_registers(vm, r, word);
     VM_NEXT();
 VM_CASE(CALL_LIST)
     REQUIRE(b);
@@ -382,19 +404,51 @@ VM_CASE(MOD)
     }
     goto generic_binary;
 }
+#define COMPARE(name, symbol) \
+    VM_CASE(name) \
+    if (r[b].type == ATOM_INT && r[c].type == ATOM_INT) \
+    { \
+        r[a] = (AtomValue){ .type = ATOM_BOOL, .as.boolean = r[b].as.integer symbol r[c].as.integer }; \
+        VM_NEXT(); \
+    } \
+    goto generic_binary;
+    COMPARE(EQ, ==)
+    COMPARE(NE, !=)
+    COMPARE(LT, <)
+    COMPARE(LE, <=)
+    COMPARE(GT, >)
+    COMPARE(GE, >=)
+#undef COMPARE
+#define BITWISE(name, symbol) \
+    VM_CASE(name) \
+    if (r[b].type == ATOM_INT && r[c].type == ATOM_INT) \
+    { \
+        r[a] = (AtomValue){ .type = ATOM_INT, .as.integer = r[b].as.integer symbol r[c].as.integer }; \
+        VM_NEXT(); \
+    } \
+    goto generic_binary;
+    BITWISE(BAND, &)
+    BITWISE(BOR, |)
+BITWISE(BXOR, ^)
+#undef BITWISE
 VM_CASE(DIV)
 VM_CASE(POW)
-VM_CASE(EQ)
-VM_CASE(NE)
-VM_CASE(LT)
-VM_CASE(LE)
-VM_CASE(GT)
-VM_CASE(GE)
-VM_CASE(BAND)
-VM_CASE(BOR)
-VM_CASE(BXOR)
+    goto generic_binary;
 VM_CASE(SHL)
+    if (r[b].type == ATOM_INT && r[c].type == ATOM_INT && (uint64_t)r[c].as.integer < 64)
+    {
+        int64_t result = atom_signed_bits((uint64_t)r[b].as.integer << r[c].as.integer);
+        r[a] = (AtomValue){ .type = ATOM_INT, .as.integer = result };
+        VM_NEXT();
+    }
+    goto generic_binary;
 VM_CASE(SHR)
+    if (r[b].type == ATOM_INT && r[c].type == ATOM_INT && (uint64_t)r[c].as.integer < 64)
+    {
+        int64_t result = atom_shift_right_i64(r[b].as.integer, (unsigned)r[c].as.integer);
+        r[a] = (AtomValue){ .type = ATOM_INT, .as.integer = result };
+        VM_NEXT();
+    }
 generic_binary:
     REQUIRE(b);
     REQUIRE(c);
@@ -409,6 +463,9 @@ VM_CASE(BNOT)
     VM_NEXT();
 VM_CASE(ARRAY)
     status = table_new(ATOM_ARRAY, &r[a]);
+    VM_NEXT();
+VM_CASE(ARRAY_RESERVE)
+    status = table_array_reserve(x, &r[a]);
     VM_NEXT();
 VM_CASE(DICT)
     status = table_new(ATOM_DICT, &r[a]);
@@ -428,6 +485,7 @@ VM_CASE(SPREAD)
     VM_NEXT();
 VM_CASE(GET)
 VM_CASE(MEMBER)
+VM_CASE(METHOD)
     status = get_registers(vm, r, word);
     VM_NEXT();
 VM_CASE(MEMBER_CHAIN)
@@ -746,7 +804,7 @@ int atom_native_call(AtomNativeFrame *native, unsigned pc)
         return -1 - (int)status;
     }
     Word word = frame->function->prototype->code[pc];
-    status = call_registers(vm, frame->regs, a_of(word), b_of(word), c_of(word));
+    status = call_registers(vm, frame->regs, word);
     native->accounting = vm->profile.enabled || vm->config.instruction_limit != 0;
     if (status == ATOM_SUSPENDED)
     {

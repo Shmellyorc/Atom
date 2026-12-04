@@ -25,6 +25,8 @@ struct Frame
 };
 
 AtomStatus vm_closure(Frame *frame, unsigned index, AtomValue *out);
+AtomStatus vm_method(AtomVM *vm, AtomValue *callee, AtomValue key, AtomValue *receiver);
+AtomStatus vm_execute_method(AtomVM *vm, AtomValue target, size_t argc, const AtomValue *args, AtomValue *out);
 AtomStatus vm_native_entry(AtomVM *vm, Frame *frame, AtomNativeEntry entry, bool jit, AtomValue *out);
 AtomStatus vm_accept_error(AtomVM *vm, Frame *frame, AtomStatus status);
 AtomStatus vm_dispatch(AtomVM *vm, Frame *frame, AtomValue *out);

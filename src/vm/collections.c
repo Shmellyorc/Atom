@@ -75,9 +75,10 @@ AtomStatus vm_spread(AtomVM *vm, AtomValue dest, AtomValue source)
                 return status;
             }
         }
+        const Entry *entries = table_ordered_entries(table);
         for (size_t i = 0; i < table->used; ++i)
         {
-            Entry entry = table->entries[i];
+            Entry entry = entries[i];
             AtomStatus status = element_budget(vm);
             if (status == ATOM_OK)
             {

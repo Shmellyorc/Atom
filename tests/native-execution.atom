@@ -17,6 +17,27 @@ func generator():
 cycle = create(coroutine, generator)
 for n in 0..101:
     assert(task.resume(cycle) == (n < 100 and n or -1))
+
+func suspend_method(self, start):
+    local_total = start
+    for i in 0..12:
+        if i == 3:
+            continue
+        if i == 6:
+            yield local_total
+        if i == 8:
+            break
+        local_total += (i << 1) | 1
+    return local_total + self.offset
+
+func method_cycle():
+    receiver = {offset = 4, advance = suspend_method}
+    return receiver.advance(1)
+
+for trial in 0..12:
+    cycle = create(coroutine, method_cycle)
+    assert(task.resume(cycle) == 30)
+    assert(task.resume(cycle) == 62)
 profile = runtime.profile()
 assert(profile.instructions > 1000)
 if config == 'vm':

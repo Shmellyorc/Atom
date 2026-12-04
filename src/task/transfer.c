@@ -37,13 +37,14 @@ static AtomStatus clone_table(AtomVM *vm, Transfer *transfer, AtomValue value, u
             status = table_append(vm, *out, item);
         }
     }
+    const Entry *entries = table_ordered_entries(table);
     for (size_t i = 0; status == ATOM_OK && i < table->used; ++i)
     {
         AtomValue key, item;
-        status = clone_value(vm, transfer, table->entries[i].key, depth + 1, &key);
+        status = clone_value(vm, transfer, entries[i].key, depth + 1, &key);
         if (status == ATOM_OK)
         {
-            status = clone_value(vm, transfer, table->entries[i].value, depth + 1, &item);
+            status = clone_value(vm, transfer, entries[i].value, depth + 1, &item);
         }
         if (status == ATOM_OK)
         {
