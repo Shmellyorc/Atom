@@ -32,11 +32,14 @@ def main():
     platform = os.environ["ATOM_RELEASE_OS"]
     arch = os.environ["ATOM_RELEASE_ARCH"]
     compiler = shutil.which(os.environ["ATOM_RELEASE_CC"])
+    git = os.environ.get("ATOM_RELEASE_GIT") or shutil.which("git")
     revision = os.environ["ATOM_RELEASE_CHECKOUT"]
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag) or not re.fullmatch(r"[0-9a-f]{40}", commit) or commit != revision:
         raise SystemExit(f"Release tag and checked-out commit do not match the requested release ({revision})")
     if compiler is None:
         raise SystemExit("Release C compiler is unavailable")
+    if git is None:
+        raise SystemExit("Git is unavailable for enumerating release sources")
     compiler = Path(compiler).as_posix()
 
     root = Path.cwd()
@@ -57,14 +60,13 @@ def main():
     (work / "sdk").rename(sdk)
     for filename in ("README.md", "CHANGELOG.md", "LICENSE"):
         shutil.copy2(root / filename, sdk)
-    for directory in ("docs", "examples", "editors"):
-        for filename in subprocess.check_output(
-                ["git", "ls-files", "-z", "--", directory], cwd=root).decode("utf-8").split("\0"):
-            if not filename:
-                continue
-            destination = sdk / filename
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(root / filename, destination)
+    tracked = subprocess.check_output([git, "ls-files", "-z", "--", "docs", "examples", "editors"], cwd=root)
+    for filename in tracked.decode("utf-8").split("\0"):
+        if not filename:
+            continue
+        destination = sdk / filename
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / filename, destination)
 
     dist = root.parent / "release-assets"
     dist.mkdir(exist_ok=True)

@@ -64,6 +64,13 @@ jobs:
           install: make perl
           pacboy: clang:p cmake:p ninja:p python:p openssl:p
 
+      - name: Locate Git for Windows packaging
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $git = (Get-Command git.exe -ErrorAction Stop).Source
+          "ATOM_RELEASE_GIT=$git" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Build and validate release archive on Unix
         if: runner.os != 'Windows'
         shell: bash
