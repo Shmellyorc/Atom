@@ -76,9 +76,9 @@ typedef struct
     Entry entries[TABLE_EMBEDDED_ENTRIES];
 } SmallDictionary;
 
-static GC_descr small_dictionary_descriptor(void)
+static const MemDescriptor *small_dictionary_descriptor(void)
 {
-    static GC_descr descriptor;
+    static MemDescriptor descriptor;
     static atomic_bool initialized;
     static atomic_flag lock = ATOMIC_FLAG_INIT;
     if (!atomic_load_explicit(&initialized, memory_order_acquire))
@@ -88,7 +88,7 @@ static GC_descr small_dictionary_descriptor(void)
         }
         if (!atomic_load_explicit(&initialized, memory_order_relaxed))
         {
-            GC_word bitmap[GC_BITMAP_SIZE(SmallDictionary)] = { 0 };
+            GC_word bitmap[MEM_BITMAP_SIZE(SmallDictionary)] = { 0 };
             GC_set_bit(bitmap, GC_WORD_OFFSET(SmallDictionary, table.items));
             GC_set_bit(bitmap, GC_WORD_OFFSET(SmallDictionary, table.entries));
             GC_set_bit(bitmap, GC_WORD_OFFSET(SmallDictionary, table.index));
@@ -98,12 +98,12 @@ static GC_descr small_dictionary_descriptor(void)
                 GC_set_bit(bitmap, offset + GC_WORD_OFFSET(SmallDictionary, entries[0].key.as));
                 GC_set_bit(bitmap, offset + GC_WORD_OFFSET(SmallDictionary, entries[0].value.as));
             }
-            descriptor = GC_make_descriptor(bitmap, GC_WORD_LEN(SmallDictionary));
+            descriptor = mem_descriptor(bitmap, GC_WORD_LEN(SmallDictionary));
             atomic_store_explicit(&initialized, true, memory_order_release);
         }
         atomic_flag_clear_explicit(&lock, memory_order_release);
     }
-    return descriptor;
+    return &descriptor;
 }
 
 AtomStatus table_small_dict(AtomValue *out)

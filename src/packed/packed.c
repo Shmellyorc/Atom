@@ -594,9 +594,9 @@ typedef struct
     unsigned char data[];
 } OwnedNativeRecord;
 
-static GC_descr owned_record_descriptor(void)
+static const MemDescriptor *owned_record_descriptor(void)
 {
-    static GC_descr descriptor;
+    static MemDescriptor descriptor;
     static atomic_bool initialized;
     static atomic_flag lock = ATOMIC_FLAG_INIT;
     if (!atomic_load_explicit(&initialized, memory_order_acquire))
@@ -607,19 +607,19 @@ static GC_descr owned_record_descriptor(void)
         if (!atomic_load_explicit(&initialized, memory_order_relaxed))
         {
             // The layout is the only reference outside this allocation.
-            GC_word bitmap[GC_BITMAP_SIZE(OwnedNativeRecord)] = { 0 };
+            GC_word bitmap[MEM_BITMAP_SIZE(OwnedNativeRecord)] = { 0 };
             GC_set_bit(bitmap, GC_WORD_OFFSET(OwnedNativeRecord, record.layout));
-            descriptor = GC_make_descriptor(bitmap, GC_WORD_LEN(OwnedNativeRecord));
+            descriptor = mem_descriptor(bitmap, GC_WORD_LEN(OwnedNativeRecord));
             atomic_store_explicit(&initialized, true, memory_order_release);
         }
         atomic_flag_clear_explicit(&lock, memory_order_release);
     }
-    return descriptor;
+    return &descriptor;
 }
 
-Packed *packed_alloc_flat_native(AtomVM *vm, Layout *layout, size_t alignment)
+Packed *packed_alloc_flat_native(Layout *layout, size_t alignment)
 {
-    if (vm->heap || !GC_get_all_interior_pointers() || !alignment || alignment > _Alignof(OwnedNativeRecord) ||
+    if (!GC_get_all_interior_pointers() || !alignment || alignment > _Alignof(OwnedNativeRecord) ||
         offsetof(OwnedNativeRecord, data) % alignment || layout->size > SIZE_MAX - sizeof(OwnedNativeRecord))
     {
         return NULL;
@@ -640,9 +640,9 @@ Packed *packed_alloc_flat_native(AtomVM *vm, Layout *layout, size_t alignment)
     return &allocation->record;
 }
 
-AtomStatus packed_from_flat_native(AtomVM *vm, Layout *layout, const void *data, AtomValue *out)
+AtomStatus packed_from_flat_native(Layout *layout, const void *data, AtomValue *out)
 {
-    Packed *record = packed_alloc_flat_native(vm, layout, layout->align);
+    Packed *record = packed_alloc_flat_native(layout, layout->align);
     if (!record)
     {
         return packed_from_native(layout, data, out);

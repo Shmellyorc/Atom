@@ -6,6 +6,15 @@
 #endif
 #include <gc_typed.h>
 
-void *mem_alloc_typed(size_t size, GC_descr descriptor);
+typedef struct
+{
+    GC_descr plain, budgeted;
+} MemDescriptor;
+
+// Leave one bitmap word for the budget header when constructing both descriptors.
+#define MEM_BITMAP_SIZE(type) (GC_BITMAP_SIZE(type) + 1)
+
+MemDescriptor mem_descriptor(GC_word *bitmap, size_t length);
+void *mem_alloc_typed(size_t size, const MemDescriptor *descriptor);
 
 #endif

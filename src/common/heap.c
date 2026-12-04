@@ -18,12 +18,37 @@ typedef union
     } charge;
 } Allocation;
 
+typedef enum
+{
+    ALLOCATION_SCANNED,
+    ALLOCATION_ATOMIC,
+    ALLOCATION_TYPED
+} AllocationKind;
+
 static _Thread_local HeapBudget *active;
 static _Thread_local bool collecting;
 
 void heap_initialize(void)
 {
     GC_register_displacement(sizeof(Allocation));
+}
+
+MemDescriptor mem_descriptor(GC_word *bitmap, size_t length)
+{
+    _Static_assert(sizeof(Allocation) % sizeof(GC_word) == 0 && GC_WORD_LEN(Allocation) < GC_WORDSZ,
+                   "the budget header must fit within one bitmap word");
+    MemDescriptor descriptor = { .plain = GC_make_descriptor(bitmap, length) };
+    const size_t prefix = GC_WORD_LEN(Allocation);
+    size_t words = (length + GC_WORDSZ - 1) / GC_WORDSZ;
+    bitmap[words] = 0;
+    // The header contains a byte count and an optional C finalizer, with no managed references.
+    for (size_t i = words; i > 0; --i)
+    {
+        bitmap[i] = (bitmap[i] << prefix) | (bitmap[i - 1] >> (GC_WORDSZ - prefix));
+    }
+    bitmap[0] <<= prefix;
+    descriptor.budgeted = GC_make_descriptor(bitmap, length + prefix);
+    return descriptor;
 }
 
 HeapBudget *heap_new(size_t limit)
@@ -76,13 +101,22 @@ static void release_allocation(void *base, void *context)
     atomic_fetch_sub_explicit(&budget->used, allocation->charge.bytes, memory_order_relaxed);
 }
 
-static void *allocate(size_t size, bool atomic)
+static void *allocate_managed(size_t size, AllocationKind kind, GC_descr descriptor)
 {
-    HeapBudget *budget = active;
-    if (!budget)
+    switch (kind)
     {
-        return atomic ? GC_malloc_atomic(size) : GC_malloc(size);
+    case ALLOCATION_ATOMIC:
+        return GC_malloc_atomic(size);
+    case ALLOCATION_TYPED:
+        return GC_malloc_explicitly_typed(size, descriptor);
+    case ALLOCATION_SCANNED:
+        return GC_malloc(size);
     }
+    return NULL;
+}
+
+static void *allocate_budgeted(HeapBudget *budget, size_t size, AllocationKind kind, GC_descr descriptor)
+{
     if (!size)
     {
         size = 1;
@@ -111,7 +145,7 @@ static void *allocate(size_t size, bool atomic)
         }
     }
 
-    Allocation *allocation = atomic ? GC_malloc_atomic(bytes) : GC_malloc(bytes);
+    Allocation *allocation = allocate_managed(bytes, kind, descriptor);
     if (!allocation)
     {
         atomic_fetch_sub_explicit(&budget->used, bytes, memory_order_relaxed);
@@ -133,17 +167,21 @@ static void *allocate(size_t size, bool atomic)
 
 void *mem_alloc(size_t size)
 {
-    return allocate(size, false);
+    HeapBudget *budget = active;
+    return budget ? allocate_budgeted(budget, size, ALLOCATION_SCANNED, 0) : GC_malloc(size);
 }
-void *mem_alloc_typed(size_t size, GC_descr descriptor)
+
+void *mem_alloc_typed(size_t size, const MemDescriptor *descriptor)
 {
-    // Budgeted objects also carry a charge and its finalizer.
-    return active ? mem_alloc(size) : GC_malloc_explicitly_typed(size, descriptor);
+    HeapBudget *budget = active;
+    return budget ? allocate_budgeted(budget, size, ALLOCATION_TYPED, descriptor->budgeted)
+                  : GC_malloc_explicitly_typed(size, descriptor->plain);
 }
 
 void *mem_atomic(size_t size)
 {
-    return allocate(size, true);
+    HeapBudget *budget = active;
+    return budget ? allocate_budgeted(budget, size, ALLOCATION_ATOMIC, 0) : GC_malloc_atomic(size);
 }
 
 void mem_finalize(void *pointer, void (*function)(void *, void *))

@@ -183,7 +183,7 @@ static AtomStatus unmarshal(AtomVM *vm, NativeBinding *binding, const void *resu
         }
         return atom_string(raw->pointer, strlen(raw->pointer), out);
     case D_COUNT:
-        return binding->flat_record_result ? packed_from_flat_native(vm, type.layout, result, out)
+        return binding->flat_record_result ? packed_from_flat_native(type.layout, result, out)
                                            : packed_from_native(type.layout, result, out);
     default:
         if (type.abi->size < sizeof(ffi_arg) && type.kind != D_F32)
@@ -291,7 +291,7 @@ invoke(AtomVM *vm, NativeBinding *binding, size_t argc, const AtomValue *argv, A
         if (!previous && binding->flat_record_result)
         {
             size_t alignment = abi->alignment < _Alignof(ffi_arg) ? _Alignof(ffi_arg) : abi->alignment;
-            owned = packed_alloc_flat_native(vm, binding->result.layout, alignment);
+            owned = packed_alloc_flat_native(binding->result.layout, alignment);
         }
         if (owned)
         {

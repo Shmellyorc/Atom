@@ -146,6 +146,21 @@ static void exercise_heap_limits(void)
     assert(atom_packed_bytes(small, atom_root_get(root), &bytes, &size) == ATOM_OK);
     assert(size == 1048576 && ((const unsigned char *)bytes)[0] == 0);
     atom_root_free(root);
+
+    assert(evaluate(small,
+                    "func retain():\n"
+                    "    data = { item = create(u8, 65536) }\n"
+                    "    func count_items():\n"
+                    "        return count(data.item)\n"
+                    "    return count_items\n"
+                    "return retain()\n",
+                    &result) == ATOM_OK);
+    root = atom_root_new(result);
+    assert(root);
+    atom_collect(small);
+    assert(atom_call(small, atom_root_get(root), 0, NULL, &result) == ATOM_OK && result.as.integer == 65536);
+    assert(atom_vm_heap_bytes(small) <= limited.heap_limit);
+    atom_root_free(root);
     atom_vm_free(small);
 }
 
