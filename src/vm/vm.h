@@ -66,6 +66,8 @@ struct AtomVM
     uint32_t depth, active;
     AtomValue raised;
     bool has_raised;
+    AtomStatus (*ffi_record_call)(
+        AtomVM *, AtomNative, void *, size_t, const AtomValue *, AtomValue *, Packed **);
 };
 
 static inline void *vm_identity(AtomVM *vm)

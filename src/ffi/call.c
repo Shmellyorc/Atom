@@ -211,9 +211,9 @@ static AtomStatus unmarshal(AtomVM *vm, NativeBinding *binding, const void *resu
     }
 }
 
-AtomStatus native_call(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv, AtomValue *out)
+static AtomStatus
+invoke(AtomVM *vm, NativeBinding *binding, size_t argc, const AtomValue *argv, AtomValue *out, Packed *previous)
 {
-    NativeBinding *binding = ctx;
     if (!vm->config.allow_ffi)
     {
         return atom_error(vm, "native interoperability is disabled by the host");
@@ -266,7 +266,23 @@ AtomStatus native_call(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
         }
     }
     void *output = &result;
-    if (binding->result.kind == D_COUNT && binding->result.abi->size > sizeof(result))
+    unsigned char *bytes = NULL;
+    size_t width = 0;
+    if (previous)
+    {
+        AtomStatus status = packed_data(vm, value_object(ATOM_PACKED, previous), &bytes, &width);
+        if (status != ATOM_OK)
+        {
+            return status;
+        }
+        // Small or partial register results use the existing ABI-sized temporary.
+        if (width >= sizeof(ffi_arg) && width % sizeof(ffi_arg) == 0 &&
+            (uintptr_t)bytes % binding->result.abi->alignment == 0 && (uintptr_t)bytes % _Alignof(ffi_arg) == 0)
+        {
+            output = bytes;
+        }
+    }
+    if (output == &result && binding->result.kind == D_COUNT && binding->result.abi->size > sizeof(result))
     {
         output = mem_atomic(binding->result.abi->size);
         if (!output)
@@ -275,7 +291,7 @@ AtomStatus native_call(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
         }
     }
     ForeignCall active = { .vm = vm };
-    ForeignCall *previous = ffi_active_call;
+    ForeignCall *caller = ffi_active_call;
     ffi_active_call = &active;
     for (size_t i = 0; i < pinned; ++i)
     {
@@ -310,10 +326,54 @@ AtomStatus native_call(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
             atomic_fetch_sub_explicit(&pins[i].storage->pins, 1, memory_order_relaxed);
         }
     }
-    ffi_active_call = previous;
+    ffi_active_call = caller;
     if (active.status != ATOM_OK)
     {
         return active.status;
     }
+    if (bytes)
+    {
+        if (output != bytes)
+        {
+            memcpy(bytes, output, width);
+        }
+        *out = value_object(ATOM_PACKED, previous);
+        return ATOM_OK;
+    }
     return unmarshal(vm, binding, output, out);
+}
+
+AtomStatus native_call(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv, AtomValue *out)
+{
+    return invoke(vm, ctx, argc, argv, out, NULL);
+}
+
+AtomStatus ffi_record_call(AtomVM *vm,
+                           AtomNative native,
+                           void *ctx,
+                           size_t argc,
+                           const AtomValue *argv,
+                           AtomValue *out,
+                           Packed **cache)
+{
+    if (native != native_call)
+    {
+        return native(vm, ctx, argc, argv, out);
+    }
+    NativeBinding *binding = ctx;
+    if (!binding->reusable_record)
+    {
+        return invoke(vm, binding, argc, argv, out, NULL);
+    }
+    Packed *previous = *cache;
+    if (previous && previous->layout != binding->result.layout)
+    {
+        previous = NULL;
+    }
+    AtomStatus status = invoke(vm, binding, argc, argv, out, previous);
+    if (status == ATOM_OK)
+    {
+        *cache = (Packed *)out->as.object;
+    }
+    return status;
 }

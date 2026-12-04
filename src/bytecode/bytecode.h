@@ -35,6 +35,7 @@ enum
 {
     PLAN_BORROW_RECORD = 1,
     PLAN_SMALL_DICT = 2,
+    PLAN_REUSE_FFI_RECORD = 8,
 #ifdef ATOM_TEST_FUSION
     PLAN_TEST_READ_PAIR = 4
 #endif

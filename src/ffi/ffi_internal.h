@@ -44,6 +44,7 @@ typedef struct
     Library *library;
     void (*address)(void);
     NativeType result;
+    bool reusable_record;
     NativeType args[];
 } NativeBinding;
 
@@ -64,6 +65,13 @@ void native_callback_release(NativeCallback *callback);
 AtomStatus ffi_module(AtomVM *vm);
 AtomStatus native_extension_init(AtomVM *vm, Library *library, void *address);
 AtomStatus native_type(AtomVM *vm, AtomValue spec, bool result, NativeType *out);
+AtomStatus ffi_record_call(AtomVM *vm,
+                           AtomNative native,
+                           void *ctx,
+                           size_t argc,
+                           const AtomValue *argv,
+                           AtomValue *out,
+                           Packed **cache);
 AtomStatus native_call(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv, AtomValue *out);
 AtomStatus native_pointer(void *address, AtomValue owner, bool owns, PackedStorage *storage, AtomValue *out);
 AtomStatus native_pointer_address(AtomVM *vm, AtomValue input, void **address);

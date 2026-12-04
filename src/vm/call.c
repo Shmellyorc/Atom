@@ -233,12 +233,9 @@ static AtomStatus run_frame(AtomVM *vm,
     return status;
 }
 
-AtomStatus vm_execute(AtomVM *vm, AtomValue value, size_t argc, const AtomValue *args, AtomValue *out)
+static AtomStatus
+execute(AtomVM *vm, const Function *func, size_t argc, const AtomValue *args, AtomValue *out, Packed **cache)
 {
-    if (value.type != ATOM_FUNCTION)
-    {
-        return vm_fail(vm, ATOM_RUNTIME_ERROR, NULL, (Location){ 0 }, "cannot call %s", value_name(value));
-    }
     if (vm->depth >= vm->config.call_limit)
     {
         return vm_fail(vm, ATOM_LIMIT, NULL, (Location){ 0 }, "call depth limit exceeded");
@@ -247,7 +244,6 @@ AtomStatus vm_execute(AtomVM *vm, AtomValue value, size_t argc, const AtomValue 
     {
         return vm_stack_error(vm);
     }
-    Function *func = (Function *)value.as.object;
     if (func->target.type == ATOM_FUNCTION)
     {
         return vm_execute_bound(vm, func, argc, args, out);
@@ -258,7 +254,14 @@ AtomStatus vm_execute(AtomVM *vm, AtomValue value, size_t argc, const AtomValue 
     {
         *out = atom_null();
         ++vm->yield_barrier;
-        status = func->native(vm, func->context, argc, args, out);
+        if (cache && vm->ffi_record_call)
+        {
+            status = vm->ffi_record_call(vm, func->native, func->context, argc, args, out, cache);
+        }
+        else
+        {
+            status = func->native(vm, func->context, argc, args, out);
+        }
         --vm->yield_barrier;
     }
     else
@@ -267,6 +270,25 @@ AtomStatus vm_execute(AtomVM *vm, AtomValue value, size_t argc, const AtomValue 
     }
     --vm->depth;
     return status;
+}
+
+AtomStatus vm_execute(AtomVM *vm, AtomValue value, size_t argc, const AtomValue *args, AtomValue *out)
+{
+    if (value.type != ATOM_FUNCTION)
+    {
+        return vm_fail(vm, ATOM_RUNTIME_ERROR, NULL, (Location){ 0 }, "cannot call %s", value_name(value));
+    }
+    return execute(vm, (const Function *)value.as.object, argc, args, out, NULL);
+}
+
+AtomStatus vm_execute_record(
+    AtomVM *vm, AtomValue value, size_t argc, const AtomValue *args, AtomValue *out, Packed **cache)
+{
+    if (value.type != ATOM_FUNCTION)
+    {
+        return vm_execute(vm, value, argc, args, out);
+    }
+    return execute(vm, (const Function *)value.as.object, argc, args, out, cache);
 }
 
 AtomStatus vm_program(AtomVM *vm, const ProgramData *data, AtomValue exports, AtomValue *out)

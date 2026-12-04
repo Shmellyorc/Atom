@@ -71,6 +71,28 @@ FIXTURE_EXPORT Pair pair_add(Pair a, Pair b)
     return (Pair){ a.api + b.api, a.value + b.value };
 }
 
+typedef struct
+{
+    float x, y, width, height;
+} Rectangle;
+
+typedef struct
+{
+    uint8_t red, green, blue, alpha;
+} Color;
+
+FIXTURE_EXPORT Rectangle move_rectangle(Rectangle value, float offset)
+{
+    value.x += offset;
+    return value;
+}
+
+FIXTURE_EXPORT Color set_alpha(Color value, uint8_t alpha)
+{
+    value.alpha = alpha;
+    return value;
+}
+
 FIXTURE_EXPORT void set_output(uint32_t *out)
 {
     *out = UINT32_C(0xcafebabe);

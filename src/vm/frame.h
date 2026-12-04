@@ -13,7 +13,7 @@ struct Frame
     AtomValue *regs;
     Cell *cells;
     Iterator *iterators;
-    Packed *borrowed_record;
+    Packed *temporary_record; // A borrowed iterator item or a reusable FFI result.
     size_t pc, current;
     uint32_t coroutine_depth;
     uint32_t local_handlers[8], *handlers;
@@ -25,6 +25,8 @@ struct Frame
     bool has_pending, done;
 };
 
+AtomStatus vm_execute_record(
+    AtomVM *vm, AtomValue value, size_t argc, const AtomValue *args, AtomValue *out, Packed **cache);
 AtomStatus vm_closure(Frame *frame, unsigned index, AtomValue *out);
 AtomStatus vm_method(AtomVM *vm, AtomValue *callee, AtomValue key, AtomValue *receiver);
 AtomStatus

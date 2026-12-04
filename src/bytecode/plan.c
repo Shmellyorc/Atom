@@ -11,7 +11,7 @@ typedef struct
 {
     uint16_t *seen, visit;
     size_t remaining;
-} CursorFlow;
+} RecordFlow;
 
 static Registers registers(Word word)
 {
@@ -255,8 +255,8 @@ static bool cursor_body(
     return used;
 }
 
-// After an iteration, follow each remaining alias until it is overwritten or its frame is discarded.
-static bool cursor_dead(const Prototype *function, CursorFlow *flow, size_t start, unsigned slot)
+// Follow an alias until it is overwritten or its frame is discarded.
+static bool record_alias_dead(const Prototype *function, RecordFlow *flow, size_t start, unsigned slot)
 {
     if (flow->visit == UINT16_MAX)
     {
@@ -290,13 +290,14 @@ static bool cursor_dead(const Prototype *function, CursorFlow *flow, size_t star
             }
             if (op == OP_NEXT || op == OP_NEXT_VALUE)
             {
-                if (slot == a || (op == OP_NEXT && (slot == c || slot == c + 1)))
+                if (slot == a)
                 {
                     break;
                 }
-                // NEXT_VALUE preserves its previous item on the exhaustion edge.
-                if (slot == c && op == OP_NEXT_VALUE && pc < function->length &&
-                    op_of(function->code[pc]) == OP_JFALSE && a_of(function->code[pc]) == a)
+                // The iterator's output registers retain their values on exhaustion.
+                bool output = slot == c || (op == OP_NEXT && slot == c + 1);
+                if (output && pc < function->length && op_of(function->code[pc]) == OP_JFALSE &&
+                    a_of(function->code[pc]) == a)
                 {
                     pc = x_of(function->code[pc]);
                 }
@@ -349,7 +350,7 @@ static bool cursor_dead(const Prototype *function, CursorFlow *flow, size_t star
     return true;
 }
 
-static bool borrow_loop(const Prototype *function, const uint8_t *entries, CursorFlow *flow, size_t start)
+static bool borrow_loop(const Prototype *function, const uint8_t *entries, RecordFlow *flow, size_t start)
 {
     size_t end;
     if (!native_iterator_loop(function, start, &end) || end - start > 128 || entries[start + 1] ||
@@ -370,7 +371,52 @@ static bool borrow_loop(const Prototype *function, const uint8_t *entries, Curso
     }
     for (unsigned slot = 0; slot < function->registers; ++slot)
     {
-        if (aliases[slot] && !cursor_dead(function, flow, start, slot))
+        if (aliases[slot] && !record_alias_dead(function, flow, start, slot))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A single scratch record can be reused only after every prior alias is dead.
+static bool reusable_result(const Prototype *function, const uint8_t *entries, RecordFlow *flow, size_t start)
+{
+    bool aliases[UINT8_MAX + 1] = { 0 };
+    aliases[a_of(function->code[start])] = true;
+    bool field_read = false;
+    size_t pc = start + 1;
+    for (; pc < function->length && pc - start <= 24; ++pc)
+    {
+        Word word = function->code[pc];
+        Op op = op_of(word);
+        Registers use = registers(word);
+        if ((entries[pc] & NATIVE_BRANCH) || !use.body)
+        {
+            break;
+        }
+        bool copy = op == OP_MOVE || op == OP_READ;
+        bool member = op == OP_MEMBER;
+        for (unsigned i = 0; i < use.count; ++i)
+        {
+            if (aliases[use.inputs[i]])
+            {
+                if (i != 0 || (!copy && !member))
+                {
+                    return false;
+                }
+                field_read |= member;
+            }
+        }
+        aliases[use.output] = copy && aliases[b_of(word)];
+    }
+    if (!field_read)
+    {
+        return false;
+    }
+    for (unsigned i = 0; i < function->registers; ++i)
+    {
+        if (aliases[i] && !record_alias_dead(function, flow, pc, i))
         {
             return false;
         }
@@ -421,16 +467,23 @@ static bool small_dictionary(const Prototype *function, size_t start)
 void bytecode_plan(Prototype *function)
 {
     bool dictionaries = false, loops = false, catches = false;
+    bool calls = false, backward_jump = false;
     for (size_t pc = 0; pc < function->length; ++pc)
     {
         Op op = op_of(function->code[pc]);
         dictionaries |= op == OP_DICT;
         loops |= op == OP_NEXT || op == OP_NEXT_VALUE;
         catches |= op == OP_TRY;
+        calls |= op == OP_CALL || op == OP_CALL_METHOD;
+        backward_jump |= op >= OP_JUMP && op <= OP_JSET && x_of(function->code[pc]) <= pc;
     }
+    bool record_results = !catches && calls && backward_jump;
+#ifndef ATOM_WITH_FFI
+    record_results = false;
+#endif
     // An exception handler could observe registers from any instruction in the body.
     loops &= !catches;
-    if (!dictionaries && !loops)
+    if (!dictionaries && !loops && !record_results)
     {
         return;
     }
@@ -439,14 +492,14 @@ void bytecode_plan(Prototype *function)
     {
         return;
     }
-    uint8_t *entries = loops ? native_entry_points(function) : NULL;
+    uint8_t *entries = loops || record_results ? native_entry_points(function) : NULL;
     size_t seen_size = function->length * sizeof(uint16_t);
-    CursorFlow flow = { .seen = entries ? mem_atomic(seen_size) : NULL, .remaining = function->length * 8 };
+    RecordFlow flow = { .seen = entries ? mem_atomic(seen_size) : NULL, .remaining = function->length * 8 };
     if (flow.seen)
     {
         memset(flow.seen, 0, seen_size);
     }
-    bool useful = false;
+    bool useful = false, borrow = false;
     for (size_t pc = 0; pc < function->length; ++pc)
     {
         Op op = op_of(function->code[pc]);
@@ -455,13 +508,27 @@ void bytecode_plan(Prototype *function)
         {
             flags = PLAN_SMALL_DICT;
         }
-        else if (flow.seen && flow.remaining && (op == OP_NEXT || op == OP_NEXT_VALUE) &&
+        else if (loops && flow.seen && flow.remaining && (op == OP_NEXT || op == OP_NEXT_VALUE) &&
                  borrow_loop(function, entries, &flow, pc))
         {
             flags = PLAN_BORROW_RECORD;
+            borrow = true;
         }
         plan[pc] = flags;
         useful |= flags != 0;
+    }
+    // Both plans use the same frame slot and may be active only in different functions.
+    if (record_results && !borrow && flow.seen)
+    {
+        for (size_t pc = 0; pc < function->length && flow.remaining; ++pc)
+        {
+            Op op = op_of(function->code[pc]);
+            if ((op == OP_CALL || op == OP_CALL_METHOD) && reusable_result(function, entries, &flow, pc))
+            {
+                plan[pc] |= PLAN_REUSE_FFI_RECORD;
+                useful = true;
+            }
+        }
     }
     mem_free(flow.seen);
     mem_free(entries);

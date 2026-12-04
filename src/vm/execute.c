@@ -80,8 +80,9 @@ static inline AtomStatus tick(AtomVM *vm, Frame *frame, size_t pc)
     return ATOM_OK;
 }
 
-static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, Word instruction)
+static AtomStatus call_registers(AtomVM *vm, Frame *frame, Word instruction)
 {
+    AtomValue *regs = frame->regs;
     unsigned a = a_of(instruction), b = b_of(instruction), argc = c_of(instruction);
     if (regs[b].type == VALUE_UNSET)
     {
@@ -109,7 +110,16 @@ static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, Word instruction)
     }
     else
     {
-        status = vm_execute(vm, regs[b], argc, args, &result);
+        const uint8_t *plan =
+            vm->ffi_record_call && !vm->heap ? frame->function->prototype->instruction_plan : NULL;
+        if (plan && (plan[frame->current] & PLAN_REUSE_FFI_RECORD))
+        {
+            status = vm_execute_record(vm, regs[b], argc, args, &result, &frame->temporary_record);
+        }
+        else
+        {
+            status = vm_execute(vm, regs[b], argc, args, &result);
+        }
     }
     if (status == ATOM_OK)
     {
@@ -197,7 +207,7 @@ static inline AtomStatus advance_iterator(AtomVM *vm, Frame *frame, Word word, b
         if (!single_step && !vm->heap && plan && iterator->iterable.type == ATOM_PACKED &&
             (plan[frame->current] & PLAN_BORROW_RECORD))
         {
-            cursor = &frame->borrowed_record;
+            cursor = &frame->temporary_record;
         }
         status = iterator_next_generic(vm, iterator, key, value, &more, cursor);
         if (cursor && *cursor && !more)
@@ -360,7 +370,7 @@ VM_CASE(CLOSURE)
     VM_NEXT();
 VM_CASE(CALL)
 VM_CASE(CALL_METHOD)
-    status = call_registers(vm, r, word);
+    status = call_registers(vm, frame, word);
     VM_NEXT();
 VM_CASE(CALL_LIST)
     REQUIRE(B);
@@ -825,7 +835,7 @@ int atom_native_call(AtomNativeFrame *native, unsigned pc)
         return -1 - (int)status;
     }
     Word word = frame->function->prototype->code[pc];
-    status = call_registers(vm, frame->regs, word);
+    status = call_registers(vm, frame, word);
     native->accounting = vm->profile.enabled || vm->config.instruction_limit != 0;
     if (status == ATOM_SUSPENDED)
     {

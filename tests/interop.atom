@@ -12,6 +12,50 @@ a.value = 100
 r = library.pair_add(a, a)
 assert(r.api == 20 and r.value == 200)
 
+func record_lifetimes(original):
+    total = 0
+    for i in 0..128:
+        original.value = i
+        current = library.pair_add(original, original)
+        total += current.value
+    assert(total == 16256)
+
+    prior = []
+    for i in 0..128:
+        original.value = i
+        first = library.pair_add(original, original)
+        second = library.pair_add(original, first)
+        assert(first.value == i * 2 and second.value == i * 3)
+        add(prior, first)
+    for i in 0..128:
+        assert(prior[i].value == i * 2)
+
+record_lifetimes(a)
+assert(r.api == 20 and r.value == 200)
+a.value = 100
+
+rectangle = { x = f32, y = f32, width = f32, height = f32 }
+color = { red = u8, green = u8, blue = u8, alpha = u8 }
+ffi.bind(library, 'move_rectangle', [rectangle, f32], rectangle)
+ffi.bind(library, 'set_alpha', [color, u8], color)
+
+func rectangle_results(input):
+    total = 0
+    for i in 0..128:
+        output = library.move_rectangle(input, convert(f32, i))
+        total += output.x
+    return total
+
+func color_results(input):
+    total = 0
+    for i in 0..128:
+        output = library.set_alpha(input, convert(u8, i))
+        total += output.alpha
+    return total
+
+assert(rectangle_results(create(rectangle)) == 8128.0)
+assert(color_results(create(color)) == 8128)
+
 ffi.bind(library, 'set_output', [ptr], void)
 assert(type(ffi.symbol(library, 'set_output')) == ptr)
 owned = ffi.alloc(4)
