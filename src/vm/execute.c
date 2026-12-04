@@ -1,4 +1,5 @@
 #include "frame.h"
+#include "bytecode/native_flow.h"
 #include "task/coroutine.h"
 #ifdef ATOM_WITH_JIT
 #include "jit/jit.h"
@@ -913,15 +914,10 @@ int atom_native_binding(AtomNativeFrame *native, unsigned pc)
         return -1 - (int)status;
     }
 
-    Word instruction = frame->function->prototype->code[pc];
-    Op opcode = op_of(instruction);
-    bool store = opcode == OP_LOCAL_SET || opcode == OP_UP_SET;
-    bool captured = opcode == OP_UP_GET || opcode == OP_UP_SET;
-    unsigned cell_index = store ? a_of(instruction) : b_of(instruction);
-    unsigned reg_index = store ? b_of(instruction) : a_of(instruction);
-    Cell *cell = captured ? frame->function->captures[cell_index] : &frame->cells[cell_index];
-    AtomValue *reg = &frame->regs[reg_index];
-    status = store ? read_value(vm, *reg, &cell->value) : read_value(vm, cell->value, reg);
+    NativeBinding binding = native_binding_operands(frame->function->prototype->code[pc]);
+    Cell *cell = binding.captured ? frame->function->captures[binding.cell] : &frame->cells[binding.cell];
+    AtomValue *reg = &frame->regs[binding.reg];
+    status = binding.load ? read_value(vm, cell->value, reg) : read_value(vm, *reg, &cell->value);
 
     if (status != ATOM_OK)
     {
@@ -929,6 +925,19 @@ int atom_native_binding(AtomNativeFrame *native, unsigned pc)
     }
 
     return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
+}
+
+int atom_native_entry_state(AtomNativeFrame *native,
+                            AtomNativeEntryValues *values,
+                            AtomNativeBindings *bindings)
+{
+    Frame *frame = native->frame;
+    *values = (AtomNativeEntryValues){ frame->regs, frame->function->prototype->constants };
+    if (bindings)
+    {
+        *bindings = (AtomNativeBindings){ frame->cells, frame->function->captures };
+    }
+    return (int)frame->pc;
 }
 
 int atom_native_tick(AtomNativeFrame *native, unsigned pc)

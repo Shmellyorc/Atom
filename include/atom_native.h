@@ -27,6 +27,26 @@ typedef struct AtomNativeFrame
 } AtomNativeFrame;
 typedef int (*AtomNativeEntry)(AtomNativeFrame *);
 
+typedef struct
+{
+    AtomValue value;
+} AtomNativeCell;
+
+typedef struct
+{
+    AtomValue *registers;
+    const AtomValue *constants;
+} AtomNativeEntryValues;
+
+typedef struct
+{
+    AtomNativeCell *locals;
+    AtomNativeCell *const *captures;
+} AtomNativeBindings;
+
+/* Returns the current bytecode position. Bindings are optional. The pointers are valid for this entry. */
+ATOM_API int
+atom_native_entry_state(AtomNativeFrame *frame, AtomNativeEntryValues *values, AtomNativeBindings *bindings);
 ATOM_API int atom_native_step(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_call(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_access(AtomNativeFrame *frame, unsigned pc);

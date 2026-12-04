@@ -45,10 +45,7 @@ typedef struct
 {
     int64_t start, end;
 } Range;
-typedef struct
-{
-    AtomValue value;
-} Cell;
+typedef AtomNativeCell Cell;
 
 typedef struct ProgramData ProgramData;
 typedef struct Prototype Prototype;

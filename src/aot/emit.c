@@ -63,6 +63,34 @@ static void fallback(Output *out, size_t pc, size_t length)
     runtime_step(out, pc, length, "atom_native_step");
 }
 
+static void binding_instruction(Output *out, const Prototype *function, size_t pc)
+{
+    if (pc + 1 < function->length)
+    {
+        NativeBinding binding = native_binding_operands(function->code[pc]);
+        LINE(out,
+             "    {\n        AtomValue *cell = &bindings.%s[%u]%svalue;\n"
+             "        AtomValue *reg = &r[%u];\n"
+             "        if ((unsigned)%s->type != ATOM_NATIVE_UNSET) {\n"
+             "            next = atom_native_tick(f, %zu);\n"
+             "            if (next < 0) return next;\n"
+             "            *%s = *%s;\n"
+             "            goto l%zu;\n"
+             "        }\n"
+             "    }\n",
+             binding.captured ? "captures" : "locals",
+             binding.cell,
+             binding.captured ? "->" : ".",
+             binding.reg,
+             binding.load ? "cell" : "reg",
+             pc,
+             binding.load ? "reg" : "cell",
+             binding.load ? "cell" : "reg",
+             pc + 1);
+    }
+    runtime_step(out, pc, function->length, "atom_native_binding");
+}
+
 static void integer_guard(Output *out, const NativeFlow *flow, unsigned left, unsigned right, bool shift)
 {
     LINE(out, "    ");
@@ -122,7 +150,7 @@ instruction(Output *out, const Prototype *f, size_t pc, const AtomValue *hints, 
     case OP_LOCAL_SET:
     case OP_UP_GET:
     case OP_UP_SET:
-        runtime_step(out, pc, f->length, "atom_native_binding");
+        binding_instruction(out, f, pc);
         break;
     case OP_GET:
     case OP_MEMBER:
@@ -467,6 +495,35 @@ bool atom_visit_file_imports(const AtomProgram *program, AtomImportVisitor visit
     return true;
 }
 
+static bool has_binding_instructions(const Prototype *function)
+{
+    for (size_t pc = 0; pc + 1 < function->length; ++pc)
+    {
+        Op op = op_of(function->code[pc]);
+        if (op >= OP_LOCAL_GET && op <= OP_UP_SET)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void emit_entry_state(Output *out, const Prototype *function)
+{
+    bool bindings = has_binding_instructions(function);
+    if (bindings)
+    {
+        LINE(out, "    AtomNativeBindings bindings;\n");
+    }
+    LINE(out,
+         "    AtomNativeEntryValues values;\n"
+         "    int next = atom_native_entry_state(f, &values, %s);\n"
+         "    AtomValue *r = values.registers;\n"
+         "    const AtomValue *constants = values.constants;\n"
+         "    (void)r;\n    (void)constants;\n    goto resume;\n",
+         bindings ? "&bindings" : "NULL");
+}
+
 static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t index, unsigned part)
 {
     const char *linkage = part ? "" : "static ";
@@ -490,13 +547,8 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
         {
             return ATOM_NO_MEMORY;
         }
-        LINE(out,
-             "\nstatic int function_%zu_%zu(AtomNativeFrame *f)\n{\n"
-             "    AtomValue *r = atom_native_registers(f);\n"
-             "    const AtomValue *constants = atom_native_constants(f);\n"
-             "    (void)r;\n    (void)constants;\n    int next = atom_native_pc(f);\n    goto resume;\n",
-             index,
-             i);
+        LINE(out, "\nstatic int function_%zu_%zu(AtomNativeFrame *f)\n{\n", index, i);
+        emit_entry_state(out, f);
         // Earlier literals provide speculative types. The generated loop checks the actual values.
         AtomValue hints[256] = { 0 };
         NativeFlow flow = { 0 };

@@ -14,6 +14,22 @@ typedef struct
     AtomType register_types[UINT8_MAX + 1];
 } NativeFlow;
 
+typedef struct
+{
+    unsigned cell, reg;
+    bool load, captured;
+} NativeBinding;
+
+static inline NativeBinding native_binding_operands(Word word)
+{
+    Op op = op_of(word);
+    bool load = op == OP_LOCAL_GET || op == OP_UP_GET;
+    return (NativeBinding){ .cell = load ? b_of(word) : a_of(word),
+                            .reg = load ? a_of(word) : b_of(word),
+                            .load = load,
+                            .captured = op == OP_UP_GET || op == OP_UP_SET };
+}
+
 uint8_t *native_entry_points(const Prototype *code);
 bool native_iterator_loop(const Prototype *code, size_t start, size_t *end);
 void native_flow_step(NativeFlow *flow, const Prototype *code, Word instruction);

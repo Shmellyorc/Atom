@@ -168,28 +168,28 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         }
         else if (i + 1 < code->length && op >= OP_LOCAL_GET && op <= OP_UP_SET)
         {
-            bool load = op == OP_LOCAL_GET || op == OP_UP_GET;
-            unsigned slot = load ? b : a;
-            if (op == OP_LOCAL_GET || op == OP_LOCAL_SET)
-            {
-                INS(MOV, ptr, MEM(active, offsetof(Frame, cells), U64));
-                INS(ADD, ptr, ptr, IMM(slot * sizeof(Cell)));
-            }
-            else
+            NativeBinding binding = native_binding_operands(word);
+            if (binding.captured)
             {
                 INS(MOV, ptr, MEM(active, offsetof(Frame, function), U64));
-                INS(MOV, ptr, MEM(pointer, offsetof(Function, captures) + slot * sizeof(Cell *), U64));
-            }
-            MIR_op_t type = load ? MEM(pointer, offsetof(Cell, value.type), U32) : REG_FIELD(b, type, U32);
-            INS(BEQ, slow_path, type, IMM(VALUE_UNSET));
-            ACCOUNT();
-            if (load)
-            {
-                COPY_VALUE(registers, a * sizeof(AtomValue), pointer, offsetof(Cell, value));
+                INS(MOV, ptr, MEM(pointer, offsetof(Function, captures) + binding.cell * sizeof(Cell *), U64));
             }
             else
             {
-                COPY_VALUE(pointer, offsetof(Cell, value), registers, b * sizeof(AtomValue));
+                INS(MOV, ptr, MEM(active, offsetof(Frame, cells), U64));
+                INS(ADD, ptr, ptr, IMM(binding.cell * sizeof(Cell)));
+            }
+            MIR_op_t type = binding.load ? MEM(pointer, offsetof(Cell, value.type), U32)
+                                         : REG_FIELD(binding.reg, type, U32);
+            INS(BEQ, slow_path, type, IMM(VALUE_UNSET));
+            ACCOUNT();
+            if (binding.load)
+            {
+                COPY_VALUE(registers, binding.reg * sizeof(AtomValue), pointer, offsetof(Cell, value));
+            }
+            else
+            {
+                COPY_VALUE(pointer, offsetof(Cell, value), registers, binding.reg * sizeof(AtomValue));
             }
             INS(JMP, branches[i + 2]);
         }
