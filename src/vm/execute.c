@@ -80,9 +80,17 @@ static inline AtomStatus tick(AtomVM *vm, Frame *frame, size_t pc)
     return ATOM_OK;
 }
 
-static AtomStatus call_registers(AtomVM *vm, Frame *frame, Word instruction)
+static inline Packed **ffi_result_cache(AtomVM *vm, Frame *frame, const Prototype *proto, size_t pc)
 {
-    AtomValue *regs = frame->regs;
+    if (reuse_ffi_record_at(proto, pc) && vm->ffi_record_call && !vm->heap)
+    {
+        return &frame->temporary_record;
+    }
+    return NULL;
+}
+
+static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, Word instruction, Packed **cache)
+{
     unsigned a = a_of(instruction), b = b_of(instruction), argc = c_of(instruction);
     if (regs[b].type == VALUE_UNSET)
     {
@@ -108,18 +116,13 @@ static AtomStatus call_registers(AtomVM *vm, Frame *frame, Word instruction)
         regs[b] = regs[a];
         status = vm_execute_method(vm, target, argc + 1, regs + b, &result);
     }
+    else if (cache)
+    {
+        status = vm_execute_record(vm, regs[b], argc, args, &result, cache);
+    }
     else
     {
-        const uint8_t *plan =
-            vm->ffi_record_call && !vm->heap ? frame->function->prototype->instruction_plan : NULL;
-        if (plan && (plan[frame->current] & PLAN_REUSE_FFI_RECORD))
-        {
-            status = vm_execute_record(vm, regs[b], argc, args, &result, &frame->temporary_record);
-        }
-        else
-        {
-            status = vm_execute(vm, regs[b], argc, args, &result);
-        }
+        status = vm_execute(vm, regs[b], argc, args, &result);
     }
     if (status == ATOM_OK)
     {
@@ -370,7 +373,7 @@ VM_CASE(CLOSURE)
     VM_NEXT();
 VM_CASE(CALL)
 VM_CASE(CALL_METHOD)
-    status = call_registers(vm, frame, word);
+    status = call_registers(vm, r, word, ffi_result_cache(vm, frame, proto, pc - 1));
     VM_NEXT();
 VM_CASE(CALL_LIST)
     REQUIRE(B);
@@ -821,7 +824,7 @@ int atom_native_step(AtomNativeFrame *native, unsigned pc)
     return (int)native->frame->pc;
 }
 
-int atom_native_call(AtomNativeFrame *native, unsigned pc)
+static inline int native_call_step(AtomNativeFrame *native, unsigned pc, bool reuse)
 {
     AtomVM *vm = native->vm;
     Frame *frame = native->frame;
@@ -834,8 +837,10 @@ int atom_native_call(AtomNativeFrame *native, unsigned pc)
     {
         return -1 - (int)status;
     }
-    Word word = frame->function->prototype->code[pc];
-    status = call_registers(vm, frame, word);
+    const Prototype *proto = frame->function->prototype;
+    Word word = proto->code[pc];
+    Packed **cache = reuse ? ffi_result_cache(vm, frame, proto, pc) : NULL;
+    status = call_registers(vm, frame->regs, word, cache);
     native->accounting = vm->profile.enabled || vm->config.instruction_limit != 0;
     if (status == ATOM_SUSPENDED)
     {
@@ -846,6 +851,16 @@ int atom_native_call(AtomNativeFrame *native, unsigned pc)
         status = vm_accept_error(vm, frame, status);
     }
     return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
+}
+
+int atom_native_call(AtomNativeFrame *native, unsigned pc)
+{
+    return native_call_step(native, pc, true);
+}
+
+int atom_native_call_plain(AtomNativeFrame *native, unsigned pc)
+{
+    return native_call_step(native, pc, false);
 }
 
 int atom_native_access(AtomNativeFrame *native, unsigned pc)

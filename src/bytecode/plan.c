@@ -466,8 +466,9 @@ static bool small_dictionary(const Prototype *function, size_t start)
 
 void bytecode_plan(Prototype *function)
 {
+    function->reuse_ffi_results = false;
     bool dictionaries = false, loops = false, catches = false;
-    bool calls = false, backward_jump = false;
+    bool calls = false, backward_jump = false, reads_member = false;
     for (size_t pc = 0; pc < function->length; ++pc)
     {
         Op op = op_of(function->code[pc]);
@@ -475,9 +476,10 @@ void bytecode_plan(Prototype *function)
         loops |= op == OP_NEXT || op == OP_NEXT_VALUE;
         catches |= op == OP_TRY;
         calls |= op == OP_CALL || op == OP_CALL_METHOD;
+        reads_member |= op == OP_MEMBER;
         backward_jump |= op >= OP_JUMP && op <= OP_JSET && x_of(function->code[pc]) <= pc;
     }
-    bool record_results = !catches && calls && backward_jump;
+    bool record_results = !catches && calls && backward_jump && reads_member;
 #ifndef ATOM_WITH_FFI
     record_results = false;
 #endif
@@ -499,7 +501,7 @@ void bytecode_plan(Prototype *function)
     {
         memset(flow.seen, 0, seen_size);
     }
-    bool useful = false, borrow = false;
+    bool useful = false, borrow = false, reuse = false;
     for (size_t pc = 0; pc < function->length; ++pc)
     {
         Op op = op_of(function->code[pc]);
@@ -526,6 +528,7 @@ void bytecode_plan(Prototype *function)
             if ((op == OP_CALL || op == OP_CALL_METHOD) && reusable_result(function, entries, &flow, pc))
             {
                 plan[pc] |= PLAN_REUSE_FFI_RECORD;
+                reuse = true;
                 useful = true;
             }
         }
@@ -535,6 +538,7 @@ void bytecode_plan(Prototype *function)
     if (useful)
     {
         function->instruction_plan = plan;
+        function->reuse_ffi_results = reuse;
     }
     else
     {

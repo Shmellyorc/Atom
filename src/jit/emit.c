@@ -20,7 +20,8 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         MIR_new_proto(context, "frame_step", 1, &result_type, 2, MIR_T_P, "frame", MIR_T_U32, "pc");
     MIR_item_t step = MIR_new_import(context, "atom_next");
     MIR_item_t tick = MIR_new_import(context, "atom_tick");
-    MIR_item_t call = MIR_new_import(context, "atom_call");
+    MIR_item_t call_plain = MIR_new_import(context, "atom_call_plain");
+    MIR_item_t call = code->reuse_ffi_results ? MIR_new_import(context, "atom_call") : NULL;
     MIR_item_t access = MIR_new_import(context, "atom_access");
     MIR_item_t iterate = MIR_new_import(context, "atom_iterate");
     MIR_item_t pair = MIR_new_import(context, "atom_record_pair");
@@ -144,7 +145,8 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         }
         if (op == OP_CALL || op == OP_CALL_METHOD)
         {
-            APPEND(MIR_new_call_insn(context, 5, REF(step_proto), REF(call), next, frame, IMM(i)));
+            MIR_item_t entry = reuse_ffi_record_at(code, i) ? call : call_plain;
+            APPEND(MIR_new_call_insn(context, 5, REF(step_proto), REF(entry), next, frame, IMM(i)));
             if (i + 1 < code->length)
             {
                 INS(BEQ, branches[i + 2], next, IMM(i + 1));

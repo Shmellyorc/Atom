@@ -144,7 +144,8 @@ instruction(Output *out, const Prototype *f, size_t pc, const AtomValue *hints, 
         break;
     case OP_CALL:
     case OP_CALL_METHOD:
-        runtime_step(out, pc, f->length, "atom_native_call");
+        runtime_step(
+            out, pc, f->length, reuse_ffi_record_at(f, pc) ? "atom_native_call" : "atom_native_call_plain");
         break;
     case OP_LOCAL_GET:
     case OP_LOCAL_SET:

@@ -67,11 +67,13 @@ static bool jit_initialize(struct Jit *state)
     MIR_gen_set_optimize_level(state->context, 1);
     const Step step = atom_native_step, tick = atom_native_tick, call = atom_native_call;
     const Step access = atom_native_access, iterate = atom_native_iterate;
+    const Step call_plain = atom_native_call_plain;
     const RecordPair pair = atom_native_record_pair;
     const PackedSpan span = packed_f64_span;
     register_external(state->context, "atom_next", &step);
     register_external(state->context, "atom_tick", &tick);
     register_external(state->context, "atom_call", &call);
+    register_external(state->context, "atom_call_plain", &call_plain);
     register_external(state->context, "atom_access", &access);
     register_external(state->context, "atom_iterate", &iterate);
     register_external(state->context, "atom_record_pair", &pair);

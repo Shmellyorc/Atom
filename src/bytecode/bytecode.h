@@ -104,6 +104,7 @@ struct Prototype
     uint8_t registers, parameters, required, cells, capture_count, iterators;
     bool variadic, receiver, stack_frame_safe;
     uint8_t stack_call_capture; // One-based capture slot for a guarded recursive call.
+    bool reuse_ffi_results;
     uint8_t *parameter_cells;
     Word *code;
     const uint8_t *instruction_plan;
@@ -113,6 +114,11 @@ struct Prototype
     size_t constant_count, constant_capacity;
     Capture *captures;
 };
+
+static inline bool reuse_ffi_record_at(const Prototype *function, size_t pc)
+{
+    return function->reuse_ffi_results && (function->instruction_plan[pc] & PLAN_REUSE_FFI_RECORD);
+}
 
 struct ProgramData
 {
