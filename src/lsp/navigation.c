@@ -209,7 +209,7 @@ Value *navigation(Request *req, const char *method)
     if (highlight) docs[count++] = req->doc;
     else if (exported) {
         count = req->server->doc_count;
-        memcpy(docs, req->server->docs, count * sizeof(*docs));
+        if (count) memcpy(docs, req->server->docs, count * sizeof(*docs));
     } else docs[count++] = target.doc;
     for (size_t i = 0; i < count && !unchanged; ++i) {
         if (cancelled(req->server, req->id)) break;
@@ -337,9 +337,9 @@ Value *workspace_symbols(Request *req)
 {
     Value *out = array(req->reply);
     const char *query = field(req->params, "query");
-    if (!query) return out;
-    Document *docs[LSP_MAX_DOCUMENTS];
     size_t count = req->server->doc_count;
+    if (!query || !count) return out;
+    Document *docs[LSP_MAX_DOCUMENTS];
     memcpy(docs, req->server->docs, count * sizeof(*docs));
     for (size_t i = 0; i < count && yyjson_mut_arr_size(out) < 500; ++i) {
         if (cancelled(req->server, req->id)) break;
