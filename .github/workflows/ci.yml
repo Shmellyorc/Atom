@@ -97,6 +97,15 @@ jobs:
         shell: msys2 {0}
         run: bash .github/scripts/conformance.sh
 
+      - name: Verify benchmark checksums
+        if: matrix.runner == 'ubuntu-24.04' && matrix.config == 'Release'
+        shell: bash
+        run: |
+          cmake --install build-ci --prefix "$RUNNER_TEMP/benchmark-sdk"
+          python3 benchmarks/run.py --atom "$RUNNER_TEMP/benchmark-sdk/bin/atom" \
+            --output "$RUNNER_TEMP/benchmarks" --samples 1 --size 64 \
+            --warmup-runs 1 --steady-runs 1 --target-ms 0
+
       - name: Set up Node.js for editor packaging
         if: matrix.runner == 'ubuntu-24.04' && matrix.config == 'Release'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

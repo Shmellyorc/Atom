@@ -1,0 +1,70 @@
+use binary
+
+func scalar_array(kind, size, seed):
+    values = create(kind, size)
+    for i in 0..size:
+        values[i] = (i + seed) % 101
+    for i in 0..size:
+        index = (i * 13 + seed) % size
+        values[index] = (values[index] + 1) % 101
+    total = 0
+    for value in values:
+        total += value
+    return total
+
+export func packed_i8(size, seed):
+    return scalar_array(i8, size, seed)
+
+export func packed_i32(size, seed):
+    return scalar_array(i32, size, seed)
+
+export func packed_i64(size, seed):
+    return scalar_array(i64, size, seed)
+
+func float_array(kind, size, seed):
+    samples = create(kind, size)
+    for i in 0..size:
+        samples[i] = ((i + seed) % 101) * 0.25
+    total = 0.0
+    for i in 0..size:
+        index = (i * 13 + seed) % size
+        samples[index] += 0.5
+        total += samples[index]
+    for value in samples:
+        total += value
+    return convert(i64, total * 4)
+
+export func packed_f32(size, seed):
+    return float_array(f32, size, seed)
+
+export func packed_f64(size, seed):
+    return float_array(f64, size, seed)
+
+export func packed_records(size, seed):
+    vector = binary.layout({x = f64, y = f64})
+    particles = create(binary.layout({position = vector, velocity = vector}), size)
+    for i, particle in particles:
+        particle.position.x = (i + seed) % 127
+        particle.position.y = i % 23
+        particle.velocity.x = 0.5
+        particle.velocity.y = 1.25
+    for frame in 0..8:
+        for particle in particles:
+            particle.position.x += particle.velocity.x
+            particle.position.y += particle.velocity.y
+    view = particles[0..size]
+    duplicate = copy(view)
+    total = 0.0
+    for particle in duplicate:
+        total += particle.position.x + particle.position.y
+    return convert(i64, total * 4)
+
+export func packed_bulk(size, seed):
+    data = create(u8, size)
+    for i in 0..size:
+        data[i] = (i + seed) % 251
+    joined = binary.unhex(binary.hex(data))
+    total = 0
+    for value in joined:
+        total += value
+    return total + count(joined)

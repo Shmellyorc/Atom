@@ -1,0 +1,96 @@
+use os
+use task
+
+func sequence(size, seed):
+    for i in 0..size:
+        yield (i + seed) % 251
+    return seed
+
+export func coroutine_create(size, seed):
+    routines = []
+    for i in 0..size:
+        add(routines, create(coroutine, sequence, 1, i + seed))
+    return count(routines) + task.resume(routines[size - 1])
+
+export func coroutine_resume(size, seed):
+    source = create(coroutine, sequence, size, seed)
+    total = 0
+    for i in 0..size:
+        total += task.resume(source)
+    return total + task.resume(source)
+
+export func coroutine_switch(size, seed):
+    first = create(coroutine, sequence, size, seed)
+    second = create(coroutine, sequence, size, seed + 1)
+    total = 0
+    for i in 0..size:
+        total += task.resume(first) + task.resume(second)
+    return total + task.resume(first) + task.resume(second)
+
+func cancellable(state):
+    try:
+        yield state.value
+    finally:
+        state.cleaned += 1
+
+export func cancellation(size, seed):
+    state = {value = seed, cleaned = 0}
+    total = 0
+    for i in 0..size:
+        routine = create(coroutine, cancellable, state)
+        total += task.resume(routine)
+        task.cancel(routine)
+    return total + state.cleaned
+
+func square(value):
+    return value * value
+
+export func worker_create(size, seed):
+    total = 0
+    for i in 0..(size >> 5):
+        total += task.wait(task.spawn(square, (i + seed) % 251))
+    return total
+
+func send_messages(queue, size, seed):
+    for i in 0..size:
+        task.send(queue, {id = i, score = (i + seed) % 251})
+    task.close(queue)
+    return size
+
+export func channel(size, seed):
+    queue = task.channel(32)
+    worker = task.spawn(send_messages, queue, size, seed)
+    total = 0
+    for i in 0..size:
+        message = task.receive(queue)
+        assert(message.open and message.value.id == i)
+        total += message.value.score
+    assert(not task.receive(queue).open)
+    return total + task.wait(worker)
+
+func sum_chunk(chunk):
+    total = 0
+    for value in chunk:
+        total += value * value
+    return total
+
+export func parallel(size, seed):
+    chunks = []
+    for i in 0..4:
+        chunk = []
+        for j in 0..size:
+            add(chunk, (i * size + j + seed) % 251)
+        add(chunks, chunk)
+    results = task.parallel(chunks, sum_chunk, 4)
+    total = 0
+    for result in results:
+        total += result
+    return total
+
+export func background(size, seed):
+    path = os.args[6]
+    total = seed
+    for i in 0..(size >> 5):
+        job = task.read(path)
+        total += count(task.wait(job))
+    return total

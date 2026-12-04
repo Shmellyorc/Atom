@@ -1,0 +1,128 @@
+use math
+
+func entity(id, seed):
+    return {id = id, x = (id + seed) % 64, y = id % 32, health = 50 + id % 17, kind = id % 3}
+
+export func entities(size, seed):
+    world = []
+    for id in 0..size:
+        add(world, entity(id, seed))
+    for tick in 0..8:
+        for unit in world:
+            if unit.kind == 0:
+                unit.x = (unit.x + tick + 1) % 64
+            elif unit.kind == 1:
+                unit.y = (unit.y + 3) % 32
+            else:
+                unit.health -= 1
+    total = 0
+    for unit in world:
+        total += unit.id + unit.health + unit.x + unit.y * 64
+    return total
+
+export func inventory(size, seed):
+    stock = {}
+    prices = {}
+    keys = []
+    for i in 0..128:
+        sku = 'sku-{i}'
+        add(keys, sku)
+        stock[sku] = 10 + i % 7
+        prices[sku] = 1 + i % 31
+    revenue = 0
+    state = seed
+    for i in 0..(size * 8):
+        state = (state * 25173 + 13849) % 65536
+        sku = keys[(state >> 8) % 128]
+        quantity = stock[sku]
+        if quantity > 0 and state % 7 < 5:
+            stock[sku] = quantity - 1
+            revenue += prices[sku]
+        else:
+            stock[sku] = quantity + 3
+    for sku, quantity in stock:
+        revenue += quantity * prices[sku]
+    return revenue
+
+export func tiles(size, seed):
+    walls = []
+    for i in 0..4096:
+        add(walls, (i * 17 + seed) % 23 == 0)
+    units = []
+    for i in 0..size:
+        add(units, [i % 64, (i + seed) % 64])
+    total = 0
+    for frame in 0..12:
+        for i, unit in units:
+            x = (unit[0] + i % 5 + 1) % 64
+            y = (unit[1] + frame % 3 + 1) % 64
+            if walls[y * 64 + x]:
+                total += 1
+                unit[0] = (unit[0] + 63) % 64
+            else:
+                unit[0] = x
+                unit[1] = y
+    for unit in units:
+        total += unit[0] + unit[1] * 64
+    return total
+
+func visit(queue, seen, grid, next, steps):
+    if not grid[next] and not seen[next]:
+        seen[next] = true
+        add(queue, [next, steps])
+
+func distance(grid, start, goal):
+    seen = []
+    for i in 0..256:
+        add(seen, false)
+    queue = [[start, 0]]
+    seen[start] = true
+    head = 0
+    while head < count(queue):
+        cell = queue[head]
+        head += 1
+        position = cell[0]
+        if position == goal:
+            return cell[1]
+        step = cell[1] + 1
+        if position % 16 > 0:
+            visit(queue, seen, grid, position - 1, step)
+        if position % 16 < 15:
+            visit(queue, seen, grid, position + 1, step)
+        if position >= 16:
+            visit(queue, seen, grid, position - 16, step)
+        if position < 240:
+            visit(queue, seen, grid, position + 16, step)
+    return -1
+
+export func pathfinding(size, seed):
+    grid = []
+    for i in 0..256:
+        add(grid, (i * 17 + seed) % 13 == 0)
+    total = 0
+    for i in 0..(size >> 3):
+        start = (i * 17 + seed) % 256
+        goal = (i * 37 + seed + 89) % 256
+        grid[start] = false
+        grid[goal] = false
+        total += distance(grid, start, goal)
+    return total
+
+func add_score(state, value):
+    state.score += value
+
+func add_bonus(state, value):
+    state.score += value * 2
+
+func update_energy(state, value):
+    state.energy = (state.energy + value * 0.25) * 0.5
+
+export func events(size, seed):
+    state = {score = seed, energy = 0.0}
+    handlers = {score = [add_score, add_bonus], energy = [update_energy, add_score]}
+    names = ['score', 'energy']
+    for i in 0..(size * 8):
+        message = {kind = names[(i + seed) % 2], value = (i * 7 + seed) % 127}
+        for handler in handlers[message.kind]:
+            handler(state, message.value)
+    return state.score + convert(i64, math.floor(state.energy * 1024))

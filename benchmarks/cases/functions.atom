@@ -1,0 +1,91 @@
+func zero():
+    return 3
+
+func one(value):
+    return value * 3 + 1
+
+func other(value):
+    return value * 5 + 2
+
+func many(a, b, c):
+    return a + b * c
+
+export func direct(size, seed):
+    total = 0
+    for i in 0..size:
+        total += many(zero(), one((i + seed) % 251), i % 7)
+    return total
+
+export func indirect(size, seed):
+    calls = [one, other]
+    total = 0
+    for i in 0..size:
+        total += calls[(i + seed) % 2]((i + seed) % 251)
+    return total
+
+func with_default(value, step = 7):
+    return value + step
+
+func variadic(value, ...items):
+    for item in items:
+        value += item
+    return value
+
+export func arguments(size, seed):
+    total = 0
+    for i in 0..size:
+        total += variadic(with_default((i + seed) % 251), i % 5, seed, 3)
+    return total
+
+func recursive_value(depth, seed):
+    if depth == 0:
+        return seed
+    return recursive_value(depth - 1, seed) + depth
+
+export func recursion(size, seed):
+    total = 0
+    for i in 0..size:
+        total += recursive_value((i + seed) % 13, seed)
+    return total
+
+func make_counter(value):
+    func step(delta):
+        value += delta
+        return value
+    return step
+
+export func closure_create(size, seed):
+    counters = []
+    for i in 0..size:
+        add(counters, make_counter(i + seed))
+    return counters[0](1) + counters[size - 1](2) + count(counters)
+
+export func closure_invoke(size, seed):
+    counters = []
+    for i in 0..16:
+        add(counters, make_counter(i + seed))
+    total = 0
+    for i in 0..size:
+        total += counters[i % 16](i % 5 + 1)
+    return total
+
+func advance(self, weight):
+    self.score += weight
+    return self.score
+
+export func methods(size, seed):
+    entity = {score = seed, advance = advance}
+    total = 0
+    for i in 0..size:
+        total += entity.advance(i % 5 + 1)
+    return total
+
+func make_pair(value):
+    return [value, value + 1]
+
+export func return_collection(size, seed):
+    total = 0
+    for i in 0..size:
+        pair = make_pair(i + seed)
+        total += pair[0] + pair[1]
+    return total

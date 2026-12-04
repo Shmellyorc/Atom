@@ -1,0 +1,139 @@
+func update(grid, index, step):
+    grid[index] = (grid[index] + step) % 251
+
+func grid_for(size):
+    grid = []
+    for i in 0..size:
+        add(grid, i % 251)
+    return grid
+
+func score(grid):
+    total = 0
+    for index, value in grid:
+        total += (index % 7 + 1) * value
+    return total
+
+export func small_for(size, seed):
+    grid = grid_for(16)
+    for tick in 0..size:
+        for slot in 0..4:
+            update(grid, (tick + slot * 3) % 16, seed + slot)
+    return score(grid)
+
+export func large_for(size, seed):
+    grid = grid_for(16)
+    for tick in 0..(size * 4):
+        update(grid, (tick * 3 + (tick >> 4) % 16) % 16, seed + tick % 4)
+    return score(grid)
+
+export func nested_for(size, seed):
+    grid = grid_for(64)
+    for row in 0..size:
+        for col in 0..8:
+            index = (row * 8 + col) % 64
+            grid[index] = (grid[index] + row + col + seed) % 251
+    return score(grid)
+
+export func while_loop(size, seed):
+    grid = grid_for(16)
+    index = 0
+    while index < size:
+        position = (index * 3) % 16
+        grid[position] = (grid[position] + index + seed) % 251
+        index += 1
+    return score(grid)
+
+export func nested_while(size, seed):
+    grid = grid_for(64)
+    row = 0
+    while row < size:
+        col = 0
+        while col < 8:
+            index = (row * 8 + col) % 64
+            grid[index] = (grid[index] + row + col + seed) % 251
+            col += 1
+        row += 1
+    return score(grid)
+
+export func range_iter(size, seed):
+    grid = grid_for(16)
+    for index, value in (-seed)..(size - seed):
+        position = index % 16
+        grid[position] = (grid[position] + value + seed) % 251
+    return score(grid)
+
+export func array_iter(size, seed):
+    grid = grid_for(size)
+    for index, value in grid:
+        grid[index] = (value + seed) % 251
+    return score(grid)
+
+export func dict_iter(size, seed):
+    grid = {}
+    for i in 0..size:
+        grid[-i] = i % 251
+    total = 0
+    for index, value in grid:
+        grid[index] = (value + seed) % 251
+        total += ((-index) % 7 + 1) * grid[index]
+    return total
+
+func classify(value):
+    if value < 5:
+        return 2
+    elif value < 10:
+        return 3
+    else:
+        return 7
+
+export func predictable(size, seed):
+    grid = grid_for(16)
+    for i in 0..size:
+        value = ((i >> 11) + seed) % 15
+        grid[i % 16] += classify(value)
+    return score(grid)
+
+export func unpredictable(size, seed):
+    grid = grid_for(16)
+    state = seed
+    for i in 0..size:
+        state = (state * 25173 + 13849) % 65536
+        grid[i % 16] += classify(state % 15)
+    return score(grid)
+
+func scan(values, start, target):
+    for offset in 0..count(values):
+        index = (start + offset) % count(values)
+        if values[index] == target:
+            return index
+    return -1
+
+export func exits(size, seed):
+    values = grid_for(64)
+    total = 0
+    for i in 0..size:
+        if (i + seed) % 5 == 0:
+            continue
+        for candidate in 0..64:
+            if candidate == (i + seed) % 13:
+                total += scan(values, candidate, (i + seed) % 64)
+                break
+    return total
+
+export func mixed_types(size, seed):
+    values = [seed, 'coin', false, {score = seed + 1}, [seed + 2]]
+    total = 0
+    for i in 0..size:
+        value = values[i % 5]
+        kind = type(value)
+        if kind == i64:
+            total += value
+        elif kind == string:
+            total += count(value)
+        elif kind == bool:
+            total += 1
+        elif kind == dict:
+            total += value.score
+        else:
+            total += value[0]
+    return total

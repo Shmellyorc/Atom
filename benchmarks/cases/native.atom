@@ -1,0 +1,75 @@
+use ffi
+use os
+
+export func ffi_scalar(size, seed):
+    library = ffi.load(os.args[5])
+    try:
+        step = ffi.bind(library, 'bench_step', [i64], i64)
+        value = seed
+        for i in 0..size:
+            value = step(value)
+        return value
+    finally:
+        ffi.close(library)
+
+export func ffi_arguments(size, seed):
+    library = ffi.load(os.args[5])
+    try:
+        weighted = ffi.bind(library, 'bench_weighted', [i64, i64, i64, i64], i64)
+        total = 0
+        for i in 0..size:
+            total += weighted(i, seed, i % 7, 3)
+        return total
+    finally:
+        ffi.close(library)
+
+export func ffi_record(size, seed):
+    library = ffi.load(os.args[5])
+    try:
+        pair = {x = i32, y = i32}
+        shift = ffi.bind(library, 'bench_shift', [pair, i32], pair)
+        point = create(pair)
+        point.x = seed
+        point.y = seed + 1
+        total = 0
+        for i in 0..size:
+            result = shift(point, i % 127)
+            total += result.x + result.y
+        return total
+    finally:
+        ffi.close(library)
+
+export func ffi_pointer(size, seed):
+    library = ffi.load(os.args[5])
+    try:
+        write_values = ffi.bind(library, 'bench_fill', [ptr, i64, i64], i64)
+        storage = create(i32, 16)
+        address = ffi.address(storage)
+        try:
+            total = 0
+            for i in 0..size:
+                total += write_values(address, 16, (i + seed) % 127)
+                total += storage[i % 16]
+            return total
+        finally:
+            ffi.free(address)
+    finally:
+        ffi.close(library)
+
+func callback_value(value):
+    return value * 3 + 1
+
+export func ffi_callback(size, seed):
+    library = ffi.load(os.args[5])
+    try:
+        invoke = ffi.bind(library, 'bench_invoke', [ptr, i64], i64)
+        callback = ffi.callback(callback_value, [i64], i64)
+        try:
+            total = 0
+            for i in 0..size:
+                total += invoke(callback, i + seed)
+            return total
+        finally:
+            ffi.free(callback)
+    finally:
+        ffi.close(library)

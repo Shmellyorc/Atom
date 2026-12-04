@@ -1,0 +1,42 @@
+use math
+
+export func integer(size, seed):
+    result = seed
+    for i in 0..size:
+        result = (result * 33 + i * 3 + seed) % 1000003
+    return result
+
+export func floating(size, seed):
+    result = convert(f64, seed)
+    for i in 0..size:
+        result = result * 0.5 + (i % 129) * 0.25
+    return convert(i64, math.floor(result * 1024))
+
+export func mixed(size, seed):
+    result = 0.0
+    for i in 0..size:
+        value = (i + seed) % 257
+        result += (value + 0.5) / (i % 7 + 1) + value % 11
+    return convert(i64, math.floor(result * 64))
+
+export func bitwise(size, seed):
+    result = seed
+    for i in 0..size:
+        result = (((result << 5) ^ (result >> 2)) | (i & 7)) & 65535
+    return result
+
+export func conversions(size, seed):
+    total = 0
+    for i in 0..size:
+        value = (seed + i) % 20000
+        narrow = convert(i16, value)
+        wide = convert(f64, narrow)
+        total += convert(i64, wide * 2.0)
+    return total
+
+export func mathematics(size, seed):
+    result = 0.0
+    for i in 0..size:
+        x = (i + seed) % 503 + 1
+        result += math.sqrt(x) + math.sin(x * 0.125)
+    return convert(i64, math.floor(result * 64))

@@ -1,0 +1,69 @@
+use runtime
+
+export func short_lived(size, seed):
+    total = 0
+    for i in 0..size:
+        row = [i, seed, i + seed]
+        total += row[2]
+    return total
+
+func tree(value, levels):
+    if levels == 0:
+        return {value = value}
+    return {left = tree(value * 2, levels - 1), right = tree(value * 2 + 1, levels - 1)}
+
+func tree_sum(node, levels):
+    if levels == 0:
+        return node.value
+    return tree_sum(node.left, levels - 1) + tree_sum(node.right, levels - 1)
+
+export func graph(size, seed):
+    roots = []
+    for i in 0..size:
+        add(roots, tree(i + seed, 4))
+    total = 0
+    for root in roots:
+        total += tree_sum(root, 4)
+    return total
+
+export func cycles(size, seed):
+    ring = []
+    total = 0
+    for i in 0..size:
+        node = {value = i + seed}
+        node.next = node
+        if i < 64:
+            add(ring, node)
+        else:
+            ring[i % 64] = node
+        total += node.next.value
+    for node in ring:
+        total += node.value
+    return total
+
+export func packed_allocations(size, seed):
+    ring = []
+    total = 0
+    for i in 0..size:
+        block = create(u16, 64)
+        block[i % 64] = (i + seed) % 16384
+        if i < 16:
+            add(ring, block)
+        else:
+            ring[i % 16] = block
+        total += block[i % 64]
+    for block in ring:
+        total += block[0]
+    return total
+
+export func prepare_gc(size, seed):
+    roots = []
+    for i in 0..size:
+        node = {value = i + seed}
+        node.next = node
+        add(roots, node)
+    return roots
+
+export func gc_pause(roots):
+    runtime.collect()
+    return count(roots) + roots[0].next.value

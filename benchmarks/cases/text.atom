@@ -1,0 +1,40 @@
+use text
+
+export func ascii(size, seed):
+    messages = ['tile:tile:coin', 'coin:tile:door', 'door:tile:door', 'wall:coin:tile']
+    total = 0
+    for i in 0..size:
+        message = messages[(i + seed) % 4]
+        replaced = text.replace(message, 'tile', 'wall')
+        total += count(replaced) + text.codepoint(replaced[0])
+    return total
+
+export func unicode(size, seed):
+    labels = ['café', '日本語', '☕ café', 'λambda']
+    total = 0
+    for i in 0..size:
+        label = labels[(i + seed) % 4]
+        for char_value in label:
+            total += text.codepoint(char_value)
+    return total
+
+export func text_pipeline(size, seed):
+    total = 0
+    for i in 0..size:
+        line = 'user-' + 'id:{(i + seed) % 127}:ready'
+        fields = text.split(line, ':')
+        joined = text.join(fields, '/')
+        prefix = joined[0..7]
+        if prefix == 'user-id':
+            total += find(joined, 'y') + count(joined)
+    return total
+
+export func string_keys(size, seed):
+    labels = {}
+    for i in 0..128:
+        labels['user-{i}'] = i + seed
+    total = 0
+    for i in 0..size:
+        id = (i * 13 + seed) % 128
+        total += labels['user-{id}']
+    return total

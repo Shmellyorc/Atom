@@ -1,0 +1,59 @@
+use './cases/applications.atom' as applications
+use './cases/arithmetic.atom' as arithmetic
+use './cases/collections.atom' as collections
+use './cases/concurrency.atom' as concurrency
+use './cases/control.atom' as control
+use './cases/errors.atom' as errors
+use './cases/functions.atom' as functions
+use './cases/library.atom' as library
+use './cases/memory.atom' as memory
+use './cases/native.atom' as native
+use './cases/packed.atom' as storage
+use './cases/text.atom' as text
+use os
+use runtime
+use time
+
+func main():
+    name = os.args[0]
+    if name == 'start':
+        print(0, 0, 0, 0)
+        return
+    size = convert(i64, os.args[1])
+    seed = convert(i64, os.args[2])
+    warmups = convert(i64, os.args[3])
+    repetitions = convert(i64, os.args[4])
+    groups = {
+        applications = applications,
+        arithmetic = arithmetic,
+        collections = collections,
+        concurrency = concurrency,
+        control = control,
+        errors = errors,
+        functions = functions,
+        library = library,
+        memory = memory,
+        native = native,
+        packed = storage,
+        text = text
+    }
+    if name == 'gc_pause':
+        roots = memory.prepare_gc(size, seed)
+        work = func():
+            return memory.gc_pause(roots)
+    else:
+        operation = groups[os.args[7]][name]
+        work = func():
+            return operation(size, seed)
+    for i in 0..warmups:
+        work()
+    before = runtime.memory()
+    started = time.monotonic()
+    checksum = 0
+    for i in 0..repetitions:
+        checksum += work()
+    seconds = time.monotonic() - started
+    after = runtime.memory()
+    print(checksum, seconds, after.total_allocated - before.total_allocated, after.collections - before.collections)
+
+main()

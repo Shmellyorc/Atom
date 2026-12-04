@@ -1,0 +1,65 @@
+use fs
+use os
+
+export func try_body(size, seed):
+    total = 0
+    for i in 0..size:
+        try:
+            total += (i + seed) % 251
+        catch error:
+            throw error
+    return total
+
+export func finally_body(size, seed):
+    total = 0
+    for i in 0..size:
+        try:
+            total += (i + seed) % 251
+        finally:
+            total += 1
+    return total
+
+func unwind(depth, value, state):
+    if depth == 0:
+        throw value
+    try:
+        return unwind(depth - 1, value, state)
+    finally:
+        state.cleaned += 1
+
+export func throw_catch(size, seed):
+    total = 0
+    for i in 0..size:
+        try:
+            throw (i + seed) % 251
+        catch error:
+            total += error
+    return total
+
+export func nested_errors(size, seed):
+    state = {cleaned = 0}
+    total = 0
+    for i in 0..size:
+        try:
+            try:
+                unwind(4, (i + seed) % 251, state)
+            catch error:
+                throw error + 1
+        catch error:
+            total += error
+    return total + state.cleaned
+
+export func cleanup(size, seed):
+    path = os.args[6]
+    total = seed
+    for i in 0..(size >> 3):
+        handle = fs.open(path, 'r')
+        try:
+            if i % 4 == 0:
+                throw i
+            total += count(read(handle))
+        catch error:
+            total += error
+        finally:
+            fs.close(handle)
+    return total

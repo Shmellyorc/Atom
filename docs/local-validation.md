@@ -73,29 +73,69 @@ The check covers Atom's maintained C sources and headers in `benchmarks`, `cli`,
 ## Benchmarks
 
 For published SDK baselines, use the pinned build environment and provenance checks in the [release toolchain guide](release-toolchain.md#benchmark-a-release-sdk).
+See the [expanded performance investigation](performance-investigation.md) for
+measured results.
 
-The benchmark driver takes local Lua, LuaJIT and Go toolchains. It checks
-workload results across the runtimes before recording wall time, resident
-memory and artifact sizes.
-
-Workloads include numeric loops, dictionaries, dynamic arrays, indirect calls,
-closures, strings, packed arrays, particles, tile collisions, cyclic allocation,
-and coroutine streaming.
+The Linux driver compares Atom VM, JIT, and AOT from one or more SDKs. Pass Lua
+5.3 or later, LuaJIT 2.1, and Go 1.25 or later to add the available peer
+workloads. Use matching C headers for the Lua clock modules. A Lua source tree
+already has the headers next to its executable.
 
 ~~~sh
+cmake --install build --prefix "$PWD/build/sdk"
 python3 benchmarks/run.py \
-  --atom build/atom --lua /path/to/lua --luajit /path/to/luajit \
-  --go /path/to/go --output build/measurements
+  --atom build/sdk/bin/atom \
+  --baseline Published=/path/to/published/bin/atom \
+  --lua /path/to/lua --lua-include /path/to/lua/headers \
+  --luajit /path/to/luajit --luajit-include /path/to/luajit/headers \
+  --go /path/to/go --aot-cc gcc --output build/measurements
 ~~~
 
-Use a release Atom build with the MIR backend enabled. The driver pins the
-work to one Linux logical CPU and records medians and raw samples. It measures
-startup and compilation separately. Each execution sample starts a fresh
-process. For steady execution, the driver compares a warm-up batch with a
-second batch containing additional iterations and checks the cumulative
-checksum of both. This accounts for JIT compilation that occurs after the
-first iteration. Use `--warmup-runs` to set the initial batch size and
-`--steady-runs` to set the minimum number of additional iterations. Lua
-bytecode compilation uses the `luac` executable beside the specified Lua
-binary. A source-tree LuaJIT build exposes the bytecode compiler through
-its `src/jit` modules.
+Use a release Atom SDK with MIR enabled. Run `python3 benchmarks/run.py --list`
+to see case names and groups. The default sizes are 64, 512, and 4096.
+Supply repeatable `--workload` and `--size` arguments for focused measurements.
+Fresh-process samples report wall time and peak RSS. Warm samples execute
+untimed calls before a directly timed batch in the same process. Every
+timed result must match the workload checksum multiplied by its repetition
+count. Raw samples go to `results.json` and medians go to `results.md`.
+
+The driver uses one logical CPU. Pass `--cpu` to select it and
+`--parallel-cpus` with distinct cores for the parallel case. Compilation
+measurements use primed caches. Atom's bytecode artifact contains the entry
+program. The VM and JIT compile imported source modules during cold startup.
+The AOT build emits and links all imported modules. Lua bytecode compilation
+uses the `luac` executable alongside the selected interpreter. LuaJIT's
+bytecode compiler needs its `jit` modules available on the Lua module path.
+
+Atom and Go report cumulative managed allocations during the timed batch.
+Lua and LuaJIT report net live heap change, which can be negative after
+collection. Pass `--library-headers` with the matching yyjson and OpenSSL
+header directories to add controls that call the final SDK's bundled
+libraries directly.
+
+Build the collector probe against an SDK produced from the same Atom source
+revision. It uses the runtime's internal dictionary layout and the matching
+BDWGC headers.
+
+~~~sh
+cmake -S benchmarks/collector -B build/collector-probe \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$PWD/build/sdk" \
+  -DBDWGC_HEADERS="$PWD/build/_deps/atom_bdwgc-src/include"
+cmake --build build/collector-probe
+GC_MARKERS=1 build/collector-probe/atom-collector raw off 75000
+GC_MARKERS=1 build/collector-probe/atom-collector nodes on 75000
+~~~
+
+The probe prints the checksum, timed allocation milliseconds, bytes
+allocated, mark milliseconds, reclaim milliseconds, stop-the-world
+milliseconds and event count, and the latency of a forced collection after
+the batch. Compare `raw` and `nodes` with automatic collection off to
+estimate dictionary initialization and access costs.
+
+## Documentation website
+
+Regenerate the static site and its search metadata with
+`uv run website/learn/render_manual.py`. The production base URL is
+`https://atom-lang.com/`. Pass `--site-url` when testing another HTTPS base.
+Serve `website/` at the domain root so the crawler can retrieve
+`/robots.txt` and the sitemap can resolve its canonical URLs.

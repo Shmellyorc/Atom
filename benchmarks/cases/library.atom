@@ -1,0 +1,48 @@
+use binary
+use crypto
+use json
+
+export func binary_processing(size, seed):
+    data = create(u8, size)
+    for i in 0..size:
+        data[i] = (i + seed) % 256
+    decoded = binary.unbase64(binary.base64(data))
+    total = 0
+    for value in decoded:
+        total += value
+    return total
+
+export func digest(size, seed):
+    payload = binary.utf8('entity:{seed}:status:active')
+    total = 0
+    for i in 0..size:
+        payload[0] = i % 256
+        checksum = crypto.hash('sha256', payload)
+        total += checksum[0] + checksum[31]
+    return total
+
+export func read_resource(size, seed):
+    use resource
+    total = seed
+    for i in 0..(size >> 3):
+        total += count(resource.read('sample'))
+    return total
+
+export func json_parse(size, seed):
+    payload = '\{"zone": {seed}, "items":[\{"id":7,"price":19\},\{"id":8,"price":31\}], "active":true\}'
+    total = 0
+    for i in 0..size:
+        config = json.decode(payload)
+        item = config.items[i % 2]
+        total += config.zone + item.id * item.price
+    return total
+
+export func json_roundtrip(size, seed):
+    payload = '\{"zone": {seed}, "items":[\{"id":7,"price":19\},\{"id":8,"price":31\}], "active":true\}'
+    total = 0
+    for i in 0..size:
+        config = json.decode(payload)
+        config.items[i % 2].price += i % 11
+        updated = json.decode(json.encode(config))
+        total += updated.zone + updated.items[i % 2].price
+    return total

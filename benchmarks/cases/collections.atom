@@ -1,0 +1,103 @@
+use collection
+
+export func array_create(size, seed):
+    total = 0
+    for i in 0..size:
+        values = [i, seed, i + seed, i - seed]
+        total += values[2] + count(values)
+    return total
+
+export func array_index(size, seed):
+    values = []
+    for i in 0..size:
+        add(values, (i + seed) % 251)
+    state = seed
+    total = 0
+    for i in 0..size:
+        state = (state * 25173 + 13849) % 65536
+        index = state % size
+        values[index] = (values[index] + values[i]) % 251
+        total += values[index]
+    return total
+
+export func array_edit(size, seed):
+    values = []
+    for i in 0..size:
+        add(values, i + seed)
+    total = 0
+    for i in 0..size:
+        index = (i + seed) % 32
+        add(values, index, seed + i)
+        total += remove(values, index + 1)
+    return total + count(values) + values[0]
+
+export func dictionary_small(size, seed):
+    total = 0
+    for i in 0..size:
+        item = {name = i + seed, stock = i % 7}
+        item.stock += seed
+        total += item.name + item.stock
+    return total
+
+func item_key(i):
+    return 'item-{i}'
+
+export func dictionary_lookup(size, seed):
+    items = {}
+    keys = []
+    for i in 0..size:
+        key = item_key(i)
+        items[key] = i + seed
+        add(keys, key)
+    total = 0
+    for i in 0..(size * 4):
+        key = keys[(i * 13 + seed) % size]
+        items[key] += 1
+        total += items[key]
+    return total
+
+export func dictionary_edit(size, seed):
+    items = {}
+    for i in 0..size:
+        items[-i] = i + seed
+    total = 0
+    for i in 0..size:
+        total += remove(items, -i)
+        items[-(size + i)] = i % 251
+    return total + count(items) + items[-(size + size - 1)]
+
+export func dictionary_nested(size, seed):
+    root = {items = {}}
+    for i in 0..size:
+        root.items[-i] = {stock = i, price = (seed + i) % 31}
+    total = 0
+    for i in 0..size:
+        item = root.items[-((i * 13 + seed) % size)]
+        total += item.stock * item.price
+    return total
+
+export func hybrid(size, seed):
+    values = {seed, count = seed, unit = 3}
+    for i in 0..size:
+        add(values, i + seed)
+        values.count += i % values.unit
+    result = copy(values)
+    return result.count + result[size] + count(result)
+
+func doubled(value):
+    return value * 2
+
+func selected(value):
+    return value % 3 == 0
+
+func plus(total, value):
+    return total + value
+
+export func algorithms(size, seed):
+    values = []
+    for i in 0..size:
+        add(values, ((size - i) * 13 + seed) % 251)
+    sorted = collection.sort(copy(values))
+    mapped = collection.map(sorted, doubled)
+    filtered = collection.filter(mapped, selected)
+    return collection.reduce(filtered, plus, 0) + sorted[0] + sorted[size - 1]

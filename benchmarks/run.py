@@ -1,249 +1,391 @@
 #!/usr/bin/env python3
-"""Measure equivalent Atom, Lua, LuaJIT, Go and Python workloads on Linux."""
+"""Benchmark Atom VM, JIT and AOT against equivalent Linux workloads."""
 import argparse
-from decimal import Decimal
+from dataclasses import asdict, dataclass
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
+import platform
+import shlex
 import shutil
 import statistics
 import subprocess
-import sys
+
+from catalog import GROUPS, SAMPLE, SEED, SIZES, WORKLOADS
 
 SOURCE = Path(__file__).resolve().parent
-WORKLOADS = {
-    "start": "Startup", "numeric": "Numeric", "structures": "Mixed structures", "packed": "Packed array",
-    "dictionary": "Dictionary", "arrays": "Dynamic arrays", "calls": "Indirect calls",
-    "closures": "Closures", "strings": "String processing", "particles": "Game particles",
-    "game_grid": "Game tile collisions", "garbage": "Cyclic allocations", "streaming": "Streaming",
-}
+
+
+@dataclass(frozen=True)
+class Process:
+    wall_ms: float
+    rss_kib: int
+    stdout: str
+
+
+@dataclass(frozen=True)
+class Runtime:
+    command: tuple
+    executable: Path
+    artifact: Path
+    allocation: str | None
+    peer: str = ""
+    mode: str = ""
+
+
+def invoke(command, env, timeout=180):
+    result = subprocess.run(command, text=True, capture_output=True, env=env, timeout=timeout)
+    if result.returncode:
+        raise RuntimeError(f"{shlex.join(map(str, command))} returned {result.returncode}\n"
+                           f"{result.stdout}{result.stderr}")
+    return result
 
 
 def measure(helper, command, env):
-    child = subprocess.run([helper, *command], capture_output=True, text=True, env=env, timeout=180)
-    if child.returncode:
-        raise RuntimeError(f"{command} exited with {child.returncode}\n{child.stdout}{child.stderr}")
-    marker, nanoseconds, rss = child.stderr.splitlines()[-1].split()
-    assert marker == "measurement"
-    return int(nanoseconds) / 1e6, int(rss), child.stdout.strip()
-
-
-def samples(helper, commands, repetitions, env):
-    results = {name: [] for name in commands}
-    for trial in range(repetitions):
-        order = list(commands)
-        offset = trial % len(order)
-        for name in order[offset:] + order[:offset]:
-            results[name].append(measure(helper, commands[name], env))
-    return results
-
-
-def median(values, index):
-    return statistics.median(sample[index] for sample in values)
-
-
-def bare_size(path):
-    return path.stat().st_size
+    child = invoke((helper, *command), env)
+    marker, elapsed, rss = child.stderr.splitlines()[-1].split()
+    if marker != "measurement":
+        raise ValueError(f"Missing process measurements for {command}")
+    return Process(int(elapsed) / 1e6, int(rss), child.stdout.strip())
 
 
 def version(command, env):
-    result = subprocess.run(command, text=True, capture_output=True, env=env, check=True, timeout=15)
+    result = invoke(command, env)
     return (result.stdout + result.stderr).strip().splitlines()[0]
 
 
-def release_toolchain(atom, required):
+def sha256(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def release_manifest(atom, compiler, env, required):
     manifest = atom.parent.parent / "release-build.json"
     if not manifest.is_file():
         if required:
-            raise SystemExit(f"The release SDK must include {manifest}")
-        return "cc", None
+            raise ValueError(f"Missing release manifest {manifest}")
+        return None
     recipe = json.loads(manifest.read_text(encoding="utf-8"))
-    if recipe["platform"] != "linux" or recipe["features"]["JIT"] != "ON":
-        raise SystemExit("The cross-language suite requires a Linux release SDK with MIR enabled")
-    with atom.open("rb") as runtime:
-        if hashlib.file_digest(runtime, "sha256").hexdigest() != recipe["atom_sha256"]:
-            raise SystemExit("The Atom executable does not match its SDK manifest")
     toolchain = recipe["toolchain"]
-    compiler = shutil.which(os.environ.get("ATOM_CC") or toolchain["compiler_executable"])
-    image = toolchain["image"]
-    if not compiler or version([compiler, "--version"], os.environ) != toolchain["compiler"]:
-        raise SystemExit(f"Select the SDK's compiler with ATOM_CC or run in {image}")
-    linker_name = version([compiler, "-print-prog-name=ld"], os.environ)
-    linker = shutil.which(linker_name)
-    if not linker or version([linker, "-v"], os.environ) != toolchain["linker"]:
-        raise SystemExit(f"Select the SDK's linker through the compiler or run in {image}")
-    if version(["getconf", "GNU_LIBC_VERSION"], os.environ) != toolchain["libc"]:
-        raise SystemExit(f"The SDK's benchmark environment requires {toolchain['libc']}. Run in {image}")
-    return compiler, recipe
+    if recipe["platform"] != "linux" or recipe["features"]["JIT"] != "ON":
+        raise ValueError(f"Expected a Linux release SDK with MIR at {atom}")
+    if sha256(atom) != recipe["atom_sha256"]:
+        raise ValueError(f"{atom} does not match the release manifest")
+    linker = version((compiler, "-print-prog-name=ld"), env)
+    if (version((compiler, "--version"), env) != toolchain["compiler"]
+            or version((linker, "-v"), env) != toolchain["linker"]
+            or version(("getconf", "GNU_LIBC_VERSION"), env) != toolchain["libc"]):
+        raise ValueError(f"Run the SDK benchmark in {toolchain['image']}")
+    return recipe
+
+
+def rotated(mapping, index):
+    keys = list(mapping)
+    offset = index % len(keys)
+    return keys[offset:] + keys[:offset]
+
+
+def build_artifacts(args, directory, helper, fixture, env):
+    source = SOURCE / "expanded.atom"
+    runners, build, source_start, provenance = {}, {}, {}, {}
+    for label, atom in [*args.baseline, ("Final", args.atom)]:
+        atom = atom.resolve()
+        provenance[label] = {
+            "version": version((atom, "version"), env), "sha256": sha256(atom), "path": str(atom),
+            "release_manifest": release_manifest(atom, args.aot_cc, env, args.require_release_build and label == "Final"),
+        }
+        # Numeric folders avoid collisions between labels and peer artifacts.
+        destination = directory / f"atom-{len(provenance)}"
+        destination.mkdir(exist_ok=True)
+        bytecode = destination / "expanded.atomb"
+        native = destination / "expanded"
+        build[f"{label} bytecode"] = ((atom, "compile", source, "-o", bytecode), bytecode)
+        build[f"{label} AOT"] = (
+            (atom, "build", source, "-o", native, "--resource", f"sample={fixture}"), native,
+        )
+        source_start[f"{label} source"] = (atom, "run", source, "--vm", "--", "start")
+        for mode in ("VM", "JIT"):
+            command = (atom, "run", bytecode, f"--{mode.lower()}", "--")
+            runners[f"{label} {mode}"] = Runtime(command, atom, bytecode, "total_allocated", mode=mode)
+        runners[f"{label} AOT"] = Runtime((native,), native, native, "total_allocated", mode="AOT")
+
+    for key, label, peer in (("lua", "Lua", "l"), ("luajit", "LuaJIT", "j")):
+        executable = getattr(args, key)
+        if not executable:
+            continue
+        executable = executable.resolve()
+        headers = getattr(args, f"{key}_include") or executable.parent
+        if not (headers / "lua.h").is_file():
+            raise ValueError(f"Pass --{key}-include with headers matching {executable}")
+        clock = directory / f"{key}-clock.so"
+        invoke((args.cc, "-O2", "-std=c17", "-shared", "-fPIC", f"-I{headers}", SOURCE / "clock.c", "-o", clock), env)
+        lua_source = SOURCE / "expanded.lua"
+        bytecode = directory / f"expanded.{key}bc"
+        command = ((executable.with_name("luac"), "-o", bytecode, lua_source) if key == "lua"
+                   else (executable, "-b", lua_source, bytecode))
+        build[f"{label} bytecode"] = (command, bytecode)
+        source_start[f"{label} source"] = (executable, lua_source, "start")
+        runners[label] = Runtime((executable, bytecode), executable, bytecode, "net_heap_change", peer=peer)
+        provenance[label] = {"version": version((executable, "-v"), env), "sha256": sha256(executable)}
+        env["LUA_PATH"] = str(executable.parent / "?.lua") + ";;" if key == "luajit" else env.get("LUA_PATH", ";;")
+
+    if args.go:
+        executable = directory / "expanded-go"
+        sources = sorted((SOURCE / "go").glob("*.go"))
+        build["Go executable"] = ((args.go.resolve(), "build", "-trimpath", "-o", executable, *sources), executable)
+        runners["Go"] = Runtime((executable,), executable, executable, "total_allocated", "g")
+        provenance["Go"] = {"version": version((args.go.resolve(), "version"), env)}
+
+    if args.library_headers:
+        sdk = args.atom.resolve().parent.parent / "lib" / "atom"
+        yyjson, openssl = args.library_headers
+        executable = directory / "dependency-controls"
+        build["C dependencies"] = (
+            (args.cc, "-O2", "-std=c17", f"-I{yyjson}", f"-I{openssl}", SOURCE / "dependencies.c",
+             sdk / "libatom_json.a", sdk / "libcrypto.a", "-lm", "-ldl", "-pthread", "-o", executable),
+            executable,
+        )
+        runners["C dependencies"] = Runtime((executable,), executable, executable, None, "c")
+
+    # Prime on-disk caches. Go's compilation samples use this same warmed cache.
+    for command, _ in build.values():
+        invoke(command, env)
+    compilation = {
+        label: {"bytes": artifact.stat().st_size, "samples": []} for label, (_, artifact) in build.items()
+    }
+    for index in range(args.compile_samples):
+        for label in rotated(build, index):
+            compilation[label]["samples"].append(asdict(measure(helper, build[label][0], env)))
+    artifacts = {
+        name: {
+            "executable_bytes": runner.executable.stat().st_size,
+            "artifact_bytes": runner.artifact.stat().st_size,
+            "allocation_metric": runner.allocation,
+        }
+        for name, runner in runners.items()
+    }
+    return runners, compilation, artifacts, source_start, provenance
+
+
+def execution_command(runtime, case, size, seed, warmups, runs, native, fixture, group, directory):
+    tail = (case, str(size), str(seed), str(warmups), str(runs), native, fixture)
+    if runtime.peer in ("l", "j"):
+        key = "lua" if runtime.peer == "l" else "luajit"
+        return (*runtime.command, *tail, directory / f"{key}-clock.so", SOURCE / "expanded-jit.lua")
+    return (*runtime.command, *tail, group)
+
+
+def result(process, repeats, runtime):
+    checksum, elapsed, allocated, collections = process.stdout.split()
+    checksum = int(checksum)
+    seconds = float(elapsed)
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError(f"Invalid in-process duration {elapsed}")
+    return {
+        "checksum": checksum, "runs": repeats,
+        "in_process_ms": seconds * 1000 / repeats,
+        "wall_ms": process.wall_ms, "rss_kib": process.rss_kib,
+        "allocated_bytes": int(allocated) / repeats if runtime.allocation else None,
+        "collections": int(collections) if runtime.allocation == "total_allocated" else None,
+    }
+
+
+def sample_workload(args, case, size, runtimes, helper, native, fixture, directory, env, expected=None):
+    group, peers = WORKLOADS.get(case, ("", "ljgc"))
+    active = {
+        name: runtime for name, runtime in runtimes.items()
+        if (not runtime.peer or runtime.peer in peers) and (case != "read_resource" or runtime.mode == "AOT")
+    }
+    rows = {name: {"cold": [], "warm": []} for name in active}
+    counts = {}
+    trials = args.samples * 3 if case == "start" else args.samples
+    phases = ("cold", "warm") if case != "start" and args.steady_runs else ("cold",)
+    for index in range(trials):
+        for name in rotated(active, index):
+            runtime = active[name]
+            for phase in phases:
+                warmed = phase == "warm"
+                runs = counts.get(name, 1) if warmed else 1
+                command = execution_command(runtime, case, size, args.seed, args.warmup_runs if warmed else 0,
+                                            runs, native, fixture, group, directory)
+                sample = result(measure(helper, command, env), runs, runtime)
+                if expected is None:
+                    expected = sample["checksum"]
+                if sample["checksum"] != expected * runs:
+                    raise ValueError(f"{name} {case} size={size} seed={args.seed}: "
+                                     f"expected {expected * runs}, got {sample['checksum']} ({phase})")
+                if index == 0 and not warmed:
+                    estimate = max(0.0001, sample["in_process_ms"])
+                    counts[name] = max(args.steady_runs, min(256, math.ceil(args.target_ms / estimate)))
+                rows[name][phase].append(sample)
+    return {"checksum": expected, "runtimes": rows}
+
+
+def median(records, field):
+    return statistics.median(record[field] for record in records)
+
+
+def write_summary(path, results):
+    lines = ["# Benchmark results", "",
+             "Median milliseconds per workload. Cold wall time includes startup. Warm time uses the runtime's monotonic clock.",
+             "", "| Workload | Size | Runtime | Cold ms | Warm ms | Cold RSS KiB | Warm RSS KiB | Warm heap B |",
+             "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |"]
+    for key, case in results["workloads"].items():
+        name, size = key.split("/")
+        for runtime, phases in case["runtimes"].items():
+            cold, warm = phases["cold"], phases["warm"]
+            warm_ms = f"{median(warm, 'in_process_ms'):.3f}" if warm else ""
+            warm_rss = f"{median(warm, 'rss_kib'):.0f}" if warm else ""
+            allocated = ""
+            if warm and warm[0]["allocated_bytes"] is not None:
+                allocated = f"{median(warm, 'allocated_bytes'):.0f}"
+            lines.append(f"| {name} | {size} | {runtime} | {median(cold, 'wall_ms'):.3f} | "
+                         f"{warm_ms} | {median(cold, 'rss_kib'):.0f} | {warm_rss} | {allocated} |")
+    lines += ["", "Lua allocation columns show net heap change. Atom and Go report cumulative managed allocation.",
+              "", "| Runtime | Executable bytes | Artifact bytes |", "| --- | ---: | ---: |"]
+    for name, item in results["artifacts"].items():
+        lines.append(f"| {name} | {item['executable_bytes']} | {item['artifact_bytes']} |")
+    lines += ["", "| Build target | Output bytes | Wall ms | Peak RSS KiB |", "| --- | ---: | ---: | ---: |"]
+    for name, item in results["compilation"].items():
+        lines.append(f"| {name} | {item['bytes']} | {median(item['samples'], 'wall_ms'):.3f} | "
+                     f"{median(item['samples'], 'rss_kib'):.0f} |")
+    lines += ["", "| Source startup | Wall ms | RSS KiB |", "| --- | ---: | ---: |"]
+    for name, samples in results["source_start"].items():
+        lines.append(f"| {name} | {median(samples, 'wall_ms'):.3f} | {median(samples, 'rss_kib'):.0f} |")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def options():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--atom", type=Path)
+    parser.add_argument("--baseline", action="append", default=[], metavar="NAME=ATOM")
+    parser.add_argument("--lua", type=Path)
+    parser.add_argument("--lua-include", type=Path)
+    parser.add_argument("--luajit", type=Path)
+    parser.add_argument("--luajit-include", type=Path)
+    parser.add_argument("--go", type=Path)
+    parser.add_argument("--library-headers", type=Path, nargs=2, metavar=("YYJSON", "OPENSSL"),
+                        help="enable direct dependency controls with headers matching the final SDK")
+    parser.add_argument("--cc", default="cc", help="C compiler for benchmark helpers")
+    parser.add_argument("--aot-cc", default=os.environ.get("ATOM_CC"))
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--require-release-build", action="store_true", help="require a manifest for --atom")
+    parser.add_argument("--samples", type=int, default=5)
+    parser.add_argument("--compile-samples", type=int, help="compiler samples after priming (default: up to 3)")
+    parser.add_argument("--steady-runs", type=int, default=3, help="minimum timed calls per warm sample (0 disables)")
+    parser.add_argument("--warmup-runs", type=int, default=6)
+    parser.add_argument("--target-ms", type=float, default=16, help="target duration per warm sample, up to 256 calls")
+    parser.add_argument("--cpu", type=int)
+    parser.add_argument("--parallel-cpus", type=int, nargs="+", help="CPU set used only for the parallel workload")
+    parser.add_argument("--size", type=int, action="append", help="workload size (repeatable)")
+    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--workload", action="append", metavar="GROUP_OR_CASE", choices=[*GROUPS, *WORKLOADS],
+                        help="workload or group to execute (repeatable)")
+    parser.add_argument("--list", action="store_true")
+    args = parser.parse_args()
+    if args.list:
+        for group, cases in GROUPS.items():
+            print(f"{group}: {', '.join(cases)}")
+        parser.exit()
+    if not args.atom or not args.output:
+        parser.error("--atom and --output are required")
+    if args.compile_samples is None:
+        args.compile_samples = min(3, args.samples)
+    if (args.samples < 1 or args.compile_samples < 1 or args.warmup_runs < 1 or args.steady_runs < 0
+            or not 0 <= args.target_ms < 10000):
+        parser.error("invalid sample counts or target duration")
+    if not 1 <= args.seed <= 65535:
+        parser.error("--seed must be in 1..65535")
+    args.size = list(dict.fromkeys(args.size or SIZES))
+    if any(not 32 <= size <= 65536 for size in args.size):
+        parser.error("sizes must be in 32..65536")
+    labels = {"Final", "Lua", "LuaJIT", "Go", "C dependencies"}
+    baselines = []
+    for value in args.baseline:
+        name, separator, path = value.partition("=")
+        if not separator or not name or not path or name in labels:
+            parser.error("--baseline requires a distinct NAME=ATOM value")
+        baselines.append((name, Path(path)))
+        labels.add(name)
+    args.baseline = baselines
+    return args
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--atom", required=True, type=Path)
-    parser.add_argument("--lua", required=True, type=Path)
-    parser.add_argument("--luajit", required=True, type=Path)
-    parser.add_argument("--go", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--require-release-build", action="store_true",
-                        help="require a release manifest and its native toolchain")
-    parser.add_argument("--samples", type=int, default=7)
-    parser.add_argument("--steady-runs", type=int, default=5,
-                        help="minimum additional runs for estimating warmed execution (0 disables)")
-    parser.add_argument("--warmup-runs", type=int, default=8,
-                        help="initial runs per process for the steady execution estimate")
-    args = parser.parse_args()
-    if args.samples < 2:
-        parser.error("at least two samples are required")
-    if args.steady_runs < 0:
-        parser.error("steady-run count must be nonnegative")
-    if args.warmup_runs < 1:
-        parser.error("at least one warm-up run is required")
-    paths = {name: getattr(args, name).resolve() for name in ("atom", "lua", "luajit", "go")}
-    compiler, recipe = release_toolchain(paths["atom"], args.require_release_build)
-    work = args.output.resolve()
-    work.mkdir(parents=True, exist_ok=True)
-    helper = work / "measure"
-    subprocess.run([compiler, "-O2", "-std=c17", SOURCE / "measure.c", "-o", helper], check=True)
+    args = options()
+    directory = args.output.resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    if not hasattr(os, "sched_getaffinity"):
+        raise SystemExit("The benchmark driver requires Linux CPU affinity and wait4 measurements")
     affinity = os.sched_getaffinity(0)
-    cpu = min(affinity)
+    cpu = min(affinity) if args.cpu is None else args.cpu
+    parallel_cpus = set(args.parallel_cpus or [cpu])
+    if cpu not in affinity or not parallel_cpus <= affinity:
+        raise SystemExit(f"Requested CPUs must be in the available affinity set {sorted(affinity)}")
     os.sched_setaffinity(0, {cpu})
-    env = dict(os.environ, GOMAXPROCS="1", CGO_ENABLED="0", GOTOOLCHAIN="local",
-               GOCACHE=str(work / "go-cache"),
-               LUA_PATH=str(paths["luajit"].parent / "?.lua") + ";;")
-    if recipe:
-        env.update(ATOM_CC=compiler, GC_MARKERS="1")
-    atom_source = SOURCE / "workload.atom"
-    lua_source = SOURCE / "workload.lua"
-    python_source = SOURCE / "workload.py"
-    atom_bytecode, lua_bytecode = work / "workload.atomb", work / "workload.luac"
-    luajit_bytecode = work / "workload.ljbc"
-    aot, go = work / "workload-atom", work / "workload-go"
-    python_bytecode = work / "workload.pyc"
-    py_compile = "import py_compile,sys; py_compile.compile(sys.argv[1],sys.argv[2],doraise=True)"
-    compile_commands = {
-        "Atom bytecode": [paths["atom"], "compile", atom_source, "-o", atom_bytecode],
-        "Atom AOT": [paths["atom"], "build", atom_source, "-o", aot],
-        "Lua bytecode": [paths["lua"].with_name("luac"), "-o", lua_bytecode, lua_source],
-        "LuaJIT bytecode": [paths["luajit"], "-b", lua_source, luajit_bytecode],
-        "Go binary": [paths["go"], "build", "-trimpath", "-o", go, SOURCE / "workload.go"],
-        "Python bytecode": [sys.executable, "-c", py_compile, python_source, python_bytecode],
-    }
-    for command in compile_commands.values():
-        measure(helper, command, env)
-    compilation = samples(helper, compile_commands, args.samples, env)
-    executable = {
-        "Atom VM": paths["atom"], "Atom JIT": paths["atom"], "Atom AOT": aot,
-        "Lua": paths["lua"], "LuaJIT": paths["luajit"], "Go": go, "Python": Path(sys.executable),
-    }
-    commands = {
-        "Atom VM": [paths["atom"], "run", atom_bytecode, "--vm", "--"],
-        "Atom JIT": [paths["atom"], "run", atom_bytecode, "--jit", "--"],
-        "Atom AOT": [aot], "Lua": [paths["lua"], lua_bytecode],
-        "LuaJIT": [paths["luajit"], luajit_bytecode], "Go": [go],
-        "Python": [sys.executable, python_bytecode],
-    }
-    runtime, warmups, repeated, repeat_counts = {}, {}, {}, {}
-    for workload in WORKLOADS:
-        workload_commands = {name: path + [workload] for name, path in commands.items()}
-        result = samples(helper, workload_commands, args.samples if workload != "start" else args.samples * 3, env)
-        checksums = {Decimal(entry[2]) for values in result.values() for entry in values}
-        if len(checksums) != 1:
-            raise ValueError(f"Different {workload} checksums: {result}")
-        runtime[workload] = result
-        if args.steady_runs and workload != "start":
-            counts = {}
-            for name, values in result.items():
-                estimate = max(1.0, median(values, 0) - median(runtime["start"][name], 0))
-                counts[name] = max(args.steady_runs, min(100, math.ceil(150 / estimate)))
-            warm_commands = {name: path + [str(args.warmup_runs)] for name, path in workload_commands.items()}
-            repeat_commands = {name: path + [str(args.warmup_runs + counts[name])]
-                               for name, path in workload_commands.items()}
-            warm = samples(helper, warm_commands, args.samples, env)
-            repeats = samples(helper, repeat_commands, args.samples, env)
-            checksum = next(iter(checksums))
-            if any(Decimal(entry[2]) != checksum * args.warmup_runs
-                   for values in warm.values() for entry in values):
-                raise ValueError(f"Different warm-up {workload} checksums: {warm}")
-            if any(Decimal(entry[2]) != checksum * (args.warmup_runs + counts[name])
-                   for name, values in repeats.items() for entry in values):
-                raise ValueError(f"Different repeated {workload} checksums: {repeats}")
-            warmups[workload] = warm
-            repeated[workload] = repeats
-            repeat_counts[workload] = counts
-        print(workload, next(iter(checksums)), flush=True)
-    source_start = samples(helper, {
-        "Atom source": [paths["atom"], "run", atom_source, "--", "start"],
-        "Lua source": [paths["lua"], lua_source, "start"],
-        "LuaJIT source": [paths["luajit"], lua_source, "start"],
-        "Python source": [sys.executable, python_source, "start"],
-    }, args.samples * 3, env)
+    compiler_name = args.aot_cc
+    if compiler_name is None:
+        manifest = args.atom.resolve().parent.parent / "release-build.json"
+        if manifest.is_file():
+            recipe = json.loads(manifest.read_text(encoding="utf-8"))
+            compiler_name = recipe["toolchain"]["compiler_executable"]
+        else:
+            compiler_name = "cc"
+    compiler = shutil.which(compiler_name)
+    if not compiler:
+        raise SystemExit(f"AOT compiler unavailable: {compiler_name}")
+    args.aot_cc = compiler
+    env = dict(os.environ, ATOM_CC=compiler, GC_MARKERS="1", GOMAXPROCS="1", CGO_ENABLED="0",
+               GOTOOLCHAIN="local", GOCACHE=str(directory / "go-cache"))
+    helper = directory / "measure"
+    native = directory / "native.so"
+    fixture = directory / "sample.txt"
+    fixture.write_text(SAMPLE, encoding="utf-8")
 
-    artifacts = dict(zip(compile_commands, (atom_bytecode, aot, lua_bytecode, luajit_bytecode, go, python_bytecode)))
-    versions = {
-        "Atom": version([paths["atom"], "version"], env),
-        "Lua": version([paths["lua"], "-v"], env),
-        "LuaJIT": version([paths["luajit"], "-v"], env),
-        "Go": version([paths["go"], "version"], env),
-        "Python": version([sys.executable, "--version"], env),
+    invoke((args.cc, "-O2", "-std=c17", SOURCE / "measure.c", "-o", helper), env)
+    invoke((args.cc, "-O2", "-std=c17", "-shared", "-fPIC", SOURCE / "cases/native.c", "-o", native), env)
+    runtimes, compilation, artifacts, source, provenance = build_artifacts(args, directory, helper, fixture, env)
+    results = {
+        "environment": {"kernel": platform.release(), "machine": platform.machine(), "cpu": cpu,
+                        "parallel_cpus": sorted(parallel_cpus), "seed": args.seed, "samples": args.samples,
+                        "compile_samples": args.compile_samples,
+                        "warmups": args.warmup_runs, "steady_runs": args.steady_runs, "target_ms": args.target_ms,
+                        "aot_compiler": version((compiler, "--version"), env),
+                        "aot_sysroot": invoke((compiler, "-print-sysroot"), env).stdout.strip(),
+                        "host_libc": version(("getconf", "GNU_LIBC_VERSION"), env),
+                        "helper_compiler": version((args.cc, "--version"), env)},
+        "provenance": provenance, "artifacts": artifacts, "compilation": compilation,
+        "source_start": {label: [] for label in source}, "workloads": {},
     }
-    summary = [
-        "# Local performance measurements", "",
-        f"Linux x86-64, logical CPU {cpu}. Median of {args.samples} runs per row and "
-        f"{args.samples * 3} runs for startup. Each workload starts in a new process. "
-        "Run order rotates among runtimes. Compilation follows one warm-up and uses a warm Go build cache.",
-        "", "Wall time includes process startup. RSS is the median peak resident set from the Linux child process. "
-        "Executable bytes refer to the binaries on disk and omit external shared libraries. "
-        "The Atom VM and JIT share a full-featured executable. Go's streaming workload uses an unbuffered "
-        "goroutine channel. For packed arrays and particles, Lua uses immutable packed strings, LuaJIT uses FFI arrays, "
-        "and Atom, Go, and Python use mutable contiguous storage.", "",
-    ]
-    summary.extend(f"- {label} — {value}" for label, value in versions.items())
-    if recipe:
-        summary.extend((f"- Release C compiler — {recipe['toolchain']['compiler']}",
-                        f"- Release linker — {recipe['toolchain']['linker']}",
-                        f"- Release flags — {recipe['c_flags_release']}, AOT {' '.join(recipe['aot_flags'])}"))
-    summary += ["", "| Runtime | Executable KiB | Startup ms | Startup RSS KiB |", "| --- | ---: | ---: | ---: |"]
-    for name, path in executable.items():
-        values = runtime["start"][name]
-        summary.append(f"| {name} | {bare_size(path)/1024:.1f} | {median(values, 0):.3f} | {median(values, 1):.0f} |")
-    summary += ["", "| Source startup | Wall ms | Peak RSS KiB |", "| --- | ---: | ---: |"]
-    for name, values in source_start.items():
-        summary.append(f"| {name} | {median(values, 0):.3f} | {median(values, 1):.0f} |")
-    summary += ["", "| Compiler output | Artifact KiB | Build ms | Peak RSS KiB |", "| --- | ---: | ---: | ---: |"]
-    for name, values in compilation.items():
-        summary.append(f"| {name} | {bare_size(artifacts[name])/1024:.1f} | "
-                       f"{median(values, 0):.3f} | {median(values, 1):.0f} |")
-    header = "| Workload | " + " | ".join(commands) + " |"
-    separator = "| --- |" + " ---: |" * len(commands)
-    workloads = [(name, label) for name, label in WORKLOADS.items() if name != "start"]
-    for index, label in enumerate(("Execution wall time (ms)", "Peak RSS (KiB)")):
-        summary += ["", f"## {label}", "", header, separator]
-        for workload, title in workloads:
-            values = [median(runtime[workload][name], index) for name in commands]
-            summary.append("| " + title + " | " + " | ".join(f"{value:.3f}" for value in values) + " |")
-    if repeated:
-        summary += ["", "## Steady execution estimate (ms)", "",
-                    f"The estimate compares {args.warmup_runs} initial iterations against a second sample with at "
-                    f"least {args.steady_runs} additional iterations. Short workloads use more repetitions. "
-                    "It subtracts the medians and divides by the additional iteration count, accounting for "
-                    "startup and compilation during the initial iterations.",
-                    "", header, separator]
-        for workload, title in workloads:
-            times = []
-            for name in commands:
-                additional = median(repeated[workload][name], 0) - median(warmups[workload][name], 0)
-                times.append(additional / repeat_counts[workload][name])
-            summary.append("| " + title + " | " + " | ".join(f"{value:.3f}" for value in times) + " |")
-    (work / "results.md").write_text("\n".join(summary) + "\n")
-    (work / "samples.json").write_text(json.dumps({
-        "cpu": cpu, "compilation": compilation, "execution": runtime, "source_startup": source_start,
-        "steady_runs": args.steady_runs, "repeat_counts": repeat_counts, "repeated_execution": repeated,
-        "warmup_runs": args.warmup_runs, "warmup_execution": warmups,
-        "versions": versions, "release_build": recipe,
-        "executable_bytes": {name: bare_size(path) for name, path in executable.items()},
-    }, indent=2) + "\n")
+    for index in range(args.samples * 3):
+        for label in rotated(source, index):
+            startup = measure(helper, source[label], env)
+            if startup.stdout != "0 0 0 0":
+                raise ValueError(f"Unexpected source startup output from {label}: {startup.stdout}")
+            results["source_start"][label].append(asdict(startup))
+    results["workloads"]["start/0"] = sample_workload(args, "start", 0, runtimes, helper, native, fixture,
+                                                      directory, env, 0)
+    targets = args.workload or list(WORKLOADS)
+    cases = dict.fromkeys(case for target in targets for case in GROUPS.get(target, (target,)))
+    oracle_path = SOURCE / "checksums.json"
+    oracles = json.loads(oracle_path.read_text(encoding="utf-8")) if oracle_path.is_file() else {}
+    for case in cases:
+        if case == "parallel":
+            os.sched_setaffinity(0, parallel_cpus)
+        case_env = dict(env, GOMAXPROCS=str(len(parallel_cpus))) if case == "parallel" else env
+        for size in args.size:
+            key = f"{case}/{size}"
+            expected = oracles.get(str(args.seed), {}).get(key)
+            measured = sample_workload(args, case, size, runtimes, helper, native, fixture, directory,
+                                       case_env, expected)
+            results["workloads"][key] = measured
+            print(key, measured["checksum"], flush=True)
+        if case == "parallel":
+            os.sched_setaffinity(0, {cpu})
+    (directory / "results.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+    write_summary(directory / "results.md", results)
 
 
 if __name__ == "__main__":
