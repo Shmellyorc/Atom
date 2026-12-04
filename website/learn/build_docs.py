@@ -12,6 +12,7 @@ from markdown_it import MarkdownIt
 
 from lessons import LESSONS, LIBRARY_LESSONS, TOPICS
 from manual_examples import highlight_source, prepare_examples, render_example
+from seo import add_search_metadata
 from topics import MODULE_EXAMPLES, MODULE_PURPOSE, MODULE_SETUP, NOTES, OVERVIEWS
 
 SITE = Path(__file__).resolve().parents[1]
@@ -489,7 +490,12 @@ def render_page(page, pages, all_groups, library_groups, routes):
     script = relative(source, "assets/docs.js")
     title = escape(page.title)
     function_style = " doc-function" if page.title.endswith("()") else ""
-    description = escape(plain(re.sub(r"<pre.*?</pre>", "", page.body, flags=re.S))[:180] or title, quote=True)
+    body_without_code = re.sub(r"<pre.*?</pre>", "", page.body, flags=re.S)
+    paragraph = re.search(r"<p>(.*?)</p>", body_without_code, flags=re.S)
+    summary = plain(paragraph[1]) if paragraph else plain(body_without_code)
+    if len(summary) > 176:
+        summary = summary[:176].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    description = escape(summary or f"{page.title} in the Atom documentation.", quote=True)
     return f'''<!doctype html>
 <html lang="en">
 <head>
@@ -622,7 +628,7 @@ def write_index(pages, extras):
     (SITE / "assets/docs-index.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def build():
+def build(site_url):
     parts = split_parts()
     pages, groups, library_groups = build_pages(parts)
     add_learning_articles(pages, groups)
@@ -689,4 +695,6 @@ def build():
     update_marketing(routes)
     update_static_pages(pages)
     write_index(pages, [])
+    add_search_metadata(SITE, site_url, {*pages, "index.html", "install/index.html", "why/index.html"},
+                        {SEARCH, *legacy})
     print(f"Rendered {len(pages)} documentation pages from {BIBLE.name}.")
