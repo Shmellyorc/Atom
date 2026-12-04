@@ -168,7 +168,7 @@ static inline void integer(Value *o, Reply *r, const char *key, int64_t v)
 {
     yyjson_mut_obj_add_sint(r, o, key, v);
 }
-static inline void boolean(Value *o, Reply *r, const char *key, bool v)
+static inline void put_bool(Value *o, Reply *r, const char *key, bool v)
 {
     yyjson_mut_obj_add_bool(r, o, key, v);
 }

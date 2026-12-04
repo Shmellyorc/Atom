@@ -285,7 +285,7 @@ static void hint(Request *req, Value *out, size_t offset, const char *label, int
     put(item, req->reply, "position", position(req->reply, req->server, req->doc, offset));
     string(item, req->reply, "label", label);
     integer(item, req->reply, "kind", kind);
-    if (kind == 2) boolean(item, req->reply, "paddingRight", true);
+    if (kind == 2) put_bool(item, req->reply, "paddingRight", true);
     push(out, item);
 }
 

@@ -70,9 +70,9 @@ static Value *initialize(Request *req)
     put(result, r, "capabilities", server);
     string(server, r, "positionEncoding", s->utf8 ? "utf-8" : "utf-16");
     Value *sync = provider(r, server, "textDocumentSync");
-    boolean(sync, r, "openClose", true);
+    put_bool(sync, r, "openClose", true);
     integer(sync, r, "change", 2);
-    boolean(sync, r, "save", true);
+    put_bool(sync, r, "save", true);
     static const char *const completions[] = {".", "'", "/"}, *const signatures[] = {"(", ","};
     triggers(r, server, "completionProvider", completions, sizeof(completions) / sizeof(*completions));
     triggers(r, server, "signatureHelpProvider", signatures, sizeof(signatures) / sizeof(*signatures));
@@ -82,9 +82,9 @@ static Value *initialize(Request *req)
         "documentFormattingProvider", "documentRangeFormattingProvider", "foldingRangeProvider",
         "selectionRangeProvider", "inlayHintProvider"
     };
-    for (size_t j = 0; j < sizeof(simple) / sizeof(*simple); ++j) boolean(server, r, simple[j], true);
-    if (s->prepare_rename) boolean(provider(r, server, "renameProvider"), r, "prepareProvider", true);
-    else boolean(server, r, "renameProvider", true);
+    for (size_t j = 0; j < sizeof(simple) / sizeof(*simple); ++j) put_bool(server, r, simple[j], true);
+    if (s->prepare_rename) put_bool(provider(r, server, "renameProvider"), r, "prepareProvider", true);
+    else put_bool(server, r, "renameProvider", true);
     const char *const actions[] = {"quickfix", "source.fixAll"};
     put(provider(r, server, "codeActionProvider"), r, "codeActionKinds", string_list(r, actions, 2));
     static const char *const types[] = {
@@ -95,11 +95,11 @@ static Value *initialize(Request *req)
     Value *legend = provider(r, semantic, "legend");
     put(legend, r, "tokenTypes", string_list(r, types, s->custom_tokens ? 15 : 13));
     put(legend, r, "tokenModifiers", array(r));
-    boolean(semantic, r, "full", true);
+    put_bool(semantic, r, "full", true);
     Value *ws = provider(r, server, "workspace");
     Value *folders = provider(r, ws, "workspaceFolders");
-    boolean(folders, r, "supported", true);
-    boolean(folders, r, "changeNotifications", true);
+    put_bool(folders, r, "supported", true);
+    put_bool(folders, r, "changeNotifications", true);
     Json *file_client = get(workspace, "fileOperations");
     const char *const events[] = {"didCreate", "didRename", "didDelete"};
     Value *ops = NULL;
