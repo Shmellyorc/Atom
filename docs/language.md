@@ -114,4 +114,6 @@ The core_only option opts out of standard module registration. Set modules and m
 
 Set `AtomConfig.heap_limit` to cap each VM's charged managed allocations independently. A zero value leaves the VM unmetered. Atom attempts collection before rejecting an allocation that would exceed this budget. The allocation reports `ATOM_NO_MEMORY` if it still exceeds the limit. Workers inherit the configured limit and maintain separate budgets. `atom_vm_heap_bytes(vm)` returns the current charge, including Atom's accounting headers. Objects shared by hosts or workers remain charged to the VM that allocated them. Native allocations, collector metadata, and process memory outside Atom's managed allocation path are outside this budget.
 
+Heap accounting depends on hosts using the public embedding API and following managed-object lifetime rules. See the [managed allocation limits](ATOM.md#managed-allocation-limits) for the external finalizer limitation.
+
 Set allocate_native and free_native as a pair to supply native storage for `ffi.alloc`. The allocator must return storage aligned as it would be for C malloc. Its context must remain valid until the associated pointers are released. Explicit `ffi.free` releases storage immediately. A collector finalizer can release forgotten native allocations.

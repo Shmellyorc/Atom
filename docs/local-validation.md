@@ -135,6 +135,22 @@ milliseconds and event count, and the latency of a forced collection after
 the batch. Compare `raw` and `nodes` with automatic collection off to
 estimate dictionary initialization and access costs.
 
+## Diagnose host finalizer resurrection
+
+The collector project above also builds an opt-in diagnostic for the
+[embedding reference's finalizer limitation](ATOM.md#managed-allocation-limits).
+
+~~~sh
+GC_MARKERS=1 build/collector-probe/atom-collector-resurrection
+~~~
+
+The diagnostic deliberately registers an external BDWGC finalizer that restores
+an Atom-managed payload. It reports the disappearing and long link states and
+the managed charge before collection and after restoration. The current
+allocator releases the charge even though the payload is reachable again.
+The diagnostic checks that resurrection occurred and reports the charge as an
+observation. The embedding conformance suite exercises supported lifetime rules.
+
 ## Documentation website
 
 Regenerate the static site and its search metadata with

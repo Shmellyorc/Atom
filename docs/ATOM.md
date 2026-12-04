@@ -7933,6 +7933,12 @@ Atom's garbage collector manages script objects and keeps values referenced by a
 
 On Linux, macOS, and Windows, Atom also checks the remaining native stack when the operating system can report its bounds. If execution reaches the reserved margin, Atom returns `ATOM_LIMIT` with a native stack diagnostic. The logical limit still applies and provides the fallback when stack bounds are unavailable. The amount of native stack used at a given logical depth depends on the backend, the platform, and the host code already on the stack. Hosts that use deliberately small threads or reenter Atom from native callbacks can exercise those paths on their target builds to verify that the stack has room.
 
+### Managed allocation limits
+
+`AtomConfig.heap_limit` caps the managed allocation charges for one VM. `atom_vm_heap_bytes` reports the current charge, including Atom's accounting headers. Workers inherit the configured limit and account for their allocations separately. Native allocations, collector metadata, and other process memory are outside this budget. `atom_set_heap_limit` controls process-wide collector heap growth.
+
+Per-VM accounting depends on the host using the public embedding API and following managed-object lifetime rules. Use `AtomRoot` to keep managed values reachable when retaining them across host calls or in native heap storage. A host-installed BDWGC finalizer can make an Atom-managed object reachable again after Atom's accounting finalizer has released its charge. Direct manipulation of Atom-managed objects through external BDWGC finalizers or resurrection mechanisms is unsupported unless explicitly integrated with Atom's accounting.
+
 ### Configuration and ABI types
 
 Pass a zero-initialized `AtomConfig` with the desired fields filled in. A null config also takes defaults. Passing the struct copies its configuration. Keep the callback contexts it references valid for every call that can use them, including worker or allocator finalization when applicable. These are host settings.
