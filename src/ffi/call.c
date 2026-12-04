@@ -4,11 +4,10 @@ _Thread_local ForeignCall *ffi_active_call;
 
 typedef union
 {
-    max_align_t alignment;
     ffi_arg word;
     ffi_sarg signed_word;
     void *pointer;
-    unsigned char bytes[16];
+    _Alignas(max_align_t) unsigned char bytes[16];
 } Storage;
 
 typedef struct
@@ -223,16 +222,24 @@ AtomStatus native_call(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
     {
         return atom_error(vm, "native library has been closed");
     }
-    if (argc != binding->count)
+    if (argc != binding->cif.nargs)
     {
         return atom_error(vm, "wrong number of native call arguments");
     }
-    Storage local[16], result = { 0 };
-    void *local_args[16];
-    Pin local_pins[16];
-    Storage *raw = argc <= 16 ? local : mem_alloc(argc * sizeof(*raw));
-    void **args = argc <= 16 ? local_args : mem_alloc(argc * sizeof(*args));
-    Pin *pins = argc <= 16 ? local_pins : mem_alloc(argc * sizeof(*pins));
+#if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
+    enum
+    {
+        inline_count = INLINE_FFI_ARGS
+    };
+#else
+    size_t inline_count = argc && argc <= INLINE_FFI_ARGS ? argc : 1;
+#endif
+    Storage local[inline_count], result = { 0 };
+    void *local_args[inline_count];
+    Pin local_pins[inline_count];
+    Storage *raw = argc <= INLINE_FFI_ARGS ? local : mem_alloc(argc * sizeof(*raw));
+    void **args = argc <= INLINE_FFI_ARGS ? local_args : mem_alloc(argc * sizeof(*args));
+    Pin *pins = argc <= INLINE_FFI_ARGS ? local_pins : mem_alloc(argc * sizeof(*pins));
     if (!raw || !args || !pins)
     {
         return ATOM_NO_MEMORY;

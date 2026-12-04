@@ -15,6 +15,57 @@ typedef struct
 } Pair;
 typedef int64_t (*Callback)(int64_t);
 
+typedef int64_t (*ZeroArgs)(void);
+typedef int64_t (*ManyArgs)(int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t,
+                            int64_t);
+
+FIXTURE_EXPORT int64_t zero_args(void)
+{
+    return 42;
+}
+
+FIXTURE_EXPORT int64_t invoke_zero(ZeroArgs callback)
+{
+    return callback();
+}
+
+FIXTURE_EXPORT int64_t invoke_many(ManyArgs callback,
+                                   int64_t a,
+                                   int64_t b,
+                                   int64_t c,
+                                   int64_t d,
+                                   int64_t e,
+                                   int64_t f,
+                                   int64_t g,
+                                   int64_t h,
+                                   int64_t i,
+                                   int64_t j,
+                                   int64_t k,
+                                   int64_t l,
+                                   int64_t m,
+                                   int64_t n,
+                                   int64_t o,
+                                   int64_t p,
+                                   int64_t q)
+{
+    return callback(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q);
+}
+
 FIXTURE_EXPORT Pair pair_add(Pair a, Pair b)
 {
     return (Pair){ a.api + b.api, a.value + b.value };

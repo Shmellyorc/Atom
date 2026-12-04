@@ -5,6 +5,11 @@
 #include "stdlib/modules.h"
 #include <ffi.h>
 
+enum
+{
+    INLINE_FFI_ARGS = 16
+};
+
 typedef struct
 {
     void *handle;
@@ -39,7 +44,6 @@ typedef struct
     Library *library;
     void (*address)(void);
     NativeType result;
-    size_t count;
     NativeType args[];
 } NativeBinding;
 

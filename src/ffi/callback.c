@@ -7,7 +7,6 @@ struct NativeCallback
     void *identity;
     AtomValue function;
     NativeType result;
-    size_t count;
     unsigned running;
     NativeType args[];
 };
@@ -127,7 +126,6 @@ static AtomStatus return_value(AtomVM *vm, NativeType type, AtomValue value, voi
 
 static void callback_dispatch(ffi_cif *cif, void *result, void **args, void *data)
 {
-    (void)cif;
     NativeCallback *callback = data;
     NativeType type = callback->result;
     size_t width = type.kind == D_VOID ? 0 : widened(type) ? sizeof(ffi_arg) : type.abi->size;
@@ -141,8 +139,17 @@ static void callback_dispatch(ffi_cif *cif, void *result, void **args, void *dat
         return;
     }
     AtomVM *vm = active->vm;
-    AtomValue small[16];
-    AtomValue *argv = callback->count <= 16 ? small : mem_alloc(callback->count * sizeof(*argv));
+    size_t count = cif->nargs;
+#if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
+    enum
+    {
+        inline_count = INLINE_FFI_ARGS
+    };
+#else
+    size_t inline_count = count && count <= INLINE_FFI_ARGS ? count : 1;
+#endif
+    AtomValue small[inline_count];
+    AtomValue *argv = count <= INLINE_FFI_ARGS ? small : mem_alloc(count * sizeof(*argv));
     if (!argv)
     {
         active->status = ATOM_NO_MEMORY;
@@ -150,14 +157,14 @@ static void callback_dispatch(ffi_cif *cif, void *result, void **args, void *dat
     }
     ++callback->running;
     AtomStatus status = ATOM_OK;
-    for (size_t i = 0; status == ATOM_OK && i < callback->count; ++i)
+    for (size_t i = 0; status == ATOM_OK && i < count; ++i)
     {
         status = argument(vm, callback->args[i], args[i], &argv[i]);
     }
     AtomValue out;
     if (status == ATOM_OK)
     {
-        status = vm_execute(vm, callback->function, callback->count, argv, &out);
+        status = vm_execute(vm, callback->function, count, argv, &out);
     }
     if (status == ATOM_OK)
     {
@@ -196,7 +203,6 @@ AtomStatus native_callback(AtomVM *vm, void *ctx, size_t argc, const AtomValue *
     }
     callback->identity = vm->ffi_identity;
     callback->function = argv[0];
-    callback->count = count;
     AtomStatus status = native_type(vm, argv[2], true, &callback->result);
     if (status == ATOM_OK && callback->result.kind == D_CSTRING)
     {

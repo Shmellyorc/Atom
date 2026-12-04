@@ -55,6 +55,27 @@ try:
 finally:
     ffi.free(pointer)
 
+zero_args = ffi.bind(library, 'zero_args', [], i64)
+invoke_zero = ffi.bind(library, 'invoke_zero', [ptr], i64)
+assert(zero_args() == 42)
+func zero():
+    return 12
+zero_args_callback = ffi.callback(zero, [], i64)
+try:
+    assert(invoke_zero(zero_args_callback) == 12)
+finally:
+    ffi.free(zero_args_callback)
+
+many_types = [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64]
+invoke_many = ffi.bind(library, 'invoke_many', [ptr, ...many_types], i64)
+func many(a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q):
+    return a - q + i
+many_callback = ffi.callback(many, many_types, i64)
+try:
+    assert(invoke_many(many_callback, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17) == -7)
+finally:
+    ffi.free(many_callback)
+
 ffi.bind(library, 'invoke', [ptr, i64], i64)
 ffi.bind(library, 'foreign_thread', [ptr], i64)
 func make_counter():

@@ -161,7 +161,6 @@ static AtomStatus bind(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
     binding->library = (Library *)argv[0].as.object;
     _Static_assert(sizeof(binding->address) == sizeof(address), "incompatible native symbol representation");
     memcpy(&binding->address, &address, sizeof(address));
-    binding->count = count;
     status = native_type(vm, argv[3], true, &binding->result);
     for (size_t i = 0; status == ATOM_OK && i < count; ++i)
     {
