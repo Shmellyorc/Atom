@@ -18,6 +18,7 @@ typedef struct
     bool jit, request_interrupt;
     uint64_t budget;
     int64_t last_checkpoint;
+    unsigned boolean_checkpoints;
     AtomVM *vm;
     AtomProgram *program;
     AtomValue result;
@@ -54,6 +55,21 @@ static AtomStatus dispatch_case(AtomVM *vm, void *context, size_t argc, const At
     return ATOM_OK;
 }
 
+static AtomStatus
+boolean_checkpoint(AtomVM *vm, void *context, size_t argc, const AtomValue *argv, AtomValue *out)
+{
+    Run *run = context;
+    (void)argv;
+    assert(argc == 0);
+    ++run->boolean_checkpoints;
+    if (run->request_interrupt)
+    {
+        atom_interrupt(vm);
+    }
+    *out = atom_bool(false);
+    return ATOM_OK;
+}
+
 static Run fresh(AtomSource source, bool jit, uint64_t budget)
 {
     return (Run){ .source = source, .jit = jit, .budget = budget, .last_checkpoint = -1 };
@@ -66,6 +82,7 @@ static void start(Run *run)
     assert(run->vm);
     assert(atom_register(run->vm, "checkpoint", checkpoint, run) == ATOM_OK);
     assert(atom_register(run->vm, "dispatch_case", dispatch_case, run) == ATOM_OK);
+    assert(atom_register(run->vm, "boolean_checkpoint", boolean_checkpoint, run) == ATOM_OK);
 #ifdef DISPATCH_AOT
     assert(atom_decode(run->vm, bytecode_0, sizeof(bytecode_0), &run->program) == ATOM_OK);
 #else
@@ -139,6 +156,41 @@ static void verify_interrupt(AtomSource source, bool jit, bool accounting)
     end(&run);
 }
 
+static void verify_boolean_interrupt(AtomSource source, bool jit, bool accounting)
+{
+    Run run = fresh(source, jit, accounting ? 128 : 0);
+    start(&run);
+    atom_profile_enable(run.vm, true);
+    // Warm the root entry past the JIT call threshold before switching off accounting.
+    for (unsigned i = 0; i < 12; ++i)
+    {
+        assert(call(&run, 3) == ATOM_OK && run.result.type == ATOM_BOOL && run.result.as.boolean);
+    }
+    AtomProfile warm = profile(&run);
+#ifdef DISPATCH_AOT
+    assert(warm.aot_entries > 0);
+#else
+    assert(jit ? warm.jit_compilations >= 2 && warm.jit_entries > 0 : warm.native_entries == 0);
+#endif
+    atom_profile_enable(run.vm, false);
+    atom_profile_enable(run.vm, accounting);
+    run.boolean_checkpoints = 0;
+    run.request_interrupt = true;
+    assert(call(&run, 3) == ATOM_INTERRUPTED && run.boolean_checkpoints == 1);
+    const AtomDiagnostic *diag = atom_diagnostic(run.vm);
+    assert(strstr(diag->message, "execution interrupted") && diag->line == 42 && diag->column == 12);
+    assert(strstr(diag->trace, "at boolean_negation"));
+    if (accounting)
+    {
+        assert(profile(&run).instructions == 26);
+    }
+    run.request_interrupt = false;
+    assert(call(&run, 3) == ATOM_OK && run.result.type == ATOM_BOOL && run.result.as.boolean);
+    assert(run.boolean_checkpoints == 2);
+    assert(atom_diagnostic(run.vm)->status == ATOM_OK);
+    end(&run);
+}
+
 static void check_text(AtomVM *vm, AtomValue list, int index, const char *expected)
 {
     AtomValue item;
@@ -190,5 +242,7 @@ int main(int argc, char **argv)
     printf("boundary %" PRIu64 " succeeds; %" PRIu64 " returns ATOM_LIMIT\n", budget, budget - 1);
     verify_interrupt(source, jit, true);
     verify_interrupt(source, jit, false);
+    verify_boolean_interrupt(source, jit, true);
+    verify_boolean_interrupt(source, jit, false);
     free(bytes);
 }

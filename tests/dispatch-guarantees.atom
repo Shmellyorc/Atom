@@ -35,4 +35,10 @@ if scenario == 0:
     return calculate(6000)
 if scenario == 1:
     return cleanup_order()
-return error_trace()
+if scenario == 2:
+    return error_trace()
+
+func boolean_negation():
+    return not boolean_checkpoint()
+
+return boolean_negation()
