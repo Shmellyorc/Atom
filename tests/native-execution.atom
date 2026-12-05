@@ -1,3 +1,4 @@
+use math
 use os
 use runtime
 use task
@@ -38,6 +39,7 @@ for trial in 0..12:
     cycle = create(coroutine, method_cycle)
     assert(task.resume(cycle) == 30)
     assert(task.resume(cycle) == 62)
+ 
 func pair_of(value):
     return [value, value + 1]
 
@@ -82,6 +84,29 @@ for trial in 0..16:
 saved = store_pairs(pair_of)
 saved[0][1] = 99
 assert(saved[0][1] == 99 and saved[1][0] == 1 and saved[1][1] == 2)
+ 
+func apply_pair(target, left, right):
+    return target(left, right)
+
+func scaled(left, right = 1):
+    return left * right
+
+func with_rest(left, ...rest):
+    return left + rest[0]
+
+func unary(value):
+    return value
+
+for i in 0..20:
+    assert(apply_pair(scaled, i, 2) == i * 2)
+    assert(apply_pair(with_rest, i, 3) == i + 3)
+    assert(apply_pair(math.min, i, 5) == (i < 5 and i or 5))
+
+try:
+    apply_pair(unary, 1, 2)
+    assert(false)
+catch issue:
+    assert(issue == 'unary received 2 arguments, expected 1 to 1')
 
 profile = runtime.profile()
 assert(profile.instructions > 1000)

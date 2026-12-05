@@ -20,6 +20,22 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         MIR_new_proto(context, "frame_step", 1, &result_type, 2, MIR_T_P, "frame", MIR_T_U32, "pc");
     MIR_item_t step = MIR_new_import(context, "atom_next");
     MIR_item_t tick = MIR_new_import(context, "atom_tick");
+    MIR_item_t fixed_proto = MIR_new_proto(context,
+                                           "fixed_call",
+                                           1,
+                                           &result_type,
+                                           5,
+                                           MIR_T_P,
+                                           "frame",
+                                           MIR_T_U32,
+                                           "pc",
+                                           MIR_T_P,
+                                           "destination",
+                                           MIR_T_P,
+                                           "callee",
+                                           MIR_T_U32,
+                                           "argc");
+    MIR_item_t fixed_call = MIR_new_import(context, "atom_call_fixed");
     MIR_item_t call_plain = MIR_new_import(context, "atom_call_plain");
     MIR_item_t call = code->reuse_ffi_results ? MIR_new_import(context, "atom_call") : NULL;
     MIR_item_t access = MIR_new_import(context, "atom_access");
@@ -145,8 +161,21 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         }
         if (op == OP_CALL || op == OP_CALL_METHOD)
         {
-            MIR_item_t entry = reuse_ffi_record_at(code, i) ? call : call_plain;
-            APPEND(MIR_new_call_insn(context, 5, REF(step_proto), REF(entry), next, frame, IMM(i)));
+            bool reuse_record = reuse_ffi_record_at(code, i);
+            if (op == OP_CALL && !reuse_record)
+            {
+                // Pass the existing argument window to the same helper as AOT.
+                MIR_op_t base = MIR_new_reg_op(context, registers);
+                INS(ADD, ptr, base, IMM(a * sizeof(AtomValue)));
+                INS(ADD, index, base, IMM(b * sizeof(AtomValue)));
+                APPEND(MIR_new_call_insn(
+                    context, 8, REF(fixed_proto), REF(fixed_call), next, frame, IMM(i), ptr, index, IMM(c)));
+            }
+            else
+            {
+                MIR_item_t entry = reuse_record ? call : call_plain;
+                APPEND(MIR_new_call_insn(context, 5, REF(step_proto), REF(entry), next, frame, IMM(i)));
+            }
             if (i + 1 < code->length)
             {
                 INS(BEQ, branches[i + 2], next, IMM(i + 1));

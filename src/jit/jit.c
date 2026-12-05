@@ -20,6 +20,7 @@ struct Jit
 };
 
 typedef int (*Step)(AtomNativeFrame *, unsigned);
+typedef int (*FixedCall)(AtomNativeFrame *, unsigned, AtomValue *, AtomValue *, unsigned);
 typedef int (*RecordPair)(AtomNativeFrame *, unsigned, unsigned);
 typedef unsigned char *(*PackedSpan)(const AtomValue *, int64_t, int64_t);
 
@@ -27,7 +28,7 @@ static void register_external(MIR_context_t context, const char *name, const voi
 {
     void *address;
     _Static_assert(sizeof(Step) == sizeof(address) && sizeof(RecordPair) == sizeof(address) &&
-                       sizeof(PackedSpan) == sizeof(address),
+                       sizeof(PackedSpan) == sizeof(address) && sizeof(FixedCall) == sizeof(address),
                    "MIR requires compatible native code pointers");
     memcpy(&address, function, sizeof(address));
     MIR_load_external(context, name, address);
@@ -68,12 +69,14 @@ static bool jit_initialize(struct Jit *state)
     const Step step = atom_native_step, tick = atom_native_tick, call = atom_native_call;
     const Step access = atom_native_access, iterate = atom_native_iterate;
     const Step call_plain = atom_native_call_plain;
+    const FixedCall call_fixed = atom_native_call_fixed;
     const RecordPair pair = atom_native_record_pair;
     const PackedSpan span = packed_f64_span;
     register_external(state->context, "atom_next", &step);
     register_external(state->context, "atom_tick", &tick);
     register_external(state->context, "atom_call", &call);
     register_external(state->context, "atom_call_plain", &call_plain);
+    register_external(state->context, "atom_call_fixed", &call_fixed);
     register_external(state->context, "atom_access", &access);
     register_external(state->context, "atom_iterate", &iterate);
     register_external(state->context, "atom_record_pair", &pair);
