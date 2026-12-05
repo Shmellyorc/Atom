@@ -410,15 +410,17 @@ AtomStatus table_append(AtomVM *vm, AtomValue value, AtomValue item)
     }
     if (table->length == table->capacity)
     {
-        bool embedded = table->items == inline_storage(table);
+        AtomValue *previous = table->items;
+        bool embedded = previous == inline_storage(table);
         if (!mem_grow(
                 (void **)&table->items, &table->capacity, table->length + 1, sizeof(*table->items), false))
         {
             return ATOM_NO_MEMORY;
         }
-        if (embedded)
+        // A conservative root can keep the replaced buffer and its old references alive under a heap budget.
+        if (embedded || (previous && vm && vm->heap))
         {
-            memset(inline_storage(table), 0, table->length * sizeof(*table->items));
+            memset(previous, 0, table->length * sizeof(*previous));
         }
     }
     if (table->used)
