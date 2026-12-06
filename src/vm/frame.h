@@ -13,7 +13,11 @@ struct Frame
     AtomValue *regs;
     Cell *cells;
     Iterator *iterators;
-    Packed *temporary_record; // A borrowed iterator item or a reusable FFI result.
+    union
+    {
+        Packed *temporary_record;
+        Table *temporary_array;
+    };
     size_t pc, current;
     uint32_t coroutine_depth;
     uint32_t local_handlers[8], *handlers;
@@ -36,6 +40,7 @@ AtomStatus vm_native_entry(AtomVM *vm, Frame *frame, AtomNativeEntry entry, bool
 AtomStatus vm_accept_error(AtomVM *vm, Frame *frame, AtomStatus status);
 AtomStatus vm_dispatch(AtomVM *vm, Frame *frame, AtomValue *out);
 AtomStatus vm_run_frame(AtomVM *vm, Frame *frame, AtomValue *out);
+Table *vm_reuse_array_pair(AtomVM *vm, const Frame *frame);
 AtomStatus vm_spread(AtomVM *vm, AtomValue dest, AtomValue source);
 AtomStatus vm_join(AtomVM *vm, AtomValue list, AtomValue *out);
 AtomStatus vm_rest(AtomVM *vm, AtomValue source, size_t offset, AtomValue *out);

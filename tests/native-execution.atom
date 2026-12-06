@@ -38,6 +38,51 @@ for trial in 0..12:
     cycle = create(coroutine, method_cycle)
     assert(task.resume(cycle) == 30)
     assert(task.resume(cycle) == 62)
+func pair_of(value):
+    return [value, value + 1]
+
+func triple_of(value):
+    return [value, value + 2, value + 3]
+
+func constant_pair(value):
+    return [value, 5]
+
+func mixed_returns(first, second):
+    total = 0
+    for i in 0..20:
+        make = i % 2 == 0 and first or second
+        pair = make(i)
+        total += pair[0] + pair[1]
+    return total
+
+func sums_matching(make, value):
+    total = 0
+    for i in 0..20:
+        pair = make(value)
+        supplied = pair[0]
+        amount = pair[1]
+        if supplied == value:
+            total += amount
+    return total
+
+func store_pairs(make):
+    saved = []
+    checksum = 0
+    for i in 0..4:
+        pair = make(i)
+        checksum += pair[0] + pair[1]
+        add(saved, pair)
+    assert(checksum == 16)
+    return saved
+
+for trial in 0..16:
+    assert(mixed_returns(pair_of, triple_of) == 410)
+    assert(sums_matching(constant_pair, 7) == 100)
+    assert(sums_matching(constant_pair, 'kept') == 100)
+saved = store_pairs(pair_of)
+saved[0][1] = 99
+assert(saved[0][1] == 99 and saved[1][0] == 1 and saved[1][1] == 2)
+
 profile = runtime.profile()
 assert(profile.instructions > 1000)
 if config == 'vm':

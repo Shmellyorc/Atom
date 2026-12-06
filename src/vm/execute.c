@@ -534,6 +534,15 @@ VM_CASE(ARRAY)
     status = table_new(ATOM_ARRAY, &r[A]);
     VM_NEXT();
 VM_CASE(ARRAY_RESERVE)
+    if (pc == 1 && proto->returns_array_pair)
+    {
+        Table *pair = vm_reuse_array_pair(vm, frame);
+        if (pair)
+        {
+            r[A] = value_object(ATOM_ARRAY, pair);
+            VM_NEXT();
+        }
+    }
     status = table_array_reserve(X, &r[A]);
     VM_NEXT();
 VM_CASE(DICT)

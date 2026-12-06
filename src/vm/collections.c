@@ -1,5 +1,52 @@
 #include "frame.h"
 
+Table *vm_reuse_array_pair(AtomVM *vm, const Frame *frame)
+{
+    Frame *caller = frame->caller;
+    if (!caller || vm->coroutine || vm->heap || mem_has_heap_limit())
+    {
+        return NULL;
+    }
+    const Prototype *code = caller->function->prototype;
+    if (!reuse_array_pair_at(code, caller->current))
+    {
+        return NULL;
+    }
+    AtomValue target = caller->regs[b_of(code->code[caller->current])];
+    if (target.type != ATOM_FUNCTION || target.as.object != (const AtomObject *)frame->function)
+    {
+        return NULL;
+    }
+    for (unsigned i = 0; i < frame->function->prototype->parameters; ++i)
+    {
+        if (frame->regs[i].type != ATOM_INT)
+        {
+            return NULL;
+        }
+    }
+
+    Table *pair = caller->temporary_array;
+    if (!pair)
+    {
+        AtomValue array;
+        if (table_new(ATOM_ARRAY, &array) != ATOM_OK)
+        {
+            return NULL;
+        }
+        pair = (Table *)array.as.object;
+        // The producer starts with i64 parameters and can only append scalar values.
+        pair->items = mem_atomic(2 * sizeof(*pair->items));
+        if (!pair->items)
+        {
+            return NULL;
+        }
+        pair->capacity = 2;
+        caller->temporary_array = pair;
+    }
+    pair->length = 0;
+    return pair;
+}
+
 void vm_sum_f64(AtomVM *vm, Iterator *iterator, AtomValue *sum, AtomValue *item)
 {
     if (vm->profile.enabled || vm->config.instruction_limit || iterator->mode != ATOM_ITER_F64 ||

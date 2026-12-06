@@ -11,7 +11,7 @@ typedef struct
 {
     uint16_t *seen, visit;
     size_t remaining;
-} RecordFlow;
+} AliasFlow;
 
 static Registers registers(Word word)
 {
@@ -256,7 +256,7 @@ static bool cursor_body(
 }
 
 // Follow an alias until it is overwritten or its frame is discarded.
-static bool record_alias_dead(const Prototype *function, RecordFlow *flow, size_t start, unsigned slot)
+static bool alias_dead(const Prototype *function, AliasFlow *flow, size_t start, unsigned slot)
 {
     if (flow->visit == UINT16_MAX)
     {
@@ -350,7 +350,7 @@ static bool record_alias_dead(const Prototype *function, RecordFlow *flow, size_
     return true;
 }
 
-static bool borrow_loop(const Prototype *function, const uint8_t *entries, RecordFlow *flow, size_t start)
+static bool borrow_loop(const Prototype *function, const uint8_t *entries, AliasFlow *flow, size_t start)
 {
     size_t end;
     if (!native_iterator_loop(function, start, &end) || end - start > 128 || entries[start + 1] ||
@@ -371,7 +371,7 @@ static bool borrow_loop(const Prototype *function, const uint8_t *entries, Recor
     }
     for (unsigned slot = 0; slot < function->registers; ++slot)
     {
-        if (aliases[slot] && !record_alias_dead(function, flow, start, slot))
+        if (aliases[slot] && !alias_dead(function, flow, start, slot))
         {
             return false;
         }
@@ -380,7 +380,7 @@ static bool borrow_loop(const Prototype *function, const uint8_t *entries, Recor
 }
 
 // A single scratch record can be reused only after every prior alias is dead.
-static bool reusable_result(const Prototype *function, const uint8_t *entries, RecordFlow *flow, size_t start)
+static bool reusable_result(const Prototype *function, const uint8_t *entries, AliasFlow *flow, size_t start)
 {
     bool aliases[UINT8_MAX + 1] = { 0 };
     aliases[a_of(function->code[start])] = true;
@@ -416,7 +416,119 @@ static bool reusable_result(const Prototype *function, const uint8_t *entries, R
     }
     for (unsigned i = 0; i < function->registers; ++i)
     {
-        if (aliases[i] && !record_alias_dead(function, flow, pc, i))
+        if (aliases[i] && !alias_dead(function, flow, pc, i))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Only construction and return may use the fresh pair. The call still executes this bytecode.
+static bool returns_array_pair(const Prototype *function)
+{
+    Word reserve = function->code[0];
+    if (op_of(reserve) != OP_ARRAY_RESERVE || x_of(reserve) != 2 ||
+        function->parameters != function->required || function->parameters > 4 || function->variadic ||
+        function->receiver || function->cells)
+    {
+        return false;
+    }
+    unsigned pair = a_of(reserve), appended = 0;
+    for (size_t pc = 1; pc < function->length && pc <= 16; ++pc)
+    {
+        Word word = function->code[pc];
+        switch (op_of(word))
+        {
+        case OP_RETURN:
+            return a_of(word) == pair && appended == 2;
+        case OP_APPEND:
+            if (a_of(word) != pair || b_of(word) == pair || ++appended > 2)
+            {
+                return false;
+            }
+            continue;
+        case OP_LOAD:
+            if (function->constants[x_of(word)].type != ATOM_INT)
+            {
+                return false;
+            }
+            break;
+        case OP_NULL:
+        case OP_MOVE:
+        case OP_READ:
+        case OP_ADD:
+        case OP_SUB:
+        case OP_MUL:
+            break;
+        default:
+            return false;
+        }
+        Registers use = registers(word);
+        if (use.output == pair)
+        {
+            return false;
+        }
+        for (unsigned i = 0; i < use.count; ++i)
+        {
+            if (use.inputs[i] == pair)
+            {
+                return false;
+            }
+        }
+    }
+    return false;
+}
+
+// Track copies and reads at positions 0 and 1 until the result can no longer be observed.
+static bool
+reusable_array_pair(const Prototype *function, const uint8_t *entries, AliasFlow *flow, size_t start)
+{
+    bool aliases[UINT8_MAX + 1] = { 0 };
+    bool pair_index[UINT8_MAX + 1] = { 0 };
+    aliases[a_of(function->code[start])] = true;
+    size_t pc = start + 1;
+    bool read = false;
+    for (; pc < function->length && pc - start <= 24; ++pc)
+    {
+        Word word = function->code[pc];
+        Op op = op_of(word);
+        Registers use = registers(word);
+        if ((entries[pc] & NATIVE_BRANCH) || !use.body)
+        {
+            break;
+        }
+        bool copy = op == OP_MOVE || op == OP_READ;
+        for (unsigned i = 0; i < use.count; ++i)
+        {
+            if (aliases[use.inputs[i]])
+            {
+                if (i != 0 || (!copy && (op != OP_GET || !pair_index[c_of(word)])))
+                {
+                    return false;
+                }
+                if (!copy)
+                {
+                    read = true;
+                }
+            }
+        }
+        aliases[use.output] = copy && aliases[b_of(word)];
+        bool index = copy && pair_index[b_of(word)];
+        if (op == OP_LOAD)
+        {
+            AtomValue key = function->constants[x_of(word)];
+            index = key.type == ATOM_INT && (uint64_t)key.as.integer < 2;
+        }
+        pair_index[use.output] = index;
+    }
+    if (!read)
+    {
+        return false;
+    }
+    for (unsigned i = 0; i < function->registers; ++i)
+    {
+        if (aliases[i] && !alias_dead(function, flow, pc, i))
         {
             return false;
         }
@@ -466,26 +578,30 @@ static bool small_dictionary(const Prototype *function, size_t start)
 
 void bytecode_plan(Prototype *function)
 {
+    function->returns_array_pair = returns_array_pair(function);
     function->reuse_ffi_results = false;
     bool dictionaries = false, loops = false, catches = false;
-    bool calls = false, backward_jump = false, reads_member = false;
+    bool calls = false, plain_calls = false, backward_jump = false, reads_member = false, reads_index = false;
     for (size_t pc = 0; pc < function->length; ++pc)
     {
         Op op = op_of(function->code[pc]);
         dictionaries |= op == OP_DICT;
         loops |= op == OP_NEXT || op == OP_NEXT_VALUE;
         catches |= op == OP_TRY;
+        plain_calls |= op == OP_CALL;
         calls |= op == OP_CALL || op == OP_CALL_METHOD;
         reads_member |= op == OP_MEMBER;
+        reads_index |= op == OP_GET;
         backward_jump |= op >= OP_JUMP && op <= OP_JSET && x_of(function->code[pc]) <= pc;
     }
     bool record_results = !catches && calls && backward_jump && reads_member;
+    bool array_results = !catches && plain_calls && backward_jump && reads_index && !mem_has_heap_limit();
 #ifndef ATOM_WITH_FFI
     record_results = false;
 #endif
     // An exception handler could observe registers from any instruction in the body.
     loops &= !catches;
-    if (!dictionaries && !loops && !record_results)
+    if (!dictionaries && !loops && !record_results && !array_results)
     {
         return;
     }
@@ -494,9 +610,9 @@ void bytecode_plan(Prototype *function)
     {
         return;
     }
-    uint8_t *entries = loops || record_results ? native_entry_points(function) : NULL;
+    uint8_t *entries = loops || record_results || array_results ? native_entry_points(function) : NULL;
     size_t seen_size = function->length * sizeof(uint16_t);
-    RecordFlow flow = { .seen = entries ? mem_atomic(seen_size) : NULL, .remaining = function->length * 8 };
+    AliasFlow flow = { .seen = entries ? mem_atomic(seen_size) : NULL, .remaining = function->length * 8 };
     if (flow.seen)
     {
         memset(flow.seen, 0, seen_size);
@@ -529,6 +645,18 @@ void bytecode_plan(Prototype *function)
             {
                 plan[pc] |= PLAN_REUSE_FFI_RECORD;
                 reuse = true;
+                useful = true;
+            }
+        }
+    }
+    // The reuse plans share a frame slot. Keep each function on a single storage layout.
+    if (array_results && !borrow && !reuse && flow.seen)
+    {
+        for (size_t pc = 0; pc < function->length && flow.remaining; ++pc)
+        {
+            if (op_of(function->code[pc]) == OP_CALL && reusable_array_pair(function, entries, &flow, pc))
+            {
+                plan[pc] |= PLAN_REUSE_ARRAY_PAIR;
                 useful = true;
             }
         }

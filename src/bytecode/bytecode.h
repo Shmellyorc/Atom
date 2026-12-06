@@ -36,6 +36,7 @@ enum
     PLAN_BORROW_RECORD = 1,
     PLAN_SMALL_DICT = 2,
     PLAN_REUSE_FFI_RECORD = 8,
+    PLAN_REUSE_ARRAY_PAIR = 16,
 #ifdef ATOM_TEST_FUSION
     PLAN_TEST_READ_PAIR = 4
 #endif
@@ -104,7 +105,7 @@ struct Prototype
     uint8_t registers, parameters, required, cells, capture_count, iterators;
     bool variadic, receiver, stack_frame_safe;
     uint8_t stack_call_capture; // One-based capture slot for a guarded recursive call.
-    bool reuse_ffi_results;
+    bool reuse_ffi_results, returns_array_pair;
     uint8_t *parameter_cells;
     Word *code;
     const uint8_t *instruction_plan;
@@ -118,6 +119,11 @@ struct Prototype
 static inline bool reuse_ffi_record_at(const Prototype *function, size_t pc)
 {
     return function->reuse_ffi_results && (function->instruction_plan[pc] & PLAN_REUSE_FFI_RECORD);
+}
+
+static inline bool reuse_array_pair_at(const Prototype *function, size_t pc)
+{
+    return function->instruction_plan && (function->instruction_plan[pc] & PLAN_REUSE_ARRAY_PAIR);
 }
 
 struct ProgramData
