@@ -1,0 +1,201 @@
+use math
+use os
+use runtime
+use time
+
+func advance(x, y, dx, dy):
+    return [x + dx, y + dy]
+
+func entities(size, seed):
+    world = []
+    for id in 0..size:
+        add(world, {x = (id + seed) % 64, y = id % 32, dx = id % 3 - 1, dy = id % 5 - 2})
+    blocked = 0
+    for tick in 0..8:
+        for entity in world:
+            next = advance(entity.x, entity.y, entity.dx, entity.dy)
+            x = next[0]
+            y = next[1]
+            if x >= 0 and x < 64 and y >= 0 and y < 32:
+                entity.x = x
+                entity.y = y
+            else:
+                blocked += 1
+    total = blocked
+    for entity in world:
+        total += entity.x + 64 * entity.y
+    return total
+
+func tile_location(column, row):
+    return [column + row * 64, row]
+
+func tiles(size, seed):
+    walls = []
+    for index in 0..4096:
+        add(walls, (index * 17 + seed) % 23 == 0)
+    units = []
+    for i in 0..size:
+        add(units, [(i + seed) % 64, i % 64])
+    total = 0
+    for frame in 0..8:
+        for i, unit in units:
+            x = (unit[0] + i % 5 + 1) % 64
+            tile = tile_location(x, (unit[1] + frame % 3 + 1) % 64)
+            index = tile[0]
+            y = tile[1]
+            if walls[index]:
+                total += 1
+            else:
+                unit[0] = x
+                unit[1] = y
+    for unit in units:
+        total += unit[0] + 64 * unit[1]
+    return total
+
+func fulfill(quantity, requested, price):
+    return [quantity - requested, requested * price]
+
+func inventory(size, seed):
+    stock = {}
+    prices = {}
+    keys = []
+    for i in 0..128:
+        sku = 'sku-{i}'
+        add(keys, sku)
+        stock[sku] = 10 + i % 7
+        prices[sku] = 1 + i % 31
+    revenue = 0
+    state = seed
+    for i in 0..(size * 8):
+        state = (state * 25173 + 13849) % 65536
+        sku = keys[(state >> 8) % 128]
+        requested = 1 + state % 3
+        quantity = stock[sku]
+        if quantity >= requested and state % 7 < 5:
+            receipt = fulfill(quantity, requested, prices[sku])
+            remaining = receipt[0]
+            charged = receipt[1]
+            stock[sku] = remaining
+            revenue += charged
+        else:
+            stock[sku] = quantity + 4
+    for sku, quantity in stock:
+        revenue += quantity * prices[sku]
+    return revenue
+
+func queue_entry(position, steps):
+    return [position, steps]
+
+func visit(queue, seen, grid, position, steps):
+    if not grid[position] and not seen[position]:
+        seen[position] = true
+        add(queue, queue_entry(position, steps))
+
+func distance(grid, start, goal):
+    seen = []
+    for i in 0..256:
+        add(seen, false)
+    queue = [queue_entry(start, 0)]
+    seen[start] = true
+    head = 0
+    while head < count(queue):
+        entry = queue[head]
+        head += 1
+        position = entry[0]
+        if position == goal:
+            return entry[1]
+        step = entry[1] + 1
+        if position % 16 > 0:
+            visit(queue, seen, grid, position - 1, step)
+        if position % 16 < 15:
+            visit(queue, seen, grid, position + 1, step)
+        if position >= 16:
+            visit(queue, seen, grid, position - 16, step)
+        if position < 240:
+            visit(queue, seen, grid, position + 16, step)
+    return -1
+
+func pathfinding(size, seed):
+    grid = []
+    for i in 0..256:
+        add(grid, (i * 17 + seed) % 13 == 0)
+    total = 0
+    for i in 0..(size >> 3):
+        start = (i * 17 + seed) % 256
+        goal = (i * 37 + seed + 89) % 256
+        grid[start] = false
+        grid[goal] = false
+        total += distance(grid, start, goal)
+    return total
+
+func score_event(value):
+    return [value, 0]
+
+func bonus_event(value):
+    return [value * 2, value + 1]
+
+func events(size, seed):
+    handlers = [score_event, bonus_event]
+    state = {score = seed, energy = 0}
+    for i in 0..(size * 8):
+        kind = (i + seed) % 2
+        handler = handlers[kind]
+        effect = handler((i * 7 + seed) % 127)
+        score = effect[0]
+        energy = effect[1]
+        state.score += score
+        state.energy = (state.energy + energy) >> 1
+    return state.score + 1024 * state.energy
+
+func line_charge(price, quantity, discount):
+    subtotal = (price - discount) * quantity
+    return [subtotal, subtotal * 7]
+
+func billing(size, seed):
+    orders = []
+    for i in 0..size:
+        add(orders, {price = 50 + (i * 17 + seed) % 950, quantity = 1 + i % 12, discount = i % 8})
+    subtotal = 0
+    tax = 0
+    for order in orders:
+        charge = line_charge(order.price, order.quantity, order.discount)
+        subtotal += charge[0]
+        tax += convert(i64, math.floor((charge[1] + 50) / 100))
+    return subtotal + tax
+
+func returned_pair(size, seed):
+    total = 0
+    for i in 0..size:
+        pair = advance(i, seed, seed, i + 1)
+        total += pair[0] + pair[1]
+    return total
+
+func project(first, second):
+    return [first, 'middle', second, false][2]
+
+func literal_read(size, seed):
+    total = 0
+    for i in 0..size:
+        total += project(seed, i)
+    return total
+
+func main():
+    operations = {entities = entities, tiles = tiles, inventory = inventory, pathfinding = pathfinding,
+                  events = events, billing = billing, returned_pair = returned_pair, literal_read = literal_read}
+    operation = operations[os.args[0]]
+    size = convert(i64, os.args[1])
+    seed = convert(i64, os.args[2])
+    warmups = convert(i64, os.args[3])
+    repetitions = convert(i64, os.args[4])
+    for i in 0..warmups:
+        operation(size, seed)
+    before = runtime.memory()
+    start = time.monotonic()
+    total = 0
+    for i in 0..repetitions:
+        total += operation(size, seed)
+    elapsed = time.monotonic() - start
+    after = runtime.memory()
+    print(total, elapsed, after.total_allocated - before.total_allocated, after.collections - before.collections)
+
+main()
