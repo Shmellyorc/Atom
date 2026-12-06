@@ -51,6 +51,53 @@ int atom_test_wasm_roots(uint32_t seed, int scan_locals)
     return 0;
 }
 
+__attribute__((noinline)) static AtomRoot *make_embedding_root(void)
+{
+    AtomVM *vm = atom_vm_new(NULL);
+    if (!vm)
+    {
+        return NULL;
+    }
+    static const char text[] = "use binary\n"
+                               "bytes = create(u8, 8192)\n"
+                               "bytes[99] = 37\n"
+                               "return [binary.view(bytes, 96..104)]\n";
+    AtomValue value;
+    AtomStatus status = atom_eval(vm, &(AtomSource){ "root.atom", text, sizeof(text) - 1 }, &value);
+    AtomRoot *root = status == ATOM_OK ? atom_root_new(value) : NULL;
+    atom_vm_free(vm);
+    return root;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int atom_test_embedding_root(void)
+{
+    AtomRoot *root = make_embedding_root();
+    AtomVM *vm = atom_vm_new(NULL);
+    if (!root || !vm)
+    {
+        atom_root_free(root);
+        atom_vm_free(vm);
+        return ATOM_NO_MEMORY;
+    }
+    for (int i = 0; i < 8; ++i)
+    {
+        atom_collect(vm);
+    }
+    AtomValue view;
+    void *bytes = NULL;
+    size_t length = 0;
+    AtomStatus status = atom_get(vm, atom_root_get(root), atom_int(0), &view);
+    if (status == ATOM_OK)
+    {
+        status = atom_packed_bytes(vm, view, &bytes, &length);
+    }
+    bool retained = status == ATOM_OK && length == 8 && ((unsigned char *)bytes)[3] == 37;
+    atom_root_free(root);
+    atom_vm_free(vm);
+    return retained ? ATOM_OK : ATOM_RUNTIME_ERROR;
+}
+
 typedef struct
 {
     const char *bytes;

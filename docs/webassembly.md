@@ -21,7 +21,9 @@ python3 -m http.server 8016 --bind 127.0.0.1 --directory website
 
 Open `http://127.0.0.1:8016/playground/`. For static hosting, serve the `website/` directory with the staged `website/playground/assets/` files. Serve the `.wasm` file as `application/wasm` and the `.mjs` modules as JavaScript. The editor loads on the playground page. The Wasm binary loads on the first run.
 
-The build produces `atom.wasm` and `atom.mjs`. Staging adds the bundled CodeMirror editor and `THIRD-PARTY-NOTICES.txt` alongside them. The repository pins Atom's C dependencies and the playground's JavaScript dependencies separately.
+The build produces `atom.wasm` and `atom.mjs`. Staging places the pair together in a content-versioned directory under `assets/` and writes `assets/runtime.mjs` to select it. The staged files also include the bundled CodeMirror editor and `THIRD-PARTY-NOTICES.txt`.
+
+Publish the complete staged site over HTTPS. Revalidate the page, its scripts, and `assets/runtime.mjs` so clients pick up deployments. The content-versioned directories can use a long immutable cache lifetime. Publish the new pair before the selector that references it, and keep prior versioned directories available for clients that still reference them. Enable compression for JavaScript and WebAssembly on the static host.
 
 ## Runtime capabilities
 
@@ -68,4 +70,4 @@ The browser suite checks the actual page and worker, including cold loading, exa
 npm --prefix website/playground run test:browser
 ```
 
-Run the browser command while the local server is active. The workflow exercises Chromium, Firefox, and Playwright WebKit. Playwright WebKit and Apple's Safari ship different browser integrations. Check Safari on an Apple device when qualifying a release for Safari.
+Run the browser command while the local server is active. Hosted conformance exercises Chromium, Firefox, and Playwright WebKit. A separate macOS job uses SafariDriver and the same staged assets to exercise Apple Safari.

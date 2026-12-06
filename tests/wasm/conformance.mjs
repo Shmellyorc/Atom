@@ -21,6 +21,9 @@ const callRoots = async (scanLocals) => {
 assert.equal(await callRoots(1), 0, "live Wasm locals and interior pointers survive collection");
 assert.equal(await callRoots(0), 3, "the control loses the weak target without the Wasm local scanner");
 console.log("optimized BDWGC root probe and scanner-disabled control passed");
+const embedding = await createProbe();
+assert.equal(await embedding.ccall("atom_test_embedding_root", "number", [], [], { async: true }), 0);
+console.log("embedding root kept a packed view alive after the originating VM was destroyed");
 
 if (native) {
   const scratch = await mkdtemp(join(tmpdir(), "atom-wasm-"));

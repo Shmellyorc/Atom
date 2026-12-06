@@ -18,6 +18,7 @@ for (const name of Object.keys(examples)) choices.add(new Option(name));
 runButton.disabled = false;
 resetButton.disabled = false;
 choices.disabled = false;
+status.textContent = "Ready to run.";
 
 const LOAD_TIMEOUT_MS = 20_000;
 const RUN_TIMEOUT_MS = 5_000;
@@ -43,9 +44,10 @@ function discard() {
 }
 
 function fail(message) {
+  const wasReady = ready;
   discard();
-  diagnostic.textContent = message;
-  status.textContent = "Run ended.";
+  diagnostic.textContent = message || "The Atom worker stopped unexpectedly.";
+  status.textContent = wasReady ? "Run ended." : "Atom could not start. Reload the page or try a current browser.";
 }
 
 function deadline() {
@@ -86,8 +88,15 @@ function run() {
   if (running) return;
   output.textContent = "";
   diagnostic.textContent = "";
+  let source;
   try {
-    const source = sourceBytes(editor.read());
+    source = sourceBytes(editor.read());
+  } catch (error) {
+    diagnostic.textContent = error.message;
+    status.textContent = "Check the source and try again.";
+    return;
+  }
+  try {
     worker ??= startWorker();
     setRunning(true);
     status.textContent = ready ? "Running…" : "Loading Atom…";

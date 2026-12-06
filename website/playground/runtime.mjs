@@ -3,8 +3,9 @@ import { defaultLimits, maxLimits, MAX_SOURCE_BYTES } from "./limits.mjs";
 const argumentTypes = Array(6).fill("number");
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
-export async function openRuntime(moduleUrl = new URL("./assets/atom.mjs", import.meta.url)) {
+export async function openRuntime(moduleUrl) {
   const start = performance.now();
+  moduleUrl ??= (await import("./assets/runtime.mjs")).default;
   const { default: createModule } = await import(moduleUrl);
   const wasm = await createModule();
   // BDWGC can unwind the Wasm stack during any entry that allocates managed objects.

@@ -11,17 +11,22 @@ for (const name of engines.length ? engines : ["chromium", "firefox", "webkit"])
   const executablePath = process.env[`ATOM_${name.toUpperCase()}_EXECUTABLE`];
   const browser = await browsers[name].launch({ executablePath, timeout: 20_000 });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ ignoreHTTPSErrors: process.env.ATOM_TEST_LOCAL_HTTPS === "1" });
     page.setDefaultTimeout(12_000);
     await page.route("https://fonts.googleapis.com/**", (route) => route.abort());
-    let wasmRequests = 0;
+    const wasmRequests = [];
+    const glueRequests = [];
     const errors = [];
-    page.on("request", (request) => { if (request.url().endsWith("/atom.wasm")) wasmRequests++; });
+    page.on("request", (request) => {
+      if (request.url().endsWith("/atom.wasm")) wasmRequests.push(request.url());
+      if (request.url().endsWith("/atom.mjs")) glueRequests.push(request.url());
+    });
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(base);
+    if (new URL(base).protocol === "https:") assert.ok(await page.evaluate(() => isSecureContext));
     await page.getByRole("link", { name: "Try the playground" }).click();
     await page.locator("#run:enabled").waitFor();
-    assert.equal(wasmRequests, 0);
+    assert.equal(wasmRequests.length, 0);
 
     const wait = (selector, text) => page.waitForFunction(
       ([selector, text]) => document.querySelector(selector).textContent.includes(text), [selector, text],
@@ -30,8 +35,22 @@ for (const name of engines.length ? engines : ["chromium", "firefox", "webkit"])
     const run = () => page.getByRole("button", { name: "Run", exact: true }).click();
     await run();
     await wait("#output", "Hello, 世界!");
-    assert.equal(wasmRequests, 1);
+    assert.equal(wasmRequests.length, 1);
+    assert.match(wasmRequests[0], /\/assets\/runtime-[a-f0-9]{64}\/atom\.wasm$/);
+    assert.deepEqual(glueRequests, [new URL("atom.mjs", wasmRequests[0]).href]);
     await wait("#status", "KiB managed");
+    const text = page.getByRole("textbox", { name: "Atom source code" });
+    await setSource("print('<em>output</em>')\nthrow '<strong>diagnostic</strong>'");
+    await text.press("ControlOrMeta+Enter");
+    await wait("#output", "<em>output</em>");
+    await wait("#diagnostic", "<strong>diagnostic</strong>");
+    assert.equal(await page.locator("#output *, #diagnostic *").count(), 0);
+
+    await setSource("// " + "é".repeat(65_537));
+    await run();
+    await wait("#diagnostic", "Source exceeds 128 KiB");
+    assert.equal(wasmRequests.length, 1);
+
     for (const [example, output] of [
       ["Packed records", "Record size: 16"],
       ["JSON and Unicode", "9007199254740993"],
@@ -82,6 +101,39 @@ for (const name of engines.length ? engines : ["chromium", "firefox", "webkit"])
     assert.equal(await page.locator("#output").textContent(), "");
     await run();
     await wait("#output", "16");
+
+    if (name === "chromium") {
+      await page.getByRole("button", { name: "Reset", exact: true }).click();
+      const manifest = "**/assets/runtime.mjs";
+      const context = page.context();
+      const missing = (route) => route.fulfill({ status: 503, body: "Unavailable" });
+      await context.route(manifest, missing);
+      await run();
+      await wait("#status", "Atom could not start");
+      await context.unroute(manifest, missing);
+
+      // Inject a Wasm function whose only operation is unreachable.
+      const trap = `
+        export default new URL(URL.createObjectURL(new Blob([`
+        + JSON.stringify(`
+          export default async () => {
+            const bytes = Uint8Array.of(0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,
+              7,8,1,4,116,114,97,112,0,0,10,5,1,3,0,0,11);
+            const { exports } = new WebAssembly.Instance(new WebAssembly.Module(bytes));
+            return { HEAPU8: new Uint8Array(1024), _malloc: () => 1,
+              ccall: (name) => { if (name === "atom_web_run") exports.trap(); } };
+          };
+        `) + `], { type: "text/javascript" })));
+      `;
+      const trapped = (route) => route.fulfill({ contentType: "application/javascript", body: trap });
+      await context.route(manifest, trapped);
+      await run();
+      await wait("#diagnostic", "unreachable");
+      await context.unroute(manifest, trapped);
+      await setSource("print('run after Wasm trap')");
+      await run();
+      await wait("#output", "run after Wasm trap");
+    }
 
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
