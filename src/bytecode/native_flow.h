@@ -33,6 +33,28 @@ typedef struct
     uint64_t stores;
 } NativeDictUpdate;
 
+// Native emitters provide their entry map. The interpreter may check an
+// already-entered GET without changing the original targets of any branch.
+static inline bool native_index_projection(
+    const Prototype *function, const uint8_t *entries, size_t pc, unsigned *field_slot, unsigned *constant)
+{
+    if (function->length - pc <= 3 || (entries && (entries[pc + 1] || entries[pc + 2])))
+    {
+        return false;
+    }
+    Word index = function->code[pc], name = function->code[pc + 1], member = function->code[pc + 2];
+    unsigned destination = a_of(index), field = a_of(name);
+    if (op_of(index) != OP_GET || op_of(name) != OP_LOAD || op_of(member) != OP_MEMBER ||
+        destination == field || a_of(member) != destination || b_of(member) != destination ||
+        c_of(member) != field || function->constants[x_of(name)].type != ATOM_STRING)
+    {
+        return false;
+    }
+    *field_slot = field;
+    *constant = x_of(name);
+    return true;
+}
+
 static inline NativeBinding native_binding_operands(Word word)
 {
     Op op = op_of(word);

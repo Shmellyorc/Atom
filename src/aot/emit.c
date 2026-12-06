@@ -187,18 +187,12 @@ range_value(Output *out, const Prototype *function, size_t pc, unsigned dest, un
 
 static void indexed_projection(Output *out, const Prototype *function, size_t pc, const uint8_t *entries)
 {
-    if (function->length - pc <= 3 || entries[pc + 1] || entries[pc + 2])
+    unsigned field, constant;
+    if (!native_index_projection(function, entries, pc, &field, &constant))
     {
         return;
     }
-    Word index = function->code[pc], name = function->code[pc + 1], member = function->code[pc + 2];
-    unsigned destination = a_of(index), field = a_of(name);
-    if (op_of(name) != OP_LOAD || op_of(member) != OP_MEMBER || destination == field ||
-        a_of(member) != destination || b_of(member) != destination || c_of(member) != field ||
-        function->constants[x_of(name)].type != ATOM_STRING)
-    {
-        return;
-    }
+    Word index = function->code[pc];
     LINE(out,
          "    if (r[%u].type == ATOM_PACKED) {\n"
          "        next = atom_native_index_project(f, %zu, r + %u, r + %u, r + %u, r + %u, constants[%u]);\n"
@@ -207,11 +201,11 @@ static void indexed_projection(Output *out, const Prototype *function, size_t pc
          "    }\n",
          b_of(index),
          pc,
-         destination,
+         a_of(index),
          b_of(index),
          c_of(index),
          field,
-         x_of(name),
+         constant,
          pc + 3,
          pc + 3);
 }

@@ -41,6 +41,7 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
     MIR_item_t call_plain = MIR_new_import(context, "atom_call_plain");
     MIR_item_t call = MIR_new_import(context, "atom_call");
     MIR_item_t access = MIR_new_import(context, "atom_access");
+    MIR_item_t project = MIR_new_import(context, "atom_project_indexed");
     MIR_item_t iterate = MIR_new_import(context, "atom_iterate");
     MIR_item_t pair = MIR_new_import(context, "atom_record_pair");
     MIR_item_t span = MIR_new_import(context, "atom_packed_span");
@@ -188,6 +189,16 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         }
         MIR_label_t slow = MIR_new_label(context);
         MIR_op_t slow_path = MIR_new_label_op(context, slow);
+        unsigned projection_field, projection_constant;
+        if (op == OP_GET && native_index_projection(code, entries, i, &projection_field, &projection_constant))
+        {
+            MIR_label_t ordinary = MIR_new_label(context);
+            INS(BNE, MIR_new_label_op(context, ordinary), REG_FIELD(b, type, U32), IMM(ATOM_PACKED));
+            APPEND(MIR_new_call_insn(context, 5, REF(step_proto), REF(project), next, frame, IMM(i)));
+            INS(BEQ, branches[i + 4], next, IMM(i + 3));
+            INS(BLT, out, next, zero);
+            APPEND(ordinary);
+        }
         NativeLiteralRead literal;
         if (op == OP_ARRAY_RESERVE && native_literal_read(code, entries, i, &literal))
         {
