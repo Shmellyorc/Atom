@@ -4,6 +4,26 @@ use runtime
 use task
 use './native-module.atom' as implementation
 
+func scalar_step(value):
+    return value * 3 + 1
+
+func scalar_apply(target, value):
+    return target(value)
+
+func scalar_default(value, offset = 5):
+    return value + offset
+
+for i in 0..32:
+    assert(scalar_apply(scalar_step, i) == 3 * i + 1)
+    assert(scalar_apply(math.floor, i + 0.5) == i)
+    assert(scalar_apply(scalar_default, i) == i + 5)
+assert(scalar_apply(scalar_step, 1.5) == 5.5)
+try:
+    scalar_apply(scalar_step, 9223372036854775807)
+    assert(false)
+catch issue:
+    assert(issue == 'signed integer overflow')
+
 config = os.args[0]
 runtime.profile(true)
 before = runtime.profile()
