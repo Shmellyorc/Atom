@@ -134,10 +134,22 @@ AtomNativeEntry jit_entry(AtomVM *vm, const Prototype *prototype, bool backedge)
             return NULL;
         }
     }
-    HotFunction *hot = vm->jit->functions;
-    while (hot && hot->prototype != prototype)
+    struct Jit *state = vm->jit;
+    HotFunction *hot = state->functions;
+    if (hot && hot->prototype != prototype)
     {
-        hot = hot->next;
+        HotFunction **link = &hot->next;
+        while (*link && (*link)->prototype != prototype)
+        {
+            link = &(*link)->next;
+        }
+        hot = *link;
+        if (hot)
+        {
+            *link = hot->next;
+            hot->next = state->functions;
+            state->functions = hot;
+        }
     }
     if (!hot)
     {
@@ -147,8 +159,8 @@ AtomNativeEntry jit_entry(AtomVM *vm, const Prototype *prototype, bool backedge)
             return NULL;
         }
         hot->prototype = prototype;
-        hot->next = vm->jit->functions;
-        vm->jit->functions = hot;
+        hot->next = state->functions;
+        state->functions = hot;
     }
     // MIR lowers the whole prototype. Larger functions need more loop activity to repay compilation.
     size_t backedge_threshold = 64 * (prototype->length + 1);
