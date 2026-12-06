@@ -62,9 +62,38 @@ func owned_resize(records):
         total += item.position.x
     return total
 
+func cursor_pair(value):
+    return [value, value + 1]
+
+func array_pair_path():
+    items = []
+    add(items, {position = {x = 4}})
+    total = 0
+    for item in items:
+        total += item.position.x
+    for i in 0..4:
+        pair = cursor_pair(i)
+        total += pair[0] + pair[1]
+    return total
+
+func mixed_pair_path(choose_packed, packed):
+    items = []
+    add(items, {position = {x = 4}})
+    if choose_packed:
+        items = packed
+    total = 0
+    for item in items:
+        total += item.position.x
+    for i in 0..4:
+        pair = cursor_pair(i)
+        total += pair[0] + pair[1]
+    return total
+
 layout = { position = { x = f64, y = f64 } }
 records = create(layout, 3)
 borrowed_update(records)
+assert(array_pair_path() == 20 and mixed_pair_path(false, records) == 20)
+assert(mixed_pair_path(true, records) == 49)
 assert(borrowed_total(records) == 96 and borrowed_total(records[1..3]) == 66)
 assert(borrowed_total(create(layout, 0)) == 0 and owned_last(create(layout, 0)) == null)
 assert(borrowed_total([{ position = { x = 4, y = 3 } }]) == 7)

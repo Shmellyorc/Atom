@@ -145,6 +145,20 @@ static void verify_cursor_plan(const ProgramData *program)
     for (size_t i = 0; i < program->count; ++i)
     {
         const Prototype *function = program->functions[i];
+        bool array_path = !strcmp(function->name, "array_pair_path");
+        bool mixed_path = !strcmp(function->name, "mixed_pair_path");
+        if (array_path || mixed_path)
+        {
+            bool borrow = false, pair = false;
+            for (size_t pc = 0; function->instruction_plan && pc < function->length; ++pc)
+            {
+                borrow |= (function->instruction_plan[pc] & PLAN_BORROW_RECORD) != 0;
+                pair |= reuse_array_pair_at(function, pc);
+            }
+            assert(borrow == mixed_path && pair == array_path);
+            ++checked;
+            continue;
+        }
         bool borrowed = !strncmp(function->name, "borrowed_", 9);
         if (!borrowed && strncmp(function->name, "owned_", 6))
         {
@@ -162,7 +176,7 @@ static void verify_cursor_plan(const ProgramData *program)
         assert(planned == borrowed);
         ++checked;
     }
-    assert(checked == 10);
+    assert(checked == 12);
 }
 
 static void verify_frame_plans(const ProgramData *program)
