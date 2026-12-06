@@ -36,6 +36,7 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
                                            MIR_T_U32,
                                            "argc");
     MIR_item_t fixed_call = MIR_new_import(context, "atom_call_fixed");
+    MIR_item_t unmetered = MIR_new_import(context, "atom_unmetered");
     MIR_item_t call_plain = MIR_new_import(context, "atom_call_plain");
     MIR_item_t call = code->reuse_ffi_results ? MIR_new_import(context, "atom_call") : NULL;
     MIR_item_t access = MIR_new_import(context, "atom_access");
@@ -106,17 +107,18 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
     INS(MOV, REG_FIELD(reg, type, U32), (tag_value)); \
     INS(MOV, REG_FIELD(reg, representation, U8), (rep)); \
 } while (0)
-#define ACCOUNT() do { \
-    bool poll = native_poll_at(word, i); \
+#define ACCOUNT_AT(pc, always_poll) do { \
+    bool poll = (always_poll) || native_poll_at(code->code[(pc)], (pc)); \
     MIR_label_t done = poll ? NULL : MIR_new_label(context); \
     if (!poll) { \
         INS(BEQ, MIR_new_label_op(context, done), \
             MIR_new_mem_op(context, MIR_T_U8, offsetof(AtomNativeFrame, accounting), argument, 0, 1), zero); \
     } \
-    APPEND(MIR_new_call_insn(context, 5, REF(step_proto), REF(tick), next, frame, IMM(i))); \
+    APPEND(MIR_new_call_insn(context, 5, REF(step_proto), REF(tick), next, frame, IMM(pc))); \
     INS(BLT, out, next, zero); \
     if (!poll) APPEND(done); \
 } while (0)
+#define ACCOUNT() ACCOUNT_AT(i, false)
     _Static_assert(sizeof(AtomValue) == 16 && offsetof(AtomValue, as) == 8 && sizeof(AtomType) == 4,
                    "MIR register loads require Atom's 64-bit value layout");
     INS(MOV, MIR_new_reg_op(context, constants), IMM((uintptr_t)code->constants));
@@ -185,7 +187,49 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         }
         MIR_label_t slow = MIR_new_label(context);
         MIR_op_t slow_path = MIR_new_label_op(context, slow);
-        if (op == OP_RETURN)
+        NativeLiteralRead literal;
+        if (op == OP_ARRAY_RESERVE && native_literal_read(code, entries, i, &literal))
+        {
+            APPEND(MIR_new_call_insn(context, 5, REF(step_proto), REF(unmetered), next, frame, IMM(i)));
+            INS(BEQ, slow_path, next, zero);
+
+            // Check bindings before taking any of the original steps. Unset reads use the ordinary path.
+            for (size_t pos = i + 1; pos < literal.key; pos += 2)
+            {
+                Word init = code->code[pos];
+                if (op_of(init) == OP_READ)
+                {
+                    INS(BEQ, slow_path, REG_FIELD(b_of(init), type, U32), IMM(VALUE_UNSET));
+                }
+            }
+
+            // Reserve and append used runtime steps, which poll even without accounting.
+            ACCOUNT_AT(i, true);
+            for (size_t pos = i + 1; pos < literal.key; pos += 2)
+            {
+                Word init = code->code[pos];
+                bool constant = op_of(init) == OP_LOAD;
+                MIR_reg_t base = constant ? constants : registers;
+                unsigned slot = constant ? x_of(init) : b_of(init);
+                ACCOUNT_AT(pos, false);
+                COPY_VALUE(registers, literal.scratch * sizeof(AtomValue), base, slot * sizeof(AtomValue));
+                ACCOUNT_AT(pos + 1, true);
+            }
+            ACCOUNT_AT(literal.key, false);
+            COPY_VALUE(registers,
+                       literal.scratch * sizeof(AtomValue),
+                       constants,
+                       x_of(code->code[literal.key]) * sizeof(AtomValue));
+            ACCOUNT_AT(literal.end, false);
+            // The selected value is still rooted in its original register or constant table.
+            Word init = code->code[i + 1 + literal.item * 2];
+            bool constant = op_of(init) == OP_LOAD;
+            MIR_reg_t base = constant ? constants : registers;
+            unsigned slot = constant ? x_of(init) : b_of(init);
+            COPY_VALUE(registers, a * sizeof(AtomValue), base, slot * sizeof(AtomValue));
+            INS(JMP, branches[literal.end + 2]);
+        }
+        else if (op == OP_RETURN)
         {
             if (value_type == ATOM_NULL)
             {
@@ -548,6 +592,7 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
 #undef INDIRECT
 #undef ITER
 #undef ACCOUNT
+#undef ACCOUNT_AT
 #undef IMM
 #undef REG_FIELD
 #undef MEM

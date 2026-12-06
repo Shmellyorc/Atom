@@ -39,7 +39,7 @@ for trial in 0..12:
     cycle = create(coroutine, method_cycle)
     assert(task.resume(cycle) == 30)
     assert(task.resume(cycle) == 62)
- 
+
 func pair_of(value):
     return [value, value + 1]
 
@@ -84,7 +84,7 @@ for trial in 0..16:
 saved = store_pairs(pair_of)
 saved[0][1] = 99
 assert(saved[0][1] == 99 and saved[1][0] == 1 and saved[1][1] == 2)
- 
+
 func apply_pair(target, left, right):
     return target(left, right)
 
@@ -107,6 +107,41 @@ try:
     assert(false)
 catch issue:
     assert(issue == 'unary received 2 arguments, expected 1 to 1')
+
+func project(first, second):
+    return [first, 'middle', second, false][2]
+
+func project_optional(value, initialize):
+    if initialize:
+        optional = 1
+    return [value, optional][0]
+
+func note(events, value):
+    add(events, value)
+    return value
+
+func checked_projection(events):
+    return [note(events, 'first'), note(events, 'second')][4]
+
+item = {value = 0}
+events = []
+for trial in 0..20:
+    project(trial, item).value += 1
+    assert(project(item, null) == null)
+    assert(project_optional(trial, true) == trial)
+    try:
+        checked_projection(events)
+        assert(false)
+    catch issue:
+        assert(issue == 'array index is out of bounds')
+assert(item.value == 20 and count(events) == 40)
+for i in 0..20:
+    assert(events[2 * i] == 'first' and events[2 * i + 1] == 'second')
+try:
+    project_optional(42, false)
+    assert(false)
+catch issue:
+    assert(issue == 'binding has no value yet')
 
 profile = runtime.profile()
 assert(profile.instructions > 1000)
