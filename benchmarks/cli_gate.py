@@ -109,10 +109,12 @@ def warm_samples(check, runtimes, helper, fixture, library, env, expected, targe
     mode, case, seed = check.mode, check.workload, check.seed
     size = 512 if case == "try_body" else 4096
     group = WORKLOADS[case][0]
+    warmups = bench.MIR_WARMUPS if mode == "JIT" else 5
 
-    def sample(revision, runs):
+    def sample(revision, runs, check_jit=False):
         runtime = runtimes[f"{revision} {mode}"]
-        command = bench.execution_command(runtime, case, size, seed, 5, runs, library, fixture, group, fixture.parent)
+        command = bench.execution_command(runtime, case, size, seed, warmups, runs, library, fixture,
+                                          group, fixture.parent, check_jit=check_jit)
         process = bench.measure(helper, command, env)
         result = bench.result(process, runs, runtime)
         if expected is not None and result["checksum"] != expected * runs:
@@ -126,6 +128,11 @@ def warm_samples(check, runtimes, helper, fixture, library, env, expected, targe
         expected = baseline["checksum"]
     estimate = max(baseline["ms"], sample("Final", 1)["ms"])
     runs = max(3, min(1024, math.ceil(target / max(estimate, 0.001))))
+    if mode == "JIT":
+        for revision in REVISIONS:
+            probe = sample(revision, runs, check_jit=True)
+            if probe["jit_compilations"]:
+                raise ValueError(f"{revision} {check.context} compiled during the warmup check at {warmups} warmups")
     return paired(lambda revision: sample(revision, runs), count, rng)
 
 
@@ -216,7 +223,8 @@ def main():
                         "cpus": args.cpu, "seeds": [37, 61],
                         "compiler": bench.version((args.cc, "--version"), env),
                         "target_ms": args.target_ms, "samples": args.samples,
-                        "retest_samples": args.retest_samples},
+                        "retest_samples": args.retest_samples,
+                        "warmups": {"VM": 5, "JIT": bench.MIR_WARMUPS, "AOT": 5}},
         "provenance": provenance, "artifacts": artifacts, "initial_ratios": initial,
         "retest_ratios": repeated, "suite_ratio": overall, "suite_retest_ratio": suite_retest, "flags": flags,
         "samples": {check.context: {"initial": samples, "retest": longest.get(check)}

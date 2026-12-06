@@ -47,6 +47,10 @@ func main():
             return operation(size, seed)
     for i in 0..warmups:
         work()
+    check_jit = count(os.args) > 8
+    jit_before = 0
+    if check_jit:
+        jit_before = runtime.profile().jit_compilations
     before = runtime.memory()
     started = time.monotonic()
     checksum = 0
@@ -54,6 +58,11 @@ func main():
         checksum += work()
     seconds = time.monotonic() - started
     after = runtime.memory()
-    print(checksum, seconds, after.total_allocated - before.total_allocated, after.collections - before.collections)
+    allocated = after.total_allocated - before.total_allocated
+    collection_count = after.collections - before.collections
+    if check_jit:
+        print(checksum, seconds, allocated, collection_count, jit_before, runtime.profile().jit_compilations)
+    else:
+        print(checksum, seconds, allocated, collection_count)
 
 main()

@@ -16,6 +16,7 @@ import subprocess
 from catalog import GROUPS, SAMPLE, SEED, SIZES, WORKLOADS
 
 SOURCE = Path(__file__).resolve().parent
+MIR_WARMUPS = 12
 
 
 @dataclass(frozen=True)
@@ -169,27 +170,32 @@ def build_artifacts(args, directory, helper, fixture, env):
     return runners, compilation, artifacts, source_start, provenance
 
 
-def execution_command(runtime, case, size, seed, warmups, runs, native, fixture, group, directory):
+def execution_command(runtime, case, size, seed, warmups, runs, native, fixture, group, directory, check_jit=False):
     tail = (case, str(size), str(seed), str(warmups), str(runs), native, fixture)
     if runtime.peer in ("l", "j"):
         key = "lua" if runtime.peer == "l" else "luajit"
         return (*runtime.command, *tail, directory / f"{key}-clock.so", SOURCE / "expanded-jit.lua")
-    return (*runtime.command, *tail, group)
+    command = (*runtime.command, *tail, group)
+    return (*command, "check-jit") if check_jit else command
 
 
 def result(process, repeats, runtime):
-    checksum, elapsed, allocated, collections = process.stdout.split()
+    checksum, elapsed, allocated, collections, *jit = process.stdout.split()
     checksum = int(checksum)
     seconds = float(elapsed)
     if not math.isfinite(seconds) or seconds < 0:
         raise ValueError(f"Invalid in-process duration {elapsed}")
-    return {
+    sample = {
         "checksum": checksum, "runs": repeats,
         "in_process_ms": seconds * 1000 / repeats,
         "wall_ms": process.wall_ms, "rss_kib": process.rss_kib,
         "allocated_bytes": int(allocated) / repeats if runtime.allocation else None,
         "collections": int(collections) if runtime.allocation == "total_allocated" else None,
     }
+    if jit:
+        before, after = map(int, jit)
+        sample.update(jit_before=before, jit_compilations=after - before)
+    return sample
 
 
 def sample_workload(args, case, size, runtimes, helper, native, fixture, directory, env, expected=None):
@@ -200,6 +206,7 @@ def sample_workload(args, case, size, runtimes, helper, native, fixture, directo
     }
     rows = {name: {"cold": [], "warm": []} for name in active}
     counts = {}
+    warmup_counts = {name: args.warmup_runs for name in active}
     trials = args.samples * 3 if case == "start" else args.samples
     phases = ("cold", "warm") if case != "start" and args.steady_runs else ("cold",)
     for index in range(trials):
@@ -208,7 +215,20 @@ def sample_workload(args, case, size, runtimes, helper, native, fixture, directo
             for phase in phases:
                 warmed = phase == "warm"
                 runs = counts.get(name, 1) if warmed else 1
-                command = execution_command(runtime, case, size, args.seed, args.warmup_runs if warmed else 0,
+                if index == 0 and warmed and runtime.mode == "JIT":
+                    checks = rows[name]["jit_warmup_checks"] = []
+                    for warmups in dict.fromkeys((args.warmup_runs, max(args.warmup_runs, 24),
+                                                 max(args.warmup_runs, 48), max(args.warmup_runs, 96))):
+                        probe = execution_command(runtime, case, size, args.seed, warmups, runs, native, fixture,
+                                                  group, directory, check_jit=True)
+                        check = result(measure(helper, probe, env), runs, runtime)
+                        if check["checksum"] != expected * runs:
+                            raise ValueError(f"{name} {case} size={size} seed={args.seed}: mismatched warmup check")
+                        checks.append(dict(check, warmups=warmups))
+                        warmup_counts[name] = warmups
+                        if check["jit_compilations"] == 0:
+                            break
+                command = execution_command(runtime, case, size, args.seed, warmup_counts[name] if warmed else 0,
                                             runs, native, fixture, group, directory)
                 sample = result(measure(helper, command, env), runs, runtime)
                 if expected is None:
@@ -220,6 +240,13 @@ def sample_workload(args, case, size, runtimes, helper, native, fixture, directo
                     estimate = max(0.0001, sample["in_process_ms"])
                     counts[name] = max(args.steady_runs, min(256, math.ceil(args.target_ms / estimate)))
                 rows[name][phase].append(sample)
+                if index == 0 and phase == "cold" and runtime.mode == "JIT" and case != "start":
+                    probe = execution_command(runtime, case, size, args.seed, 0, 1, native, fixture, group,
+                                              directory, check_jit=True)
+                    first_call = result(measure(helper, probe, env), 1, runtime)
+                    if first_call["checksum"] != expected:
+                        raise ValueError(f"{name} {case} size={size} seed={args.seed}: mismatched first call check")
+                    rows[name]["jit_first_call_check"] = first_call
     return {"checksum": expected, "runtimes": rows}
 
 
@@ -230,12 +257,16 @@ def median(records, field):
 def write_summary(path, results):
     lines = ["# Benchmark results", "",
              "Median milliseconds per workload. Cold wall time includes startup. Warm time uses the runtime's monotonic clock.",
+             "Warm batches with a positive final MIR compilation probe are available in the raw data.",
              "", "| Workload | Size | Runtime | Cold ms | Warm ms | Cold RSS KiB | Warm RSS KiB | Warm heap B |",
              "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |"]
     for key, case in results["workloads"].items():
         name, size = key.split("/")
         for runtime, phases in case["runtimes"].items():
             cold, warm = phases["cold"], phases["warm"]
+            checks = phases.get("jit_warmup_checks")
+            if checks and checks[-1]["jit_compilations"]:
+                warm = []
             warm_ms = f"{median(warm, 'in_process_ms'):.3f}" if warm else ""
             warm_rss = f"{median(warm, 'rss_kib'):.0f}" if warm else ""
             allocated = ""
@@ -275,7 +306,7 @@ def options():
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--compile-samples", type=int, help="compiler samples after priming (default: up to 3)")
     parser.add_argument("--steady-runs", type=int, default=3, help="minimum timed calls per warm sample (0 disables)")
-    parser.add_argument("--warmup-runs", type=int, default=6)
+    parser.add_argument("--warmup-runs", type=int, default=MIR_WARMUPS)
     parser.add_argument("--target-ms", type=float, default=16, help="target duration per warm sample, up to 256 calls")
     parser.add_argument("--cpu", type=int)
     parser.add_argument("--build-cpus", type=int, nargs="+", help="CPU set used for artifact compilation")
