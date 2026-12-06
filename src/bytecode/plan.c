@@ -493,8 +493,23 @@ reusable_array_pair(const Prototype *function, const uint8_t *entries, AliasFlow
     {
         Word word = function->code[pc];
         Op op = op_of(word);
+        if (entries[pc] & NATIVE_BRANCH)
+        {
+            break;
+        }
+        if (op == OP_METHOD)
+        {
+            unsigned receiver = a_of(word), target = b_of(word), key = c_of(word);
+            if (aliases[receiver] || aliases[target] || aliases[key])
+            {
+                return false;
+            }
+            // Method resolution reads the receiver and key, and replaces both output registers.
+            pair_index[receiver] = pair_index[target] = false;
+            continue;
+        }
         Registers use = registers(word);
-        if ((entries[pc] & NATIVE_BRANCH) || !use.body)
+        if (!use.body)
         {
             break;
         }
