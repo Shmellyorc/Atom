@@ -226,6 +226,23 @@ static void verify_plans_after_decode(const char *path, void (*verify)(const Pro
     free(text);
 }
 
+static void verify_pair_method_plan(Word lookup, unsigned key, bool expected)
+{
+    AtomValue constants[] = { atom_int(0), atom_int(1) };
+    Word words[] = {
+        abc(OP_CALL, 0, 1, 0),  abx(OP_LOAD, 2, 0), abc(OP_GET, 3, 0, 2), abx(OP_LOAD, key, 1), lookup,
+        abc(OP_GET, 3, 0, key), abx(OP_JUMP, 0, 0)
+    };
+    Prototype function = { .registers = 8,
+                           .code = words,
+                           .length = sizeof(words) / sizeof(*words),
+                           .constants = constants,
+                           .constant_count = sizeof(constants) / sizeof(*constants) };
+    bytecode_plan(&function);
+    assert(reuse_array_pair_at(&function, 0) == expected);
+    mem_free((void *)function.instruction_plan);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 3);
@@ -236,6 +253,12 @@ int main(int argc, char **argv)
     verify_failure(0, UINT_MAX, true, true, ATOM_INTERRUPTED, 102);
     verify_branch_target();
     verify_native_fallback();
+    verify_pair_method_plan(abc(OP_METHOD, 4, 5, 6), 2, true);
+    verify_pair_method_plan(abc(OP_METHOD, 0, 5, 6), 2, false);
+    verify_pair_method_plan(abc(OP_METHOD, 4, 0, 6), 2, false);
+    verify_pair_method_plan(abc(OP_METHOD, 4, 5, 0), 2, false);
+    verify_pair_method_plan(abc(OP_METHOD, 4, 5, 6), 4, false);
+    verify_pair_method_plan(abc(OP_METHOD, 4, 5, 6), 5, false);
     verify_plans_after_decode(argv[1], verify_cursor_plan);
     verify_plans_after_decode(argv[2], verify_frame_plans);
     puts("Fused read boundaries, packed cursor plans, and suspension analysis passed.");
