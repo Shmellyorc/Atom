@@ -957,6 +957,38 @@ int atom_native_dict_access(AtomNativeFrame *native, unsigned pc, size_t *ordina
     return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
 }
 
+int atom_native_member_ordinal(AtomNativeFrame *native, unsigned pc, size_t *ordinal)
+{
+    AtomVM *vm = native->vm;
+    Frame *frame = native->frame;
+    if (vm->profile.enabled)
+    {
+        ++vm->profile.runtime_steps;
+    }
+    AtomStatus status = tick(vm, frame, pc);
+    if (status != ATOM_OK)
+    {
+        return -1 - (int)status;
+    }
+    Word word = frame->function->prototype->code[pc];
+    AtomValue receiver = frame->regs[b_of(word)], key = frame->regs[c_of(word)], value;
+    if (receiver.type == ATOM_DICT && key.type == ATOM_STRING)
+    {
+        table_read_member_ordinal(receiver, key, ordinal, &value);
+        if (value.type != ATOM_FUNCTION)
+        {
+            frame->regs[a_of(word)] = value;
+            return (int)frame->pc;
+        }
+    }
+    status = get_registers(vm, frame->regs, word);
+    if (status != ATOM_OK)
+    {
+        status = vm_accept_error(vm, frame, status);
+    }
+    return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
+}
+
 int atom_native_iterate(AtomNativeFrame *native, unsigned pc)
 {
     AtomVM *vm = native->vm;

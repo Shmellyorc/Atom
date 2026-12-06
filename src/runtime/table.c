@@ -320,6 +320,19 @@ bool table_update_text_entry(AtomValue dictionary, AtomValue key, size_t ordinal
     return true;
 }
 
+void table_read_member_ordinal(AtomValue dict, AtomValue key, size_t *ordinal, AtomValue *out)
+{
+    const Table *table = (const Table *)dict.as.object;
+    size_t end = table->used + (table->index ? table->index->holes : 0);
+    size_t index = *ordinal;
+    if (index >= end || !matches(&table->entries[index], key))
+    {
+        index = table->used ? entry_for(table, key) : SIZE_MAX;
+        *ordinal = index;
+    }
+    *out = index == SIZE_MAX ? atom_null() : table->entries[index].value;
+}
+
 void table_read_member(AtomVM *vm, AtomValue object, AtomValue key, AtomValue *out)
 {
     const Table *table = (const Table *)object.as.object;

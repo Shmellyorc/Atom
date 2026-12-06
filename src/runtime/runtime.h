@@ -149,6 +149,7 @@ bool table_lookup(AtomValue table, AtomValue key, AtomValue *out);
 size_t table_read_text_entry(AtomValue dictionary, AtomValue key, AtomValue *out);
 bool table_update_text_entry(AtomValue dictionary, AtomValue key, size_t ordinal, AtomValue input);
 void table_read_member(AtomVM *vm, AtomValue table, AtomValue key, AtomValue *out);
+void table_read_member_ordinal(AtomValue dict, AtomValue key, size_t *ordinal, AtomValue *out);
 const Entry *table_ordered_entries(Table *table);
 AtomStatus table_store(AtomVM *vm, AtomValue table, AtomValue key, AtomValue value);
 // On success, returns a value slot for a new text key, or NULL for an existing key.

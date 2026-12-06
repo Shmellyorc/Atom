@@ -58,6 +58,7 @@ ATOM_API int atom_native_call_scalar(
     AtomNativeFrame *frame, unsigned pc, AtomValue *destination, AtomValue *callee, unsigned argc);
 ATOM_API int atom_native_access(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_dict_access(AtomNativeFrame *frame, unsigned pc, size_t *ordinal);
+ATOM_API int atom_native_member_ordinal(AtomNativeFrame *frame, unsigned pc, size_t *ordinal);
 ATOM_API int atom_native_iterate(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_binding(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_return(AtomNativeFrame *frame, unsigned pc, AtomValue value);

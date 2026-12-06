@@ -632,6 +632,41 @@ static void emit_entry_state(Output *out, const Prototype *function)
          bindings ? "&bindings" : "NULL");
 }
 
+enum
+{
+    MAX_MEMBER_HINTS = 8
+};
+
+// Consider literal member names in the part of the function covered by backwards branches.
+static size_t member_hint_sites(const Prototype *function, const uint8_t *entries, size_t *sites)
+{
+    size_t first = function->length, last = 0;
+    for (size_t pc = 0; pc < function->length; ++pc)
+    {
+        Word word = function->code[pc];
+        Op op = op_of(word);
+        if (op >= OP_JUMP && op <= OP_JSET && x_of(word) < pc)
+        {
+            if (x_of(word) < first)
+            {
+                first = x_of(word);
+            }
+            last = pc;
+        }
+    }
+    size_t count = 0;
+    for (size_t pc = first ? first : 1; pc < last && count < MAX_MEMBER_HINTS; ++pc)
+    {
+        Word word = function->code[pc], key = function->code[pc - 1];
+        if (op_of(word) == OP_MEMBER && !(entries[pc] & NATIVE_BRANCH) && op_of(key) == OP_LOAD &&
+            a_of(key) == c_of(word) && function->constants[x_of(key)].type == ATOM_STRING)
+        {
+            sites[count++] = pc;
+        }
+    }
+    return count;
+}
+
 static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t index, unsigned part)
 {
     const char *linkage = part ? "" : "static ";
@@ -661,10 +696,17 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
         {
             LINE(out, "    size_t dictionary_ordinal = SIZE_MAX;\n");
         }
+        size_t sites[MAX_MEMBER_HINTS];
+        size_t site_count = member_hint_sites(f, entries, sites);
+        for (size_t site = 0; site < site_count; ++site)
+        {
+            LINE(out, "    size_t member_%zu = SIZE_MAX;\n", sites[site]);
+        }
         emit_entry_state(out, f);
         // Earlier literals provide speculative types. The generated loop checks the actual values.
         AtomValue hints[256] = { 0 };
         NativeFlow flow = { 0 };
+        size_t site = 0;
         for (size_t pc = 0; pc < f->length; ++pc)
         {
             Word word = f->code[pc];
@@ -681,6 +723,12 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
                 LINE(
                     out, "l%zu: ;\n    next = atom_native_dict_access(f, %zu, &dictionary_ordinal);\n", pc, pc);
                 step_resume(out, pc, f->length);
+            }
+            else if (site < site_count && sites[site] == pc)
+            {
+                LINE(out, "l%zu: ;\n    next = atom_native_member_ordinal(f, %zu, &member_%zu);\n", pc, pc, pc);
+                step_resume(out, pc, f->length);
+                ++site;
             }
             else
             {
