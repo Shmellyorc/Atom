@@ -1168,12 +1168,18 @@ int atom_native_call_scalar(
     {
         return -1 - (int)status;
     }
-    if (callee->type != ATOM_FUNCTION ||
-        !vm_scalar_leaf(native->vm, (const Function *)callee->as.object, argc, callee + 1, destination))
+    if (callee->type == ATOM_FUNCTION)
     {
-        status = call_native_operands(native->vm, destination, callee, argc);
+        const Function *function = (const Function *)callee->as.object;
+        const Prototype *proto = function->prototype;
+        if (proto && (proto->native_flags & NATIVE_SCALAR_LEAF) && proto->parameters == argc &&
+            !function->native && function->target.type != ATOM_FUNCTION &&
+            vm_scalar_leaf(native->vm, proto, argc, callee + 1, destination))
+        {
+            return native_call_return(native, ATOM_OK);
+        }
     }
-    return native_call_return(native, status);
+    return native_call_return(native, call_native_operands(native->vm, destination, callee, argc));
 }
 
 bool atom_native_unmetered(const AtomNativeFrame *native)

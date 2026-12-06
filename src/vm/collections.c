@@ -218,12 +218,9 @@ evaluate_scalar(AtomVM *vm, const Prototype *proto, const AtomValue *args, unsig
     return false;
 }
 
-bool vm_scalar_leaf(AtomVM *vm, const Function *function, unsigned argc, const AtomValue *args, AtomValue *out)
+bool vm_scalar_leaf(AtomVM *vm, const Prototype *proto, unsigned argc, const AtomValue *args, AtomValue *out)
 {
-    const Prototype *proto = function->prototype;
-    return proto && (proto->native_flags & NATIVE_SCALAR_LEAF) && proto->parameters == argc &&
-           !function->native && function->target.type != ATOM_FUNCTION && leaf_execution_allowed(vm) &&
-           evaluate_scalar(vm, proto, args, argc, out);
+    return leaf_execution_allowed(vm) && evaluate_scalar(vm, proto, args, argc, out);
 }
 
 void vm_sum_f64(AtomVM *vm, Iterator *iterator, AtomValue *sum, AtomValue *item)

@@ -311,9 +311,9 @@ void bytecode_plan_frames(const ProgramData *program, bool analyze_calls)
     {
         Prototype *function = program->functions[i - 1];
         plan_stack_frame(program, function, analyze_calls);
-        if (scalar_calls && !function->stack_call_capture)
+        if (!scalar_calls || function->stack_call_capture)
         {
-            function->native_flags |= NATIVE_SCALAR_CALLS;
+            function->native_flags &= ~NATIVE_SCALAR_CALLS;
         }
     }
 }
@@ -820,6 +820,11 @@ void bytecode_plan(Prototype *function)
         reads_member |= op == OP_MEMBER;
         reads_index |= op == OP_GET;
         backward_jump |= op >= OP_JUMP && op <= OP_JSET && x_of(function->code[pc]) <= pc;
+    }
+    // Use the ordinary call path in functions with exception handlers, as for the reuse plans below.
+    if (plain_calls && !catches)
+    {
+        function->native_flags |= NATIVE_SCALAR_CALLS;
     }
     bool record_results = !catches && calls && backward_jump && reads_member;
     bool array_results = !catches && plain_calls && backward_jump && reads_index && !mem_has_heap_limit();
