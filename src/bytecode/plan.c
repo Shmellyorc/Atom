@@ -536,6 +536,91 @@ reusable_array_pair(const Prototype *function, const uint8_t *entries, AliasFlow
     return true;
 }
 
+static bool nonpacked_constructor(Op op)
+{
+    return op == OP_ARRAY || op == OP_ARRAY_RESERVE || op == OP_RANGE;
+}
+
+static void packed_iterator_slots(const Prototype *function, const uint8_t *entries, bool *possible)
+{
+    // Facts that hold for every write survive branches and calls. Uninitialized registers
+    // still use the normal binding check when read.
+    bool nonpacked[UINT8_MAX + 1];
+    for (unsigned slot = 0; slot < function->registers; ++slot)
+    {
+        nonpacked[slot] = slot >= function->parameters;
+    }
+    nonpacked[UINT8_MAX] = false;
+    memset(possible, 0, function->iterators * sizeof(*possible));
+    for (size_t pc = 0; pc < function->length; ++pc)
+    {
+        Word word = function->code[pc];
+        Op op = op_of(word);
+        unsigned a = a_of(word), b = b_of(word), c = c_of(word);
+        if (op == OP_NEXT || op == OP_NEXT_VALUE)
+        {
+            nonpacked[a] = nonpacked[c] = false;
+            if (op == OP_NEXT)
+            {
+                nonpacked[c + 1] = false;
+            }
+            continue;
+        }
+        if (op == OP_CALL || op == OP_CALL_METHOD || op == OP_METHOD)
+        {
+            nonpacked[a] = false;
+            if (op != OP_CALL)
+            {
+                nonpacked[b] = false;
+            }
+            continue;
+        }
+        if (op == OP_RETURN || op == OP_RETURN_MODULE || op == OP_THROW || op == OP_RETHROW ||
+            (op >= OP_JUMP && op <= OP_JSET))
+        {
+            continue;
+        }
+        Registers use = registers(word);
+        if (!use.known || op == OP_SUM_F64 || op == OP_RECORD_BATCH)
+        {
+            // Keep borrowing available when the register effects are not tracked.
+            for (unsigned slot = 0; slot < function->iterators; ++slot)
+            {
+                possible[slot] = true;
+            }
+            return;
+        }
+        bool constructed = nonpacked_constructor(op);
+        if (op == OP_MOVE && pc && !entries[pc])
+        {
+            Word prior = function->code[pc - 1];
+            constructed = a_of(prior) == b && nonpacked_constructor(op_of(prior));
+        }
+        nonpacked[use.output] &= constructed;
+    }
+    // An iterator slot can be reused. Exclude packed borrowing only when every initializer
+    // uses a proven non-packed value.
+    for (size_t pc = 0; pc < function->length; ++pc)
+    {
+        Word word = function->code[pc];
+        if (op_of(word) != OP_ITER || possible[a_of(word)])
+        {
+            continue;
+        }
+        bool safe = nonpacked[b_of(word)];
+        if (pc && !entries[pc])
+        {
+            Word prior = function->code[pc - 1];
+            if (a_of(prior) == b_of(word))
+            {
+                safe |=
+                    nonpacked_constructor(op_of(prior)) || (op_of(prior) == OP_READ && nonpacked[b_of(prior)]);
+            }
+        }
+        possible[a_of(word)] = !safe;
+    }
+}
+
 static bool small_dictionary(const Prototype *function, size_t start)
 {
     const Word *code = function->code;
@@ -617,6 +702,11 @@ void bytecode_plan(Prototype *function)
     {
         memset(flow.seen, 0, seen_size);
     }
+    bool packed_iterators[UINT8_MAX + 1];
+    if (array_results && loops && flow.seen)
+    {
+        packed_iterator_slots(function, entries, packed_iterators);
+    }
     bool useful = false, borrow = false, reuse = false;
     for (size_t pc = 0; pc < function->length; ++pc)
     {
@@ -627,6 +717,7 @@ void bytecode_plan(Prototype *function)
             flags = PLAN_SMALL_DICT;
         }
         else if (loops && flow.seen && flow.remaining && (op == OP_NEXT || op == OP_NEXT_VALUE) &&
+                 (!array_results || packed_iterators[b_of(function->code[pc])]) &&
                  borrow_loop(function, entries, &flow, pc))
         {
             flags = PLAN_BORROW_RECORD;
