@@ -143,6 +143,44 @@ try:
 catch issue:
     assert(issue == 'binding has no value yet')
 
+func keep_entry(dict, key):
+    assert(dict[key] == 10)
+
+func delete_entry(dict, key):
+    remove(dict, key)
+
+func replace_entries(dict, key):
+    clear(dict)
+    dict.extra = 98
+    dict[key] = 99
+
+func move_entry(dict, key):
+    remove(dict, 'before')
+    for i in 0..96:
+        dict['transient-{i}'] = i
+    for item, amount in dict:
+        if item == key:
+            assert(amount == 10)
+
+func update_entry(edit, key):
+    dict = {}
+    dict.before = 1
+    dict[key] = 10
+    dict.after = 11
+    alias = dict
+    for i in 0..1:
+        value = dict[key]
+        edit(alias, key)
+        dict[key] = value + 5
+    assert(alias[key] == 15)
+    return count(alias)
+
+assert(update_entry(keep_entry, 'target') == 3)
+assert(update_entry(delete_entry, 'target') == 3)
+assert(update_entry(replace_entries, 'target') == 2)
+assert(update_entry(move_entry, 'target') == 98)
+assert(update_entry(keep_entry, 7) == 3)
+
 profile = runtime.profile()
 assert(profile.instructions > 1000)
 if config == 'vm':
