@@ -654,6 +654,11 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
             return ATOM_NO_MEMORY;
         }
         LINE(out, "\nstatic int function_%zu_%zu(AtomNativeFrame *f)\n{\n", index, i);
+        NativeDictUpdate dictionary = native_dict_update(f, entries);
+        if (dictionary.stores)
+        {
+            LINE(out, "    size_t dictionary_ordinal = SIZE_MAX;\n");
+        }
         emit_entry_state(out, f);
         // Earlier literals provide speculative types. The generated loop checks the actual values.
         AtomValue hints[256] = { 0 };
@@ -665,7 +670,20 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
             {
                 flow = (NativeFlow){ 0 };
             }
-            instruction(out, f, pc, hints, &flow, entries);
+            bool dict_access = dictionary.stores &&
+                               (pc == dictionary.read ||
+                                (pc > dictionary.read && pc - dictionary.read <= NATIVE_DICT_UPDATE_SPAN &&
+                                 (dictionary.stores >> (pc - dictionary.read - 1) & 1)));
+            if (dict_access)
+            {
+                LINE(
+                    out, "l%zu: ;\n    next = atom_native_dict_access(f, %zu, &dictionary_ordinal);\n", pc, pc);
+                step_resume(out, pc, f->length);
+            }
+            else
+            {
+                instruction(out, f, pc, hints, &flow, entries);
+            }
             native_flow_step(&flow, f, word);
             if (op_of(word) == OP_LOAD)
             {

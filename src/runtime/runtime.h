@@ -146,6 +146,8 @@ AtomStatus table_small_dict(AtomValue *out);
 AtomStatus table_array_reserve(size_t capacity, AtomValue *out);
 AtomStatus table_array_copy(const AtomValue *items, size_t count, AtomValue *out);
 bool table_lookup(AtomValue table, AtomValue key, AtomValue *out);
+size_t table_read_text_entry(AtomValue dictionary, AtomValue key, AtomValue *out);
+bool table_update_text_entry(AtomValue dictionary, AtomValue key, size_t ordinal, AtomValue input);
 void table_read_member(AtomVM *vm, AtomValue table, AtomValue key, AtomValue *out);
 const Entry *table_ordered_entries(Table *table);
 AtomStatus table_store(AtomVM *vm, AtomValue table, AtomValue key, AtomValue value);

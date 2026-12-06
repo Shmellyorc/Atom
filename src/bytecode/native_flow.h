@@ -6,7 +6,8 @@
 enum
 {
     NATIVE_RESUME = 1,
-    NATIVE_BRANCH = 2
+    NATIVE_BRANCH = 2,
+    NATIVE_DICT_UPDATE_SPAN = 48
 };
 
 typedef struct
@@ -26,6 +27,12 @@ typedef struct
     unsigned item, scratch;
 } NativeLiteralRead;
 
+typedef struct
+{
+    size_t read;
+    uint64_t stores;
+} NativeDictUpdate;
+
 static inline NativeBinding native_binding_operands(Word word)
 {
     Op op = op_of(word);
@@ -39,6 +46,7 @@ static inline NativeBinding native_binding_operands(Word word)
 uint8_t *native_entry_points(const Prototype *code);
 bool native_iterator_loop(const Prototype *code, size_t start, size_t *end);
 bool native_literal_read(const Prototype *code, const uint8_t *entries, size_t pc, NativeLiteralRead *plan);
+NativeDictUpdate native_dict_update(const Prototype *code, const uint8_t *entries);
 void native_flow_step(NativeFlow *flow, const Prototype *code, Word instruction);
 
 #endif

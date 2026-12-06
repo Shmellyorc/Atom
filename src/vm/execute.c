@@ -915,6 +915,48 @@ int atom_native_access(AtomNativeFrame *native, unsigned pc)
     return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
 }
 
+int atom_native_dict_access(AtomNativeFrame *native, unsigned pc, size_t *ordinal)
+{
+    AtomVM *vm = native->vm;
+    Frame *frame = native->frame;
+    Word word = frame->function->prototype->code[pc];
+    bool read = op_of(word) == OP_GET;
+    unsigned a = a_of(word), b = b_of(word), c = c_of(word);
+    AtomValue dictionary = frame->regs[read ? b : a];
+    AtomValue key = frame->regs[read ? c : b];
+    if (read)
+    {
+        *ordinal = SIZE_MAX;
+    }
+    if (dictionary.type != ATOM_DICT || key.type != ATOM_STRING ||
+        (!read && (frame->regs[c].type == VALUE_UNSET || *ordinal == SIZE_MAX)))
+    {
+        return atom_native_access(native, pc);
+    }
+    if (vm->profile.enabled)
+    {
+        ++vm->profile.runtime_steps;
+    }
+    AtomStatus status = tick(vm, frame, pc);
+    if (status != ATOM_OK)
+    {
+        return -1 - (int)status;
+    }
+    if (read)
+    {
+        *ordinal = table_read_text_entry(dictionary, key, &frame->regs[a]);
+    }
+    else if (!table_update_text_entry(dictionary, key, *ordinal, frame->regs[c]))
+    {
+        status = set_registers(vm, frame->regs, word);
+        if (status != ATOM_OK)
+        {
+            status = vm_accept_error(vm, frame, status);
+        }
+    }
+    return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
+}
+
 int atom_native_iterate(AtomNativeFrame *native, unsigned pc)
 {
     AtomVM *vm = native->vm;

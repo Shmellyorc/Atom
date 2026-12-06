@@ -300,6 +300,26 @@ bool table_lookup(AtomValue value, AtomValue key, AtomValue *out)
     return false;
 }
 
+size_t table_read_text_entry(AtomValue dictionary, AtomValue key, AtomValue *out)
+{
+    const Table *table = (const Table *)dictionary.as.object;
+    size_t ordinal = table->used ? entry_for(table, key) : SIZE_MAX;
+    *out = ordinal == SIZE_MAX ? atom_null() : table->entries[ordinal].value;
+    return ordinal;
+}
+
+bool table_update_text_entry(AtomValue dictionary, AtomValue key, size_t ordinal, AtomValue input)
+{
+    Table *table = (Table *)dictionary.as.object;
+    size_t end = table->used + (table->index ? table->index->holes : 0);
+    if (ordinal >= end || !matches(&table->entries[ordinal], key))
+    {
+        return false;
+    }
+    table->entries[ordinal].value = input;
+    return true;
+}
+
 void table_read_member(AtomVM *vm, AtomValue object, AtomValue key, AtomValue *out)
 {
     const Table *table = (const Table *)object.as.object;

@@ -102,6 +102,95 @@ static Registers registers(Word word)
     }
 }
 
+// Track same-register lookup/store operands through a short update region.
+// An ordinal is only a hint. The runtime still checks the current entry.
+NativeDictUpdate native_dict_update(const Prototype *function, const uint8_t *entries)
+{
+    const Word *code = function->code;
+    bool local_dict[UINT8_MAX + 1] = { 0 };
+    bool has_local_dict = false;
+    for (size_t pc = 0; pc + 1 < function->length; ++pc)
+    {
+        Op op = op_of(code[pc]);
+        if ((entries[pc] & NATIVE_BRANCH) || (op >= OP_JUMP && op <= OP_JSET))
+        {
+            break;
+        }
+        Word move = code[pc + 1];
+        if (op == OP_DICT && op_of(move) == OP_MOVE && b_of(move) == a_of(code[pc]))
+        {
+            local_dict[a_of(move)] = true;
+            has_local_dict = true;
+        }
+    }
+    if (!has_local_dict)
+    {
+        return (NativeDictUpdate){ 0 };
+    }
+    for (size_t read = 2; read < function->length; ++read)
+    {
+        Word lookup = code[read], receiver = code[read - 2], key = code[read - 1];
+        if (op_of(lookup) != OP_GET || op_of(receiver) != OP_READ || op_of(key) != OP_READ ||
+            a_of(receiver) != b_of(lookup) || a_of(key) != c_of(lookup) || (entries[read] & NATIVE_BRANCH) ||
+            (entries[read - 1] & NATIVE_BRANCH))
+        {
+            continue;
+        }
+        unsigned table_reg = b_of(receiver), key_reg = b_of(key);
+        if (!local_dict[table_reg] || a_of(lookup) == table_reg || a_of(lookup) == key_reg ||
+            table_reg == key_reg)
+        {
+            continue;
+        }
+        uint64_t stores = 0;
+        bool in_loop = false;
+        enum
+        {
+            DICT_RECEIVER = 1,
+            DICT_KEY = 2
+        };
+        uint8_t origins[UINT8_MAX + 1] = { 0 };
+        for (size_t pc = read + 1; pc < function->length && pc - read <= NATIVE_DICT_UPDATE_SPAN; ++pc)
+        {
+            Word word = code[pc];
+            Op op = op_of(word);
+            if (entries[pc] & NATIVE_BRANCH)
+            {
+                memset(origins, 0, sizeof(origins));
+            }
+            origins[table_reg] = DICT_RECEIVER;
+            origins[key_reg] = DICT_KEY;
+            unsigned a = a_of(word), b = b_of(word);
+            if (op == OP_SET && origins[a] == DICT_RECEIVER && origins[b] == DICT_KEY)
+            {
+                stores |= UINT64_C(1) << (pc - read - 1);
+            }
+            if (op >= OP_JUMP && op <= OP_JSET)
+            {
+                if (x_of(word) <= read)
+                {
+                    in_loop = true;
+                    break;
+                }
+                continue;
+            }
+            Registers use = registers(word);
+            unsigned output = op == OP_CALL ? a : use.output;
+            if ((!use.known && op != OP_CALL) || op == OP_METHOD || op == OP_SUM_F64 || op == OP_RECORD_BATCH ||
+                output == table_reg || output == key_reg)
+            {
+                break;
+            }
+            origins[output] = op == OP_READ || op == OP_MOVE ? origins[b] : 0;
+        }
+        if (stores && in_loop)
+        {
+            return (NativeDictUpdate){ .read = read, .stores = stores };
+        }
+    }
+    return (NativeDictUpdate){ 0 };
+}
+
 typedef struct
 {
     uint16_t child;
