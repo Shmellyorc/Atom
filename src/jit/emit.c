@@ -38,7 +38,7 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
     MIR_item_t fixed_call = MIR_new_import(context, "atom_call_fixed");
     MIR_item_t unmetered = MIR_new_import(context, "atom_unmetered");
     MIR_item_t call_plain = MIR_new_import(context, "atom_call_plain");
-    MIR_item_t call = code->reuse_ffi_results ? MIR_new_import(context, "atom_call") : NULL;
+    MIR_item_t call = MIR_new_import(context, "atom_call");
     MIR_item_t access = MIR_new_import(context, "atom_access");
     MIR_item_t iterate = MIR_new_import(context, "atom_iterate");
     MIR_item_t pair = MIR_new_import(context, "atom_record_pair");
@@ -163,8 +163,8 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
         }
         if (op == OP_CALL || op == OP_CALL_METHOD)
         {
-            bool reuse_record = reuse_ffi_record_at(code, i);
-            if (op == OP_CALL && !reuse_record)
+            bool reuse_result = reuse_ffi_record_at(code, i) || (op == OP_CALL && reuse_array_pair_at(code, i));
+            if (op == OP_CALL && !reuse_result)
             {
                 // Pass the existing argument window to the same helper as AOT.
                 MIR_op_t base = MIR_new_reg_op(context, registers);
@@ -175,7 +175,7 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
             }
             else
             {
-                MIR_item_t entry = reuse_record ? call : call_plain;
+                MIR_item_t entry = reuse_result ? call : call_plain;
                 APPEND(MIR_new_call_insn(context, 5, REF(step_proto), REF(entry), next, frame, IMM(i)));
             }
             if (i + 1 < code->length)

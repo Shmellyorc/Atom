@@ -849,7 +849,11 @@ static inline int native_call_step(AtomNativeFrame *native, unsigned pc, bool re
     const Prototype *proto = frame->function->prototype;
     Word word = proto->code[pc];
     Packed **cache = reuse ? ffi_result_cache(vm, frame, proto, pc) : NULL;
-    status = call_registers(vm, frame->regs, word, cache);
+    if (!reuse || op_of(word) != OP_CALL || !reuse_array_pair_at(proto, pc) ||
+        !vm_array_pair_leaf(vm, frame, frame->regs + b_of(word), c_of(word), frame->regs + a_of(word)))
+    {
+        status = call_registers(vm, frame->regs, word, cache);
+    }
     native->accounting = vm->profile.enabled || vm->config.instruction_limit != 0;
     if (status == ATOM_SUSPENDED)
     {

@@ -1,4 +1,29 @@
 #include "frame.h"
+#include "stack.h"
+
+static Table *pair_storage(Frame *caller)
+{
+    Table *pair = caller->temporary_array;
+    if (!pair)
+    {
+        AtomValue array;
+        if (table_new(ATOM_ARRAY, &array) != ATOM_OK)
+        {
+            return NULL;
+        }
+        pair = (Table *)array.as.object;
+        // The planned producer uses i64 parameters and only appends scalar values.
+        pair->items = mem_atomic(2 * sizeof(*pair->items));
+        if (!pair->items)
+        {
+            return NULL;
+        }
+        pair->capacity = 2;
+        caller->temporary_array = pair;
+    }
+    pair->length = 0;
+    return pair;
+}
 
 Table *vm_reuse_array_pair(AtomVM *vm, const Frame *frame)
 {
@@ -25,26 +50,101 @@ Table *vm_reuse_array_pair(AtomVM *vm, const Frame *frame)
         }
     }
 
-    Table *pair = caller->temporary_array;
-    if (!pair)
+    return pair_storage(caller);
+}
+
+// Speculate on a proven straight-line producer, then commit only scalar values.
+bool vm_array_pair_leaf(AtomVM *vm, Frame *caller, const AtomValue *callee, unsigned argc, AtomValue *out)
+{
+    if (callee->type != ATOM_FUNCTION || vm->profile.enabled || vm->config.instruction_limit ||
+        vm->depth >= vm->config.call_limit || vm->coroutine || vm->heap || mem_has_heap_limit() ||
+        !vm_stack_available(vm))
     {
-        AtomValue array;
-        if (table_new(ATOM_ARRAY, &array) != ATOM_OK)
-        {
-            return NULL;
-        }
-        pair = (Table *)array.as.object;
-        // The planned producer uses i64 parameters and only appends scalar values.
-        pair->items = mem_atomic(2 * sizeof(*pair->items));
-        if (!pair->items)
-        {
-            return NULL;
-        }
-        pair->capacity = 2;
-        caller->temporary_array = pair;
+        return false;
     }
-    pair->length = 0;
-    return pair;
+
+    const Function *fn = (const Function *)callee->as.object;
+    const Prototype *proto = fn->prototype;
+    if (!proto || fn->native || fn->target.type == ATOM_FUNCTION || !proto->array_pair_reserve ||
+        proto->parameters != argc || proto->registers > 16)
+    {
+        return false;
+    }
+    AtomValue regs[16];
+    unsigned initialized = 0;
+    for (unsigned i = 0; i < argc; ++i)
+    {
+        if (callee[1 + i].type != ATOM_INT)
+        {
+            return false;
+        }
+        regs[i] = callee[1 + i];
+        initialized |= 1u << i;
+    }
+    AtomValue items[2];
+    unsigned count = 0;
+    for (size_t pc = 0; pc < proto->length; ++pc)
+    {
+        Word word = proto->code[pc];
+        unsigned a = a_of(word), b = b_of(word), c = c_of(word);
+        Op op = op_of(word);
+        if (op == OP_RETURN)
+        {
+            if (atomic_load_explicit(&vm->interrupted, memory_order_relaxed))
+            {
+                return false;
+            }
+            Table *pair = pair_storage(caller);
+            if (!pair)
+            {
+                return false;
+            }
+            pair->items[0] = items[0];
+            pair->items[1] = items[1];
+            pair->length = 2;
+            *out = value_object(ATOM_ARRAY, pair);
+            return true;
+        }
+        switch (op)
+        {
+        case OP_ARRAY_RESERVE:
+            continue;
+        case OP_APPEND:
+        case OP_MOVE:
+        case OP_READ:
+            if (!(initialized & (1u << b)))
+            {
+                return false;
+            }
+            if (op == OP_APPEND)
+            {
+                items[count++] = regs[b];
+                continue;
+            }
+            regs[a] = regs[b];
+            break;
+        case OP_LOAD:
+            regs[a] = proto->constants[x_of(word)];
+            break;
+        case OP_NULL:
+            regs[a] = atom_null();
+            break;
+        default:
+        {
+            int64_t value;
+            unsigned needed = (1u << b) | (1u << c);
+            if ((initialized & needed) != needed || regs[b].type != ATOM_INT || regs[c].type != ATOM_INT ||
+                !integer_arithmetic(op, regs[b].as.integer, regs[c].as.integer, &value))
+            {
+                return false;
+            }
+            regs[a] = atom_int(value);
+            break;
+        }
+        }
+        initialized |= 1u << a;
+    }
+    return false;
 }
 
 void vm_sum_f64(AtomVM *vm, Iterator *iterator, AtomValue *sum, AtomValue *item)

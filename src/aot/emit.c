@@ -226,7 +226,7 @@ static void instruction(Output *out,
         }
         break;
     case OP_CALL:
-        if (!reuse_ffi_record_at(f, pc))
+        if (!reuse_ffi_record_at(f, pc) && !reuse_array_pair_at(f, pc))
         {
             LINE(out, "    next = atom_native_call_fixed(f, %zu, r + %u, r + %u, %u);\n", pc, a, b, c);
             step_resume(out, pc, f->length);
