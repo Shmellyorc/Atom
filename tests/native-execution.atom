@@ -201,6 +201,38 @@ assert(update_entry(replace_entries, 'target') == 2)
 assert(update_entry(move_entry, 'target') == 98)
 assert(update_entry(keep_entry, 7) == 3)
 
+func bound_field(self):
+    return self.offset
+
+func change_layout(index, receiver):
+    if index == 1:
+        remove(receiver, 'before')
+    elif index == 2:
+        for key, value in receiver:
+            assert(key != 'before')
+    elif index == 3:
+        for item in 0..32:
+            receiver['field-{item}'] = item
+    elif index == 4:
+        remove(receiver, 'target')
+    elif index == 5:
+        receiver.target = bound_field
+
+func read_changing_members(receivers):
+    total = 0
+    for index, receiver in receivers:
+        change_layout(index, receiver)
+        value = receiver.target
+        if type(value) == type(bound_field):
+            total += value()
+        elif value != null:
+            total += value
+    return total
+
+receiver = {before = 1, target = 2, offset = 7, after = 8}
+reordered = {target = 4, after = 5, offset = 6}
+assert(read_changing_members([receiver, receiver, receiver, receiver, receiver, receiver, reordered]) == 19)
+
 profile = runtime.profile()
 assert(profile.instructions > 1000)
 if config == 'vm':
