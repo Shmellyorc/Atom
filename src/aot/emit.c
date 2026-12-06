@@ -185,6 +185,37 @@ range_value(Output *out, const Prototype *function, size_t pc, unsigned dest, un
          pc + 1);
 }
 
+static void indexed_projection(Output *out, const Prototype *function, size_t pc, const uint8_t *entries)
+{
+    if (function->length - pc <= 3 || entries[pc + 1] || entries[pc + 2])
+    {
+        return;
+    }
+    Word index = function->code[pc], name = function->code[pc + 1], member = function->code[pc + 2];
+    unsigned destination = a_of(index), field = a_of(name);
+    if (op_of(name) != OP_LOAD || op_of(member) != OP_MEMBER || destination == field ||
+        a_of(member) != destination || b_of(member) != destination || c_of(member) != field ||
+        function->constants[x_of(name)].type != ATOM_STRING)
+    {
+        return;
+    }
+    LINE(out,
+         "    if (r[%u].type == ATOM_PACKED) {\n"
+         "        next = atom_native_index_project(f, %zu, r + %u, r + %u, r + %u, r + %u, constants[%u]);\n"
+         "        if (next == %zu) goto l%zu;\n"
+         "        if (next < 0) return next;\n"
+         "    }\n",
+         b_of(index),
+         pc,
+         destination,
+         b_of(index),
+         c_of(index),
+         field,
+         x_of(name),
+         pc + 3,
+         pc + 3);
+}
+
 static void instruction(Output *out,
                         const Prototype *f,
                         size_t pc,
@@ -247,6 +278,7 @@ static void instruction(Output *out,
         binding_instruction(out, f, pc);
         break;
     case OP_GET:
+        indexed_projection(out, f, pc, entries);
         if (pc + 1 < f->length &&
             (flow->register_types[c] == ATOM_INT || flow->register_types[b] == ATOM_ARRAY))
         {

@@ -947,6 +947,40 @@ int atom_native_index_read(AtomNativeFrame *native,
     return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
 }
 
+int atom_native_index_project(AtomNativeFrame *native,
+                              unsigned pc,
+                              AtomValue *destination,
+                              const AtomValue *receiver,
+                              const AtomValue *index,
+                              AtomValue *field_slot,
+                              AtomValue field)
+{
+    AtomVM *vm = native->vm;
+    AtomValue projected;
+    if (receiver->type != ATOM_PACKED || native->accounting || !atom_native_unmetered(native) ||
+        !packed_index_project(vm, *receiver, *index, field, &projected))
+    {
+        return 0;
+    }
+
+    Frame *frame = native->frame;
+    AtomStatus status = tick(vm, frame, pc);
+    if (status == ATOM_OK && native_poll_at(OP_LOAD, pc + 1))
+    {
+        status = tick(vm, frame, pc + 1);
+    }
+    if (status == ATOM_OK)
+    {
+        *field_slot = field;
+        status = tick(vm, frame, pc + 2);
+    }
+    if (status == ATOM_OK)
+    {
+        *destination = projected;
+    }
+    return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
+}
+
 int atom_native_dict_access(AtomNativeFrame *native, unsigned pc, size_t *ordinal)
 {
     AtomVM *vm = native->vm;

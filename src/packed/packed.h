@@ -46,6 +46,7 @@ bool layout_field(const Layout *layout, AtomValue name, Field *out);
 bool layout_equal(const Layout *a, const Layout *b);
 AtomStatus packed_create(AtomVM *vm, AtomValue descriptor, bool sequence, size_t length, AtomValue *out);
 AtomStatus packed_chain_get(AtomVM *vm, AtomValue input, const AtomValue *keys, AtomValue *out);
+bool packed_index_project(AtomVM *vm, AtomValue input, AtomValue index, AtomValue name, AtomValue *out);
 AtomStatus packed_get(AtomVM *vm, AtomValue input, AtomValue key, AtomValue *out);
 AtomStatus packed_set(AtomVM *vm, AtomValue input, AtomValue key, AtomValue value);
 AtomStatus packed_field_target(AtomVM *vm, AtomValue input, AtomValue key, Packed *target, AtomValue *fallback);

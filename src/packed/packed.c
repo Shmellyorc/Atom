@@ -347,6 +347,24 @@ static unsigned char *f64_element(const Packed *packed, AtomValue key)
     return packed->storage->data + packed->offset + (size_t)index * sizeof(double);
 }
 
+bool packed_index_project(AtomVM *vm, AtomValue input, AtomValue key, AtomValue name, AtomValue *out)
+{
+    const Packed *packed = (const Packed *)input.as.object;
+    size_t index;
+    if (!packed->sequence || !packed->layout->field_count || !valid(packed) || !index_of(key, &index) ||
+        index >= length_of(packed))
+    {
+        return false;
+    }
+    Field field;
+    if (!find_field(vm, packed->layout, name, &field) || field.layout->field_count || field.layout->elements)
+    {
+        return false;
+    }
+    size_t offset = packed->offset + index * packed->layout->size + field.offset;
+    return packed_scalar_read(field.layout, packed->storage->data + offset, out) == ATOM_OK;
+}
+
 AtomStatus packed_get(AtomVM *vm, AtomValue input, AtomValue key, AtomValue *out)
 {
     Packed *packed = (Packed *)input.as.object;

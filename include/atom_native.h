@@ -62,6 +62,14 @@ ATOM_API int atom_native_index_read(AtomNativeFrame *frame,
                                     AtomValue *destination,
                                     const AtomValue *receiver,
                                     const AtomValue *key);
+/* Zero selects the original instructions; any other result is the native resume position or status. */
+ATOM_API int atom_native_index_project(AtomNativeFrame *frame,
+                                       unsigned pc,
+                                       AtomValue *destination,
+                                       const AtomValue *receiver,
+                                       const AtomValue *index,
+                                       AtomValue *field_slot,
+                                       AtomValue field);
 ATOM_API int atom_native_dict_access(AtomNativeFrame *frame, unsigned pc, size_t *ordinal);
 ATOM_API int atom_native_member_ordinal(AtomNativeFrame *frame, unsigned pc, size_t *ordinal);
 ATOM_API int atom_native_iterate(AtomNativeFrame *frame, unsigned pc);
