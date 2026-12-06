@@ -58,6 +58,9 @@ endif()
 option(ATOM_BUILD_SHARED "Build the shared embedding library" ON)
 option(ATOM_BUILD_CLI "Build the Atom command-line tools" ON)
 option(ATOM_BUILD_LSP "Build the Atom language server" ${ATOM_BUILD_CLI})
+if(EMSCRIPTEN)
+    include(cmake/WebAssembly.cmake)
+endif()
 set(atom_external_root "${CMAKE_CURRENT_BINARY_DIR}")
 if(MINGW AND (ATOM_WITH_FFI OR ATOM_WITH_TLS))
     include(cmake/MinGW.cmake)
@@ -203,9 +206,9 @@ function(atom_library target kind)
         "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
         PRIVATE src)
     target_link_libraries(${target} PRIVATE ${atom_dependencies})
-    target_compile_definitions(${target} PRIVATE GC_THREADS
+    target_compile_definitions(${target} PRIVATE $<$<NOT:$<PLATFORM_ID:Emscripten>>:GC_THREADS>
         $<$<BOOL:${ATOM_COMPUTED_GOTO}>:ATOM_COMPUTED_GOTO>
-        $<$<PLATFORM_ID:Linux>:_GNU_SOURCE>
+        $<$<PLATFORM_ID:Linux,Emscripten>:_GNU_SOURCE>
         $<$<PLATFORM_ID:Darwin>:_DARWIN_C_SOURCE>
         ${atom_feature_definitions})
     if(MSVC)
@@ -222,6 +225,10 @@ if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MINGW) AND CMAKE_C_COMPILER_ID MATCHES
 endif()
 add_library(Atom::Static ALIAS atom_static)
 set_target_properties(atom_static PROPERTIES OUTPUT_NAME atom EXPORT_NAME Static)
+
+if(EMSCRIPTEN)
+    atom_add_web_runtime()
+endif()
 
 if(ATOM_BUILD_SHARED)
     atom_library(atom_shared SHARED)

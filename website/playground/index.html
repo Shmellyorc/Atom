@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fbecd4">
+  <meta name="description" content="Write and run Atom programs in your browser.">
+  <title>Playground | Atom Programming Language</title>
+  <link rel="icon" href="../assets/favicon.png">
+  <link rel="stylesheet" href="../assets/site.css">
+  <link rel="stylesheet" href="playground.css">
+  <script type="module" src="playground.mjs"></script>
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon.png">
+  <!-- Atom search metadata -->
+  <link rel="canonical" href="https://atom-lang.com/playground/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Atom Programming Language">
+  <meta property="og:title" content="Playground | Atom Programming Language">
+  <meta property="og:description" content="Write and run Atom programs in your browser.">
+  <meta property="og:url" content="https://atom-lang.com/playground/">
+  <meta property="og:image" content="https://atom-lang.com/assets/print-shop-home.png">
+  <meta property="og:image:alt" content="An illustration of contiguous point records in Atom packed storage">
+  <meta name="twitter:card" content="summary_large_image">
+  <!-- End Atom search metadata -->
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead frame">
+    <a class="wordmark" href="../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
+    <nav class="primary-nav" aria-label="Main navigation">
+      <a href="../index.html">Home</a>
+      <a href="../why/index.html">Why Atom?</a>
+      <a href="../examples/index.html">Examples</a>
+      <a href="../learn/index.html">Manual</a>
+      <a href="../reference/standard-library.html">Standard Library</a>
+      <a href="./" aria-current="page">Playground</a>
+      <a class="button nav-install" href="../install/index.html">Install</a>
+    </nav>
+  </header>
+  <main id="main" class="frame playground">
+    <h1>Atom playground</h1>
+    <div class="playground-controls">
+      <label>Example <select id="example" disabled></select></label>
+      <button class="button" id="run" type="button" disabled>Run</button>
+      <button id="stop" type="button" disabled>Stop</button>
+      <button id="reset" type="button" disabled>Reset</button>
+    </div>
+    <div class="playground-panes">
+      <section aria-labelledby="source-title">
+        <h2 id="source-title">Source</h2>
+        <div id="editor"></div>
+      </section>
+      <section aria-labelledby="console-title">
+        <h2 id="console-title">Console</h2>
+        <div class="playground-console" tabindex="0" aria-label="Console output">
+          <pre id="output"></pre>
+          <pre id="diagnostic" aria-live="polite"></pre>
+        </div>
+      </section>
+    </div>
+    <p id="status" role="status">Ready to run.</p>
+    <noscript><p>The playground requires JavaScript, WebAssembly, and a browser that supports module workers.</p></noscript>
+    <details class="playground-support">
+      <summary>Browser features and limits</summary>
+      <p>Each run starts with a fresh VM. The browser runs Atom bytecode locally and supports collections,
+        packed records, Unicode text, bytes, binary operations, regular expressions, JSON,
+        deterministic random numbers, and single-threaded coroutines.</p>
+      <p>File imports, filesystem and network access, processes, native libraries,
+        workers, channels, timers, JIT, and native executables require a desktop build.
+        The browser build also leaves out archive, SQLite, and OpenSSL modules.</p>
+      <p>Runs are limited to 5 seconds, 5 million VM steps, 128 call frames,
+        16 MiB of managed allocations, 128 KiB of UTF-8 source, and 64 KiB of output.
+        The WebAssembly instance can grow to 128 MiB. Stop and Reset release the instance.</p>
+    </details>
+  </main>
+  <footer class="site-footer frame">
+    <a class="footer-name" href="../index.html">Atom</a>
+    <nav aria-label="Footer">
+      <a href="../learn/index.html">Manual</a>
+      <a href="../reference/standard-library.html">Standard Library</a>
+      <a href="../install/index.html">Install</a>
+      <a href="assets/THIRD-PARTY-NOTICES.txt">Playground notices</a>
+    </nav>
+  </footer>
+</body>
+</html>

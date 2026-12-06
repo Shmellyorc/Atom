@@ -4,6 +4,8 @@
 #include "vm.h"
 #if defined(_MSC_VER)
 #include <intrin.h>
+#elif defined(__EMSCRIPTEN__)
+#include <emscripten/stack.h>
 #endif
 
 static inline uintptr_t vm_stack_position(void)
@@ -11,6 +13,8 @@ static inline uintptr_t vm_stack_position(void)
     // Sanitizers can move local variables to a separate stack.
 #if defined(_MSC_VER)
     return (uintptr_t)_AddressOfReturnAddress();
+#elif defined(__EMSCRIPTEN__)
+    return emscripten_stack_get_current();
 #elif defined(__GNUC__) || defined(__clang__)
     return (uintptr_t)__builtin_frame_address(0);
 #else

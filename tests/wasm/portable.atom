@@ -1,0 +1,62 @@
+use binary
+use json
+use math
+use random
+use runtime
+use task
+use text
+
+low = -9223372036854775807 - 1
+high = 9223372036854775807
+unsigned = convert(u64, '18446744073709551615')
+assert(convert(i64, low) == low and convert(u64, unsigned) == unsigned)
+assert(json.decode(json.encode({lower = low, upper = high, u = unsigned})).u == unsigned)
+assert(math.isfinite(1e308) and math.isinf(1e308 * 2))
+assert(text.upper('café') == 'CAFÉ' and count('日本語😀') == 4)
+assert(text.match('café 123', '(\\p\{L\}+)\\s+(\\d+)')[1] == 'café')
+
+layout_type = {tag = u8, nested = {x = i64, y = u64, sign = f32}}
+record = create(layout_type)
+record.tag = 42
+record.nested.x = low
+record.nested.y = unsigned
+record.nested.sign = -1.5
+assert(binary.size(layout_type) == 32 and binary.offset(layout_type, 'nested') == 8)
+
+func keeper(saved):
+    func read_saved():
+        return saved
+    return read_saved
+
+func retained():
+    data = {label = '日本語', record = record}
+    yield keeper(data)
+    return data.record.nested.y
+
+co = create(coroutine, retained)
+closure = task.resume(co)
+checksum = 0
+for i in 0..6000:
+    scratch = [{index = i, label = '日本語'}, [i, low, unsigned]]
+    checksum += scratch[0].index
+    if i % 500 == 0:
+        runtime.collect()
+assert(closure().label == '日本語' and closure().record.nested.x == low)
+assert(task.resume(co) == unsigned and task.status(co) == 'returned')
+
+func triangle(n):
+    if n == 0:
+        return 0
+    return n + triangle(n - 1)
+
+func fail():
+    throw 'checked error'
+
+try:
+    fail()
+catch error:
+    assert(error == 'checked error')
+
+rng = random.generator(123, 9)
+print(low, high, unsigned, '😀', record.nested.sign)
+print(binary.hex(record), triangle(40), checksum, rng.int(0, 1000000))

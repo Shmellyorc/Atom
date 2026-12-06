@@ -14,6 +14,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  webassembly:
+    name: WebAssembly / browser playground
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Emscripten SDK
+        shell: bash
+        run: |
+          version=$(cat cmake/emscripten-version.txt)
+          git clone --depth 1 --branch "$version" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$version"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$version"
+
+      - name: Build and test the optimized WebAssembly VM
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          bash scripts/build-wasm.sh build/wasm
+          cmake --build build/wasm --target atom_wasm_probe --parallel
+          timeout 180s node tests/wasm/conformance.mjs build/wasm
+
+      - name: Stage and test the static playground
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          npm --prefix website/playground ci --ignore-scripts
+          npm --prefix website/playground run stage -- "$PWD/build/wasm"
+          (cd website/playground && npx playwright install --with-deps chromium firefox webkit)
+          python3 -m http.server 8016 --bind 127.0.0.1 --directory website &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for attempt in {1..20}; do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:8016/; then break; fi
+            sleep 1
+          done
+          timeout 150s npm --prefix website/playground run test:browser
+
+      - name: Upload playground assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: atom-playground-assets
+          path: website/playground/assets/
+          if-no-files-found: error
+
   conformance:
     name: ${{ matrix.runner }} / ${{ matrix.config }}
     runs-on: ${{ matrix.runner }}

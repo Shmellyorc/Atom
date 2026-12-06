@@ -82,7 +82,7 @@ WALKTHROUGHS = {
     "raylib-graphical-application": [
         ("export const Color", "export func color", "Match raylib’s record layouts",
          "The fields follow the order and widths of the C records. The rest of the module wraps the library’s drawing and window functions."),
-        ("while not ray.WindowShouldClose", "\nray.CloseWindow()", "Draw one frame at a time",
+        ("while not ray.WindowShouldClose", "\n    finally:\n        ray.CloseWindow()", "Draw one frame at a time",
          "Put the drawing calls between BeginDrawing and EndDrawing. After the loop, close the window before unloading raylib."),
     ],
     "small-complete-game": [

@@ -419,6 +419,8 @@ def add_examples(pages, entries):
         rows.append(f'<li>{anchor(EXAMPLES, path, pages[path].title)}<p>{escape(description)}</p></li>')
     listing = render('''Small programs you can run, change, and build.
 
+[Try Atom in your browser](../playground/).
+
 ## Count log messages
 
 See how many warnings and errors are in a log file. Run the script, then build it into an executable you can share.
@@ -749,6 +751,7 @@ def build(site_url):
     update_marketing(routes)
     update_static_pages(pages)
     write_index(pages, [])
-    add_search_metadata(SITE, site_url, {*pages, "index.html", "install/index.html", "why/index.html"},
+    add_search_metadata(SITE, site_url,
+                        {*pages, "index.html", "install/index.html", "playground/index.html", "why/index.html"},
                         {SEARCH, *legacy})
     print(f"Rendered {len(pages)} documentation pages from {BIBLE.name}.")

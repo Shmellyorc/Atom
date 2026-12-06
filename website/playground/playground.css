@@ -1,0 +1,128 @@
+.playground {
+  padding-block: clamp(1.5rem, 4vw, 4rem);
+}
+
+.playground h1 {
+  font-size: clamp(2.8rem, 6vw, 5rem);
+}
+
+.playground-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+  margin-block: 1.5rem 1.25rem;
+}
+
+.playground-controls label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-weight: 700;
+}
+
+.playground-controls button, .playground-controls select {
+  border: 1px solid var(--ink);
+  padding: .55rem .8rem;
+  font: inherit;
+  font-weight: 700;
+}
+
+.playground-controls button:not(.button), .playground-controls select {
+  background: var(--cream);
+  color: var(--ink);
+}
+
+.playground-controls button:enabled {
+  cursor: pointer;
+}
+
+.playground-controls button:disabled {
+  opacity: .5;
+}
+
+.playground-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: clamp(1rem, 2vw, 2rem);
+}
+
+.playground-panes h2 {
+  margin-block-end: .5rem;
+  font-size: 1.6rem;
+}
+
+#editor, .playground-console {
+  border: 1px solid var(--rule);
+  background: var(--cream);
+  font: .9rem/1.55 var(--mono);
+}
+
+#editor .cm-editor, .playground-console {
+  height: clamp(16rem, 48vh, 33rem);
+}
+
+#editor .cm-scroller {
+  font-family: inherit;
+}
+
+#editor .cm-gutters {
+  background: var(--paper-shade);
+  color: var(--soft-ink);
+  border-color: var(--rule);
+}
+
+.playground-console {
+  overflow: auto;
+  padding: .85rem;
+}
+
+.playground-console pre {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#diagnostic:not(:empty) {
+  color: var(--orange-dark);
+  margin-block-start: .4rem;
+}
+
+#status {
+  margin-block: .65rem 1.5rem;
+  color: var(--soft-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.playground-support summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.playground-support p {
+  max-width: 68ch;
+  margin-block-start: .55rem;
+}
+
+@media (max-width: 50rem) {
+  .playground-controls label {
+    flex-basis: 100%;
+  }
+
+  .playground-controls select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .playground-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #editor .cm-editor {
+    height: clamp(12rem, 34vh, 20rem);
+  }
+
+  .playground-console {
+    height: 13rem;
+  }
+}

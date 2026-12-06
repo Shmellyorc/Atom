@@ -82,4 +82,6 @@ __pycache__/
 # Editor build output
 /editors/vscode/node_modules/
 /editors/vscode/out/
+/website/playground/node_modules/
+/website/playground/assets/
 *.vsix

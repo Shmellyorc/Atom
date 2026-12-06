@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdatomic.h>
 
+#ifdef GC_THREADS
 static _Thread_local bool attached;
 
 static void initialize_memory(bool explicit_attach)
@@ -66,6 +67,26 @@ void atom_thread_detach(void)
         attached = false;
     }
 }
+#else
+void mem_init(void)
+{
+    if (!GC_is_init_called())
+    {
+        heap_initialize();
+        GC_INIT();
+    }
+}
+
+bool atom_thread_attach(void)
+{
+    mem_init();
+    return true;
+}
+
+void atom_thread_detach(void)
+{
+}
+#endif
 
 struct Weak
 {

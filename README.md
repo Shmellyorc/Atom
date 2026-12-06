@@ -14,6 +14,8 @@ build/atom run examples/config.atom
 
 The [platform and validation guide](docs/local-validation.md) lists native configurations, build prerequisites, and the hosted conformance matrix. Individual modules can be selected at configure time.
 
+Build the browser interpreter and static playground using the [WebAssembly guide](docs/webassembly.md).
+
 | CMake option | Controls |
 | --- | --- |
 | ATOM_WITH_JSON | The yyjson-backed JSON module |

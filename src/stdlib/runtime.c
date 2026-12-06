@@ -14,6 +14,8 @@ const char *atom_platform(void)
     return "macos";
 #elif defined(__linux__)
     return "linux";
+#elif defined(__EMSCRIPTEN__)
+    return "emscripten";
 #else
     return "unknown";
 #endif
@@ -25,6 +27,8 @@ const char *atom_architecture(void)
     return "arm64";
 #elif defined(__x86_64__) || defined(_M_X64)
     return "x86_64";
+#elif defined(__wasm32__)
+    return "wasm32";
 #else
     return "unknown";
 #endif

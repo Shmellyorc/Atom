@@ -25,6 +25,8 @@ static StackBounds thread_bounds(void)
         limits(&low, &high);
         return (StackBounds){ low, high };
     }
+#elif defined(__EMSCRIPTEN__)
+    return (StackBounds){ emscripten_stack_get_end(), emscripten_stack_get_base() };
 #elif defined(__APPLE__)
     pthread_t thread = pthread_self();
     uintptr_t high = (uintptr_t)pthread_get_stackaddr_np(thread);
