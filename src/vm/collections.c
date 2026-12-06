@@ -3,12 +3,12 @@
 Table *vm_reuse_array_pair(AtomVM *vm, const Frame *frame)
 {
     Frame *caller = frame->caller;
-    if (!caller || vm->coroutine || vm->heap || mem_has_heap_limit())
+    if (!caller)
     {
         return NULL;
     }
     const Prototype *code = caller->function->prototype;
-    if (!reuse_array_pair_at(code, caller->current))
+    if (!reuse_array_pair_at(code, caller->current) || vm->coroutine || vm->heap || mem_has_heap_limit())
     {
         return NULL;
     }
