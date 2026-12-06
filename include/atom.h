@@ -158,7 +158,9 @@ ATOM_API void atom_set_heap_limit(size_t bytes);
 ATOM_API size_t atom_vm_heap_bytes(const AtomVM *vm);
 ATOM_API void atom_profile_enable(AtomVM *vm, bool enabled);
 ATOM_API bool atom_profile_read(const AtomVM *vm, AtomProfile *profile);
+/* Attach each host-created thread before using Atom on it, including the first such caller. */
 ATOM_API bool atom_thread_attach(void);
+/* Release that thread's Atom resources before detaching. */
 ATOM_API void atom_thread_detach(void);
 ATOM_API AtomStatus atom_packed_bytes(AtomVM *vm, AtomValue packed, void **bytes, size_t *length);
 

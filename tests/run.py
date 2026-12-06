@@ -259,6 +259,8 @@ def installed_sdk(build, work, env, compiler, cache, sanitizers):
     command("cmake", "--build", consumer, "--config", config, "--parallel", "2", env=env)
     products = consumer / "bin" / config
     print(command(products / f"embed-static{EXE}", env=env)[0], flush=True)
+    for mode in ("host-first", "persistent-worker-first", "short-worker-first"):
+        print(command(products / f"embed-static{EXE}", mode, env=env)[0], flush=True)
     assert command(products / f"embed-shared{EXE}", env=env)[0] == "12 squared is 144"
     assert command(products / f"generated-app{EXE}", env=env)[0] == command(
         atom, "run", ROOT / "examples" / "config.atom", "--vm", env=env)[0]

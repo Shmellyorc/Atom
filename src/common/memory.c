@@ -5,7 +5,9 @@
 #include <stdio.h>
 #include <stdatomic.h>
 
-void mem_init(void)
+static _Thread_local bool attached;
+
+static void initialize_memory(bool explicit_attach)
 {
     static atomic_bool initialized;
     static atomic_flag lock = ATOMIC_FLAG_INIT;
@@ -18,20 +20,30 @@ void mem_init(void)
     }
     if (!atomic_load_explicit(&initialized, memory_order_relaxed))
     {
+        // GC_INIT registers its caller. An explicit first attach owns that
+        // registration when Atom starts the collector.
+        bool owns_initial_thread = explicit_attach && !GC_is_init_called();
         heap_initialize();
         GC_INIT();
         GC_enable_incremental();
         GC_allow_register_threads();
+        if (owns_initial_thread)
+        {
+            attached = GC_thread_is_registered();
+        }
         atomic_store_explicit(&initialized, true, memory_order_release);
     }
     atomic_flag_clear_explicit(&lock, memory_order_release);
 }
 
-static _Thread_local bool attached;
+void mem_init(void)
+{
+    initialize_memory(false);
+}
 
 bool atom_thread_attach(void)
 {
-    mem_init();
+    initialize_memory(true);
     if (GC_thread_is_registered())
     {
         return true;

@@ -187,8 +187,113 @@ static void exercise_builtin_registration(AtomVM *vm)
     assert(atom_call(vm, function, 0, NULL, &value) == ATOM_OK && value.as.integer == second);
 }
 
-int main(void)
+typedef struct
 {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    bool ready, finished;
+} WorkerLifetime;
+
+static void assert_list_value(AtomVM *vm, AtomValue list)
+{
+    AtomValue value;
+    assert(atom_get(vm, list, atom_int(0), &value) == ATOM_OK);
+    assert(value.type == ATOM_INT && value.as.integer == 37);
+}
+
+static void *first_worker(void *context)
+{
+    WorkerLifetime *lifetime = context;
+    assert(atom_thread_attach());
+    AtomVM *vm = atom_vm_new(NULL);
+    assert(vm);
+    AtomValue list;
+    assert(evaluate(vm, "return [37]\n", &list) == ATOM_OK);
+    AtomRoot *root = atom_root_new(list);
+    assert(root);
+    atom_collect(vm);
+    if (lifetime)
+    {
+        assert(pthread_mutex_lock(&lifetime->lock) == 0);
+        lifetime->ready = true;
+        assert(pthread_cond_signal(&lifetime->changed) == 0);
+        while (!lifetime->finished)
+        {
+            assert(pthread_cond_wait(&lifetime->changed, &lifetime->lock) == 0);
+        }
+        assert(pthread_mutex_unlock(&lifetime->lock) == 0);
+    }
+    assert_list_value(vm, atom_root_get(root));
+    atom_root_free(root);
+    atom_vm_free(vm);
+    atom_thread_detach();
+    return NULL;
+}
+
+static void collect_on_host(void)
+{
+    AtomVM *vm = atom_vm_new(NULL);
+    assert(vm);
+    AtomValue list;
+    assert(evaluate(vm, "return [37]\n", &list) == ATOM_OK);
+    atom_collect(vm);
+    assert_list_value(vm, list);
+    atom_vm_free(vm);
+}
+
+static void exercise_initial_thread(const char *mode)
+{
+    bool host_first = strcmp(mode, "host-first") == 0;
+    bool short_worker = strcmp(mode, "short-worker-first") == 0;
+    assert(host_first || short_worker || strcmp(mode, "persistent-worker-first") == 0);
+    if (host_first)
+    {
+        collect_on_host();
+    }
+    WorkerLifetime lifetime = { 0 };
+    assert(pthread_mutex_init(&lifetime.lock, NULL) == 0);
+    assert(pthread_cond_init(&lifetime.changed, NULL) == 0);
+    pthread_t worker;
+    assert(pthread_create(&worker, NULL, first_worker, short_worker ? NULL : &lifetime) == 0);
+    if (!short_worker)
+    {
+        assert(pthread_mutex_lock(&lifetime.lock) == 0);
+        while (!lifetime.ready)
+        {
+            assert(pthread_cond_wait(&lifetime.changed, &lifetime.lock) == 0);
+        }
+        assert(pthread_mutex_unlock(&lifetime.lock) == 0);
+        assert(atom_thread_attach());
+        collect_on_host();
+        assert(pthread_mutex_lock(&lifetime.lock) == 0);
+        lifetime.finished = true;
+        assert(pthread_cond_signal(&lifetime.changed) == 0);
+        assert(pthread_mutex_unlock(&lifetime.lock) == 0);
+    }
+    assert(pthread_join(worker, NULL) == 0);
+    assert(pthread_cond_destroy(&lifetime.changed) == 0);
+    assert(pthread_mutex_destroy(&lifetime.lock) == 0);
+
+    assert(atom_thread_attach());
+    collect_on_host();
+    atom_thread_detach();
+    if (!host_first)
+    {
+        assert(atom_thread_attach());
+    }
+    collect_on_host();
+    atom_thread_detach();
+    printf("%s embedding lifetime passed\n", mode);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2)
+    {
+        exercise_initial_thread(argv[1]);
+        return 0;
+    }
+    assert(argc == 1);
     const char *names[] = { "runtime", "task" };
     AtomConfig config = { .modules = names, .module_count = 2, .instruction_limit = 150000 };
     AtomVM *vm = atom_vm_new(&config);
