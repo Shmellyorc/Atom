@@ -915,6 +915,38 @@ int atom_native_access(AtomNativeFrame *native, unsigned pc)
     return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
 }
 
+int atom_native_index_read(AtomNativeFrame *native,
+                           unsigned pc,
+                           AtomValue *destination,
+                           const AtomValue *receiver,
+                           const AtomValue *key)
+{
+    AtomVM *vm = native->vm;
+    Frame *frame = native->frame;
+    if (vm->profile.enabled)
+    {
+        ++vm->profile.runtime_steps;
+    }
+    AtomStatus status = tick(vm, frame, pc);
+    if (status != ATOM_OK)
+    {
+        return -1 - (int)status;
+    }
+    if (receiver->type == VALUE_UNSET || key->type == VALUE_UNSET)
+    {
+        status = atom_error(vm, "binding has no value yet");
+    }
+    else
+    {
+        status = value_get(vm, *receiver, *key, false, destination);
+    }
+    if (status != ATOM_OK)
+    {
+        status = vm_accept_error(vm, frame, status);
+    }
+    return status == ATOM_OK ? (int)frame->pc : -1 - (int)status;
+}
+
 int atom_native_dict_access(AtomNativeFrame *native, unsigned pc, size_t *ordinal)
 {
     AtomVM *vm = native->vm;

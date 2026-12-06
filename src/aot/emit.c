@@ -258,7 +258,8 @@ static void instruction(Output *out,
             tick(out, f, pc);
             LINE(out, "            r[%u] = *slot;\n            goto l%zu;\n        }\n    }\n", a, pc + 1);
         }
-        runtime_step(out, pc, f->length, "atom_native_access");
+        LINE(out, "    next = atom_native_index_read(f, %zu, r + %u, r + %u, r + %u);\n", pc, a, b, c);
+        step_resume(out, pc, f->length);
         break;
     case OP_MEMBER:
     case OP_METHOD:
