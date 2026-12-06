@@ -228,7 +228,9 @@ static void instruction(Output *out,
     case OP_CALL:
         if (!reuse_ffi_record_at(f, pc) && !reuse_array_pair_at(f, pc))
         {
-            LINE(out, "    next = atom_native_call_fixed(f, %zu, r + %u, r + %u, %u);\n", pc, a, b, c);
+            const char *call =
+                f->native_flags & NATIVE_SCALAR_CALLS ? "atom_native_call_scalar" : "atom_native_call_fixed";
+            LINE(out, "    next = %s(f, %zu, r + %u, r + %u, %u);\n", call, pc, a, b, c);
             step_resume(out, pc, f->length);
             break;
         }

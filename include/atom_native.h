@@ -54,6 +54,8 @@ ATOM_API int atom_native_call_plain(AtomNativeFrame *frame, unsigned pc);
 /* For an ordinary call with decoded operands and no native record reuse. */
 ATOM_API int atom_native_call_fixed(
     AtomNativeFrame *frame, unsigned pc, AtomValue *destination, AtomValue *callee, unsigned argc);
+ATOM_API int atom_native_call_scalar(
+    AtomNativeFrame *frame, unsigned pc, AtomValue *destination, AtomValue *callee, unsigned argc);
 ATOM_API int atom_native_access(AtomNativeFrame *frame, unsigned pc);
 ATOM_API int atom_native_dict_access(AtomNativeFrame *frame, unsigned pc, size_t *ordinal);
 ATOM_API int atom_native_iterate(AtomNativeFrame *frame, unsigned pc);

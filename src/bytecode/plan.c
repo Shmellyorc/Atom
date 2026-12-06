@@ -301,10 +301,20 @@ static void plan_stack_frame(const ProgramData *program, Prototype *function, bo
 
 void bytecode_plan_frames(const ProgramData *program, bool analyze_calls)
 {
+    bool scalar_calls = false;
+    for (size_t i = 0; i < program->count; ++i)
+    {
+        scalar_calls |= (program->functions[i]->native_flags & NATIVE_SCALAR_LEAF) != 0;
+    }
     // Validation restricts OP_CLOSURE to child prototypes, so their proof is complete before a parent uses it.
     for (size_t i = program->count; i > 0; --i)
     {
-        plan_stack_frame(program, program->functions[i - 1], analyze_calls);
+        Prototype *function = program->functions[i - 1];
+        plan_stack_frame(program, function, analyze_calls);
+        if (scalar_calls && !function->stack_call_capture)
+        {
+            function->native_flags |= NATIVE_SCALAR_CALLS;
+        }
     }
 }
 
@@ -513,43 +523,60 @@ static bool reusable_result(const Prototype *function, const uint8_t *entries, A
     return true;
 }
 
-// Keep the whole producer straight-line. Scalar locals may precede construction
-// provided the original parameters are still available for the runtime type check.
-static uint8_t array_pair_reserve(const Prototype *function)
+// A leaf can execute speculatively without changing any caller-visible state.
+static void plan_scalar_producer(Prototype *function)
 {
+    function->array_pair_reserve = 0;
+
     if (function->parameters != function->required || function->parameters > 4 || function->variadic ||
         function->receiver || function->cells)
     {
-        return 0;
+        return;
     }
     unsigned pair = UINT8_MAX, appended = 0;
     uint8_t reserve = 0;
+    bool scalar_only = false;
     for (size_t pc = 0; pc < function->length && pc <= 16; ++pc)
     {
         Word word = function->code[pc];
         switch (op_of(word))
         {
         case OP_ARRAY_RESERVE:
-            if (reserve || x_of(word) != 2)
+            if (reserve || scalar_only || x_of(word) != 2)
             {
-                return 0;
+                return;
             }
             pair = a_of(word);
             reserve = (uint8_t)(pc + 1);
             continue;
         case OP_RETURN:
-            return a_of(word) == pair && appended == 2 ? reserve : 0;
+            if (reserve && a_of(word) == pair && appended == 2)
+            {
+                function->array_pair_reserve = reserve;
+            }
+            else if (!reserve && function->registers <= 16)
+            {
+                function->native_flags |= NATIVE_SCALAR_LEAF;
+            }
+            return;
         case OP_APPEND:
             if (!reserve || a_of(word) != pair || b_of(word) == pair || ++appended > 2)
             {
-                return 0;
+                return;
             }
             continue;
         case OP_LOAD:
             if (function->constants[x_of(word)].type != ATOM_INT)
             {
-                return 0;
+                return;
             }
+            break;
+        case OP_MOD:
+            if (reserve)
+            {
+                return;
+            }
+            scalar_only = true;
             break;
         case OP_NULL:
         case OP_MOVE:
@@ -559,22 +586,25 @@ static uint8_t array_pair_reserve(const Prototype *function)
         case OP_MUL:
             break;
         default:
-            return 0;
+            return;
         }
         Registers use = registers(word);
-        if ((!reserve && use.output < function->parameters) || use.output == pair)
+        if (!reserve && use.output < function->parameters)
         {
-            return 0;
+            scalar_only = true;
+        }
+        if (use.output == pair)
+        {
+            return;
         }
         for (unsigned i = 0; i < use.count; ++i)
         {
             if (use.inputs[i] == pair)
             {
-                return 0;
+                return;
             }
         }
     }
-    return 0;
 }
 
 // Track copies and reads at positions 0 and 1 until the result can no longer be observed.
@@ -775,8 +805,8 @@ static bool small_dictionary(const Prototype *function, size_t start)
 
 void bytecode_plan(Prototype *function)
 {
-    function->array_pair_reserve = array_pair_reserve(function);
-    function->reuse_ffi_results = false;
+    function->native_flags = 0;
+    plan_scalar_producer(function);
     bool dictionaries = false, loops = false, catches = false;
     bool calls = false, plain_calls = false, backward_jump = false, reads_member = false, reads_index = false;
     for (size_t pc = 0; pc < function->length; ++pc)
@@ -869,7 +899,10 @@ void bytecode_plan(Prototype *function)
     if (useful)
     {
         function->instruction_plan = plan;
-        function->reuse_ffi_results = reuse;
+        if (reuse)
+        {
+            function->native_flags |= NATIVE_REUSE_FFI_RESULTS;
+        }
     }
     else
     {

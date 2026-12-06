@@ -41,6 +41,12 @@ enum
     PLAN_TEST_READ_PAIR = 4
 #endif
 };
+enum
+{
+    NATIVE_REUSE_FFI_RESULTS = 1,
+    NATIVE_SCALAR_LEAF = 2,
+    NATIVE_SCALAR_CALLS = 4
+};
 static inline Word abc(Op op, unsigned a, unsigned b, unsigned c)
 {
     return (Word)op | ((Word)a << 8) | ((Word)b << 16) | ((Word)c << 24);
@@ -105,7 +111,7 @@ struct Prototype
     uint8_t registers, parameters, required, cells, capture_count, iterators;
     bool variadic, receiver, stack_frame_safe;
     uint8_t stack_call_capture; // One-based capture slot for a guarded recursive call.
-    bool reuse_ffi_results;
+    uint8_t native_flags;
     uint8_t array_pair_reserve; // One-based reserve instruction, or zero.
     uint8_t *parameter_cells;
     Word *code;
@@ -119,7 +125,8 @@ struct Prototype
 
 static inline bool reuse_ffi_record_at(const Prototype *function, size_t pc)
 {
-    return function->reuse_ffi_results && (function->instruction_plan[pc] & PLAN_REUSE_FFI_RECORD);
+    return (function->native_flags & NATIVE_REUSE_FFI_RESULTS) &&
+           (function->instruction_plan[pc] & PLAN_REUSE_FFI_RECORD);
 }
 
 static inline bool reuse_array_pair_at(const Prototype *function, size_t pc)

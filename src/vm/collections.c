@@ -147,6 +147,85 @@ bool vm_array_pair_leaf(AtomVM *vm, Frame *caller, const AtomValue *callee, unsi
     return false;
 }
 
+static bool leaf_execution_allowed(AtomVM *vm)
+{
+    return !vm->profile.enabled && !vm->config.instruction_limit && vm->depth < vm->config.call_limit &&
+           !vm->coroutine && !vm->heap && !mem_has_heap_limit() && vm_stack_available(vm);
+}
+
+// Evaluate the proven bytecode in order and commit the result only after the final poll.
+static bool
+evaluate_scalar(AtomVM *vm, const Prototype *proto, const AtomValue *args, unsigned argc, AtomValue *result)
+{
+    AtomValue regs[16];
+    unsigned initialized = 0;
+    for (unsigned i = 0; i < argc; ++i)
+    {
+        if (args[i].type != ATOM_INT)
+        {
+            return false;
+        }
+        regs[i] = args[i];
+        initialized |= 1u << i;
+    }
+    for (size_t pc = 0; pc < proto->length; ++pc)
+    {
+        Word word = proto->code[pc];
+        unsigned a = a_of(word), b = b_of(word), c = c_of(word);
+        Op op = op_of(word);
+        switch (op)
+        {
+        case OP_RETURN:
+            if (atomic_load_explicit(&vm->interrupted, memory_order_relaxed))
+            {
+                return false;
+            }
+            if (!(initialized & (1u << a)))
+            {
+                return false;
+            }
+            *result = regs[a];
+            return true;
+        case OP_MOVE:
+        case OP_READ:
+            if (!(initialized & (1u << b)))
+            {
+                return false;
+            }
+            regs[a] = regs[b];
+            break;
+        case OP_LOAD:
+            regs[a] = proto->constants[x_of(word)];
+            break;
+        case OP_NULL:
+            regs[a] = atom_null();
+            break;
+        default:
+        {
+            int64_t value;
+            unsigned needed = (1u << b) | (1u << c);
+            if ((initialized & needed) != needed || regs[b].type != ATOM_INT || regs[c].type != ATOM_INT ||
+                !integer_arithmetic(op, regs[b].as.integer, regs[c].as.integer, &value))
+            {
+                return false;
+            }
+            regs[a] = atom_int(value);
+            break;
+        }
+        }
+        initialized |= 1u << a;
+    }
+    return false;
+}
+
+bool vm_scalar_leaf(AtomVM *vm, const Function *function, unsigned argc, const AtomValue *args, AtomValue *out)
+{
+    const Prototype *proto = function->prototype;
+    return proto && (proto->native_flags & NATIVE_SCALAR_LEAF) && proto->parameters == argc &&
+           !function->native && function->target.type != ATOM_FUNCTION && leaf_execution_allowed(vm) &&
+           evaluate_scalar(vm, proto, args, argc, out);
+}
+
 void vm_sum_f64(AtomVM *vm, Iterator *iterator, AtomValue *sum, AtomValue *item)
 {
     if (vm->profile.enabled || vm->config.instruction_limit || iterator->mode != ATOM_ITER_F64 ||

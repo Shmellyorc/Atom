@@ -41,6 +41,7 @@ AtomStatus vm_accept_error(AtomVM *vm, Frame *frame, AtomStatus status);
 AtomStatus vm_dispatch(AtomVM *vm, Frame *frame, AtomValue *out);
 AtomStatus vm_run_frame(AtomVM *vm, Frame *frame, AtomValue *out);
 Table *vm_reuse_array_pair(AtomVM *vm, const Frame *frame);
+bool vm_scalar_leaf(AtomVM *vm, const Function *function, unsigned argc, const AtomValue *args, AtomValue *out);
 bool vm_array_pair_leaf(AtomVM *vm, Frame *caller, const AtomValue *callee, unsigned argc, AtomValue *out);
 AtomStatus vm_spread(AtomVM *vm, AtomValue dest, AtomValue source);
 AtomStatus vm_join(AtomVM *vm, AtomValue list, AtomValue *out);

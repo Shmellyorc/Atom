@@ -35,7 +35,8 @@ jit_compile(MIR_context_t context, uint64_t serial, const Prototype *code, const
                                            "callee",
                                            MIR_T_U32,
                                            "argc");
-    MIR_item_t fixed_call = MIR_new_import(context, "atom_call_fixed");
+    MIR_item_t fixed_call = MIR_new_import(
+        context, code->native_flags & NATIVE_SCALAR_CALLS ? "atom_call_scalar" : "atom_call_fixed");
     MIR_item_t unmetered = MIR_new_import(context, "atom_unmetered");
     MIR_item_t call_plain = MIR_new_import(context, "atom_call_plain");
     MIR_item_t call = MIR_new_import(context, "atom_call");

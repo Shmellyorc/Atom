@@ -1128,6 +1128,22 @@ int atom_native_call_fixed(
     return native_call_return(native, status);
 }
 
+int atom_native_call_scalar(
+    AtomNativeFrame *native, unsigned pc, AtomValue *destination, AtomValue *callee, unsigned argc)
+{
+    AtomStatus status = native_call_tick(native, pc);
+    if (status != ATOM_OK)
+    {
+        return -1 - (int)status;
+    }
+    if (callee->type != ATOM_FUNCTION ||
+        !vm_scalar_leaf(native->vm, (const Function *)callee->as.object, argc, callee + 1, destination))
+    {
+        status = call_native_operands(native->vm, destination, callee, argc);
+    }
+    return native_call_return(native, status);
+}
+
 bool atom_native_unmetered(const AtomNativeFrame *native)
 {
     return !native->vm->heap && !mem_has_heap_limit();
