@@ -1,2 +1,5 @@
 # Multiline literals preserve source line endings.
 *.atom -text
+
+# Static deployments serve the generated runtime and editor as built.
+/website/playground/assets/** -text -diff linguist-generated=true

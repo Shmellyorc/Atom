@@ -23,6 +23,8 @@ Open `http://127.0.0.1:8016/playground/`. For static hosting, serve the `website
 
 The build produces `atom.wasm` and `atom.mjs`. Staging places the pair together in a content-versioned directory under `assets/` and writes `assets/runtime.mjs` to select it. The staged files also include the bundled CodeMirror editor and `THIRD-PARTY-NOTICES.txt`.
 
+Git-based deployments serve the checked-in playground assets. When changing the runtime, editor, or staging inputs, rebuild them with the pinned SDK and commit the staged files with the source change. CI rebuilds the assets and checks that the checkout matches.
+
 Publish the complete staged site over HTTPS. Revalidate the page, its scripts, and `assets/runtime.mjs` so clients pick up deployments. The content-versioned directories can use a long immutable cache lifetime. Publish the new pair before the selector that references it, and keep prior versioned directories available for clients that still reference them. Enable compression for JavaScript and WebAssembly on the static host.
 
 ## Runtime capabilities
