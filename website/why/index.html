@@ -36,7 +36,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="masthead frame">
   <a class="wordmark" href="../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation"><a href="../index.html">Home</a><a aria-current="page" href="index.html">Why Atom?</a><a href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../index.html">Home</a><a aria-current="page" href="index.html">Why Atom?</a><a href="../examples/index.html">Examples</a><a href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a>
     <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="../install/index.html">Install</a>
   </nav>
@@ -64,19 +64,6 @@
 
     <div class="reasons">
       <section>
-        <h2>Change your mind as you go</h2>
-        <div class="reason-copy">
-          <p>Atom is dynamically typed so you can try an idea before settling on the shape of your data. Give a value a name, run the script, and see what happens. When a plain list grows into a collection of records, you can change it where you use it.</p>
-        </div>
-      </section>
-      <section>
-        <h2>Keep a few tools close at hand</h2>
-        <div class="reason-copy">
-          <p>Once you know <code>get</code>, <code>set</code>, and <code>count</code>, you can use them with arrays and dictionaries. In the log example, <code>get</code> supplies a zero the first time a level shows up, so the loop needs no separate setup for new entries.</p>
-          <p>Common jobs like reading a file or parsing JSON already have a home in the standard library.</p>
-        </div>
-      </section>
-      <section>
         <h2>Pack the data that needs it</h2>
         <div class="reason-copy">
           <p>If you’re holding audio samples or passing a buffer to C, the size and order of each value matter. A packed array stores fixed-width values side by side. That can keep a large buffer compact and gives native code a layout it can work with.</p>
@@ -97,6 +84,50 @@
             <pre tabindex="0"><code class="syntax-highlight" data-language="sh"><span class="nb">atom</span><span class="w"> </span>run<span class="w"> </span>app.atom
 <span class="nb">atom</span><span class="w"> </span>build<span class="w"> </span>app.atom<span class="w"> </span>-o<span class="w"> </span>app</code></pre>
           </figure>
+        </div>
+      </section>
+      <section>
+        <h2>Use the C libraries you already have</h2>
+        <div class="reason-copy">
+          <p>If a C library already does the job, call it from Atom. You can pass it a packed buffer, like the audio samples above, when it expects data laid out a certain way.</p>
+          <figure class="code-sample">
+            <figcaption>Calling the C library’s abs function on Linux with glibc</figcaption>
+            <pre tabindex="0"><code class="syntax-highlight" data-language="atom"><span class="k">use</span> <span class="n">ffi</span>
+<span class="n">lib</span> <span class="o">=</span> <span class="n">ffi</span><span class="p">.</span><span class="n">load</span><span class="p">(</span><span class="s">&#39;libc.so.6&#39;</span><span class="p">)</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="n">absolute</span> <span class="o">=</span> <span class="n">ffi</span><span class="p">.</span><span class="n">bind</span><span class="p">(</span><span class="n">lib</span><span class="p">,</span> <span class="s">&#39;abs&#39;</span><span class="p">,</span> <span class="p">[</span><span class="kt">i32</span><span class="p">],</span> <span class="kt">i32</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">absolute</span><span class="p">(</span><span class="o">-</span><span class="m">7</span><span class="p">))</span>  <span class="c1">// 7</span>
+<span class="k">finally</span><span class="p">:</span>
+    <span class="n">ffi</span><span class="p">.</span><span class="n">close</span><span class="p">(</span><span class="n">lib</span><span class="p">)</span></code></pre>
+          </figure>
+          <p><a class="text-link" href="../manual/foreign-function-interface.html">Call a C library from Atom</a></p>
+        </div>
+      </section>
+      <section>
+        <h2>Keep a tool’s files together</h2>
+        <div class="reason-copy">
+          <p>A command-line tool might need templates, help text, or default settings. Bundle those files and your Atom modules into the executable so people can run it without hunting for a separate folder.</p>
+          <p><a class="text-link" href="../manual/embedded-assets.html">Bundle files with an executable</a></p>
+        </div>
+      </section>
+      <section>
+        <h2>Make a C app scriptable</h2>
+        <div class="reason-copy">
+          <p>Embed Atom in a C app so people can automate things they’d otherwise do by hand. Your app decides what scripts can access, such as a command to export a report.</p>
+          <p><a class="text-link" href="../manual/embedding-atom.html">Embed Atom in a C app</a></p>
+        </div>
+      </section>
+      <section>
+        <h2>Change your mind as you go</h2>
+        <div class="reason-copy">
+          <p>Atom is dynamically typed so you can try an idea before settling on the shape of your data. Give a value a name, run the script, and see what happens. When a plain list grows into a collection of records, you can change it where you use it.</p>
+        </div>
+      </section>
+      <section>
+        <h2>Keep a few tools close at hand</h2>
+        <div class="reason-copy">
+          <p>Once you know <code>get</code>, <code>set</code>, and <code>count</code>, you can use them with arrays and dictionaries. In the log example, <code>get</code> supplies a zero the first time a level shows up, so the loop needs no separate setup for new entries.</p>
+          <p>Common jobs like reading a file or parsing JSON already have a home in the standard library.</p>
         </div>
       </section>
     </div>

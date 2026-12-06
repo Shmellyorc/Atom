@@ -1,6 +1,12 @@
 <?xml version='1.0' encoding='utf-8'?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
+    <loc>https://atom-lang.com/examples/</loc>
+  </url>
+  <url>
+    <loc>https://atom-lang.com/examples/log-count.html</loc>
+  </url>
+  <url>
     <loc>https://atom-lang.com/</loc>
   </url>
   <url>
@@ -320,6 +326,9 @@
   </url>
   <url>
     <loc>https://atom-lang.com/manual/loop-evaluation.html</loc>
+  </url>
+  <url>
+    <loc>https://atom-lang.com/manual/managed-allocation-limits.html</loc>
   </url>
   <url>
     <loc>https://atom-lang.com/manual/methods-and-receivers.html</loc>

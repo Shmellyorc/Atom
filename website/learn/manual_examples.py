@@ -39,7 +39,7 @@ class AtomLexer(RegexLexer):
 
 
 class DocsShellLexer(BashLexer):
-    tokens = {"root": [(r"^(?:atom(?:c|ls)?(?:\.exe)?|cmake)(?=[ \t]|$)", Name.Builtin), inherit]}
+    tokens = {"root": [(r"^(?:atom(?:c|ls)?(?:\.exe)?|cmake|cc)(?=[ \t]|$)", Name.Builtin), inherit]}
 
 
 # Each excerpt starts and ends at source lines, keeping the full program available.
@@ -82,8 +82,8 @@ WALKTHROUGHS = {
     "raylib-graphical-application": [
         ("export const Color", "export func color", "Match raylib’s record layouts",
          "The fields follow the order and widths of the C records. The rest of the module wraps the library’s drawing and window functions."),
-        ("        while not ray.WindowShouldClose", "    finally:\n        ray.CloseWindow", "Draw one frame at a time",
-         "Begin and end each frame as a pair. The finally block ends the frame even if a drawing call raises an error."),
+        ("while not ray.WindowShouldClose", "\nray.CloseWindow()", "Draw one frame at a time",
+         "Put the drawing calls between BeginDrawing and EndDrawing. After the loop, close the window before unloading raylib."),
     ],
     "small-complete-game": [
         ("func advance", "ray = gfx.open_graphics", "Handle a catch or a miss",
@@ -102,7 +102,7 @@ LANGUAGES = {
     "text": "Output",
 }
 FILENAME = re.compile(
-    r"\b[Ss]ave\b[^.]*?\bas\s+[\x60]([^/\x60]+\.(?:atom|c|txt))[\x60]"
+    r"\b[Ss]ave\b[^.]*?\bas\s+[\x60]([^/\x60]+\.(?:atom|c|txt|log))[\x60]"
 )
 FORMATTER = HtmlFormatter(nowrap=True)
 
