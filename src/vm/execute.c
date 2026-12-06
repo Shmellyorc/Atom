@@ -534,7 +534,7 @@ VM_CASE(ARRAY)
     status = table_new(ATOM_ARRAY, &r[A]);
     VM_NEXT();
 VM_CASE(ARRAY_RESERVE)
-    if (pc == 1 && proto->returns_array_pair)
+    if (pc == proto->array_pair_reserve)
     {
         Table *pair = vm_reuse_array_pair(vm, frame);
         if (pair)

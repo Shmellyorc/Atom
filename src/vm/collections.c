@@ -34,7 +34,7 @@ Table *vm_reuse_array_pair(AtomVM *vm, const Frame *frame)
             return NULL;
         }
         pair = (Table *)array.as.object;
-        // The producer starts with i64 parameters and can only append scalar values.
+        // The planned producer uses i64 parameters and only appends scalar values.
         pair->items = mem_atomic(2 * sizeof(*pair->items));
         if (!pair->items)
         {

@@ -424,34 +424,42 @@ static bool reusable_result(const Prototype *function, const uint8_t *entries, A
     return true;
 }
 
-// Only construction and return may use the fresh pair. The call still executes this bytecode.
-static bool returns_array_pair(const Prototype *function)
+// Keep the whole producer straight-line. Scalar locals may precede construction
+// provided the original parameters are still available for the runtime type check.
+static uint8_t array_pair_reserve(const Prototype *function)
 {
-    Word reserve = function->code[0];
-    if (op_of(reserve) != OP_ARRAY_RESERVE || x_of(reserve) != 2 ||
-        function->parameters != function->required || function->parameters > 4 || function->variadic ||
+    if (function->parameters != function->required || function->parameters > 4 || function->variadic ||
         function->receiver || function->cells)
     {
-        return false;
+        return 0;
     }
-    unsigned pair = a_of(reserve), appended = 0;
-    for (size_t pc = 1; pc < function->length && pc <= 16; ++pc)
+    unsigned pair = UINT8_MAX, appended = 0;
+    uint8_t reserve = 0;
+    for (size_t pc = 0; pc < function->length && pc <= 16; ++pc)
     {
         Word word = function->code[pc];
         switch (op_of(word))
         {
-        case OP_RETURN:
-            return a_of(word) == pair && appended == 2;
-        case OP_APPEND:
-            if (a_of(word) != pair || b_of(word) == pair || ++appended > 2)
+        case OP_ARRAY_RESERVE:
+            if (reserve || x_of(word) != 2)
             {
-                return false;
+                return 0;
+            }
+            pair = a_of(word);
+            reserve = (uint8_t)(pc + 1);
+            continue;
+        case OP_RETURN:
+            return a_of(word) == pair && appended == 2 ? reserve : 0;
+        case OP_APPEND:
+            if (!reserve || a_of(word) != pair || b_of(word) == pair || ++appended > 2)
+            {
+                return 0;
             }
             continue;
         case OP_LOAD:
             if (function->constants[x_of(word)].type != ATOM_INT)
             {
-                return false;
+                return 0;
             }
             break;
         case OP_NULL:
@@ -462,22 +470,22 @@ static bool returns_array_pair(const Prototype *function)
         case OP_MUL:
             break;
         default:
-            return false;
+            return 0;
         }
         Registers use = registers(word);
-        if (use.output == pair)
+        if ((!reserve && use.output < function->parameters) || use.output == pair)
         {
-            return false;
+            return 0;
         }
         for (unsigned i = 0; i < use.count; ++i)
         {
             if (use.inputs[i] == pair)
             {
-                return false;
+                return 0;
             }
         }
     }
-    return false;
+    return 0;
 }
 
 // Track copies and reads at positions 0 and 1 until the result can no longer be observed.
@@ -678,7 +686,7 @@ static bool small_dictionary(const Prototype *function, size_t start)
 
 void bytecode_plan(Prototype *function)
 {
-    function->returns_array_pair = returns_array_pair(function);
+    function->array_pair_reserve = array_pair_reserve(function);
     function->reuse_ffi_results = false;
     bool dictionaries = false, loops = false, catches = false;
     bool calls = false, plain_calls = false, backward_jump = false, reads_member = false, reads_index = false;
