@@ -27,8 +27,8 @@ class Debugger(Client):
     def event(self, name):
         return self.wait(lambda message: message.get("event") == name, timeout=20).get("body", {})
 
-    def launch(self, source):
-        self.request("initialize")
+    def launch(self, source, **initialize):
+        self.request("initialize", **initialize)
         self.request("launch", program=str(source))
         self.event("initialized")
         self.request("configurationDone")
@@ -139,6 +139,19 @@ def debug_diagnostics(executable, directory):
             assert d.event("output")["output"] == trace
         assert d.event("exited")["exitCode"] == 1
         d.disconnect_after_termination()
+
+    leaf.write_text("pass\nbad = '\U0001f600' + !\n", encoding="utf-8")
+    unicode_summary = cli_error().splitlines(keepends=True)[0]
+    assert unicode_summary.endswith(":2:13: error: unexpected character\n"), unicode_summary
+    for one_based in (True, False):
+        with Debugger(executable) as d:
+            d.launch(entry, linesStartAt1=one_based, columnsStartAt1=one_based)
+            diagnostic = d.event("output")
+            assert (diagnostic["line"], diagnostic["column"]) == (
+                (2, 14) if one_based else (1, 13)), diagnostic
+            assert diagnostic["output"] == unicode_summary
+            assert d.event("exited")["exitCode"] == 1
+            d.disconnect_after_termination()
 
     with Debugger(executable) as d:
         d.request("initialize")

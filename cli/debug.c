@@ -62,6 +62,7 @@ typedef struct
     Step step;
     bool active, done, configured, no_debug, break_on_error;
     bool input_closed, output_failed;
+    bool zero_based_lines, zero_based_columns;
 } Debugger;
 
 typedef struct
@@ -152,6 +153,36 @@ static yyjson_mut_doc *event(Debugger *d, const char *name, yyjson_mut_val **bod
     return doc;
 }
 
+static uint64_t diagnostic_column(const AtomDiagnostic *diagnostic)
+{
+    FILE *source = file_open_read(diagnostic->filename);
+    if (!source)
+    {
+        return 0;
+    }
+    uint32_t line = 1, column = 1;
+    uint64_t utf16 = 1;
+    int byte;
+    while (line < diagnostic->line && (byte = fgetc(source)) != EOF)
+    {
+        line += byte == '\n';
+    }
+    if (line == diagnostic->line)
+    {
+        // Atom columns count Unicode code points. DAP columns count UTF-16 code units.
+        while (column < diagnostic->column && (byte = fgetc(source)) != EOF && byte != '\n')
+        {
+            if ((byte & 0xc0) != 0x80)
+            {
+                ++column;
+                utf16 += byte >= 0xf0 && byte <= 0xf4 ? 2 : 1;
+            }
+        }
+    }
+    fclose(source);
+    return line == diagnostic->line && column == diagnostic->column ? utf16 : 0;
+}
+
 static bool
 output(Debugger *d, const char *category, const char *bytes, size_t length, const AtomDiagnostic *diagnostic)
 {
@@ -165,10 +196,11 @@ output(Debugger *d, const char *category, const char *bytes, size_t length, cons
         yyjson_mut_obj_add_str(doc, source, "path", diagnostic->filename);
         if (diagnostic->line)
         {
-            yyjson_mut_obj_add_uint(doc, body, "line", diagnostic->line);
-            if (diagnostic->column)
+            yyjson_mut_obj_add_uint(doc, body, "line", diagnostic->line - d->zero_based_lines);
+            uint64_t column = diagnostic->column ? diagnostic_column(diagnostic) : 0;
+            if (column)
             {
-                yyjson_mut_obj_add_uint(doc, body, "column", diagnostic->column);
+                yyjson_mut_obj_add_uint(doc, body, "column", column - d->zero_based_columns);
             }
         }
     }
@@ -787,6 +819,8 @@ static bool handle(Debugger *d)
     const char *error = NULL;
     if (!strcmp(command, "initialize"))
     {
+        d->zero_based_lines = yyjson_is_false(yyjson_obj_get(args, "linesStartAt1"));
+        d->zero_based_columns = yyjson_is_false(yyjson_obj_get(args, "columnsStartAt1"));
         doc = response(d, request, NULL, &body);
         yyjson_mut_obj_add_bool(doc, body, "supportsConfigurationDoneRequest", true);
         yyjson_mut_obj_add_bool(doc, body, "supportsTerminateRequest", true);
