@@ -56,7 +56,7 @@ if(ATOM_WITH_RANDOM)
     target_include_directories(atom_pcg PUBLIC "$<BUILD_INTERFACE:${atom_pcg_SOURCE_DIR}>")
 endif()
 
-if(ATOM_WITH_UV OR ATOM_BUILD_LSP)
+if(ATOM_WITH_UV OR ATOM_BUILD_LSP OR (ATOM_BUILD_CLI AND ATOM_WITH_JSON))
     atom_dependency(atom_libuv libuv/libuv/tar.gz/refs/tags/v1.53.0
         279f3f67a24bb9921fe999ca6cd5e332fade8d515873ef9ba054b70e70a31d9e)
     function(atom_build_uv)

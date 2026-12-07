@@ -2,6 +2,7 @@
 #include "project.h"
 #include "debug_watch.h"
 #include <errno.h>
+#include <uv.h>
 #include <yyjson.h>
 #ifdef _WIN32
 #include <fcntl.h>
@@ -9,6 +10,7 @@
 #include <windows.h>
 #else
 #include <poll.h>
+#include <signal.h>
 #include <unistd.h>
 #endif
 
@@ -43,7 +45,7 @@ typedef struct
     FILE *wire;
     AtomVM *vm;
     AtomProgram *program;
-    yyjson_doc *launch;
+    yyjson_doc *launch, *disconnect;
     AtomModulePaths paths;
     const char **args;
     size_t explicit_paths, seq, breakpoint_id;
@@ -58,7 +60,18 @@ typedef struct
     size_t origin_depth;
     Step step;
     bool active, done, configured, no_debug, break_on_error;
+    bool input_closed, output_failed;
 } Debugger;
+
+typedef struct
+{
+    uv_loop_t loop;
+    uv_timer_t timer;
+    uv_pipe_t input, output;
+    char buffer[4096];
+    size_t offset, length;
+    bool expired, eof, writing, written;
+} DebugShutdown;
 
 enum
 {
@@ -87,17 +100,25 @@ static yyjson_mut_doc *message(Debugger *d, const char *type, yyjson_mut_val **r
     return doc;
 }
 
-static void write_message(Debugger *d, yyjson_mut_doc *doc)
+static char *encode_message(yyjson_mut_doc *doc, size_t *length)
+{
+    char *json = yyjson_mut_write_opts(doc, YYJSON_WRITE_ALLOW_INVALID_UNICODE, NULL, length, NULL);
+    yyjson_mut_doc_free(doc);
+    return json;
+}
+
+static bool write_message(Debugger *d, yyjson_mut_doc *doc)
 {
     size_t length;
-    char *json = yyjson_mut_write_opts(doc, YYJSON_WRITE_ALLOW_INVALID_UNICODE, NULL, &length, NULL);
-    if (!json || fprintf(d->wire, "Content-Length: %zu\r\n\r\n", length) < 0 ||
+    char *json = encode_message(doc, &length);
+    if (d->output_failed || !json || fprintf(d->wire, "Content-Length: %zu\r\n\r\n", length) < 0 ||
         fwrite(json, 1, length, d->wire) != length || fflush(d->wire))
     {
         d->done = true;
+        d->output_failed = true;
     }
     free(json);
-    yyjson_mut_doc_free(doc);
+    return !d->output_failed;
 }
 
 static yyjson_mut_doc *response(Debugger *d, yyjson_val *request, const char *error, yyjson_mut_val **body)
@@ -162,7 +183,70 @@ static bool input_ready(void)
 #endif
 }
 
-static yyjson_doc *read_request(void)
+static void reserve_shutdown_input(uv_handle_t *handle, size_t size, uv_buf_t *buf)
+{
+    (void)size;
+    DebugShutdown *shutdown = handle->data;
+    *buf = uv_buf_init(shutdown->buffer, sizeof(shutdown->buffer));
+}
+
+static void receive_shutdown_input(uv_stream_t *stream, ssize_t count, const uv_buf_t *buf)
+{
+    (void)buf;
+    DebugShutdown *shutdown = stream->data;
+    if (count)
+    {
+        uv_read_stop(stream);
+        shutdown->eof = count < 0;
+        shutdown->length = count > 0 ? (size_t)count : 0;
+    }
+}
+
+static bool read_shutdown_bytes(DebugShutdown *shutdown, char *bytes, size_t length)
+{
+    while (length && !shutdown->expired && !shutdown->eof)
+    {
+        if (shutdown->offset == shutdown->length)
+        {
+            shutdown->offset = shutdown->length = 0;
+            if (uv_read_start((uv_stream_t *)&shutdown->input, reserve_shutdown_input, receive_shutdown_input))
+            {
+                return false;
+            }
+            while (!shutdown->length && !shutdown->eof && !shutdown->expired)
+            {
+                uv_run(&shutdown->loop, UV_RUN_ONCE);
+            }
+            continue;
+        }
+        size_t available = shutdown->length - shutdown->offset;
+        size_t count = available < length ? available : length;
+        memcpy(bytes, shutdown->buffer + shutdown->offset, count);
+        shutdown->offset += count;
+        bytes += count;
+        length -= count;
+    }
+    return length == 0;
+}
+
+static bool read_header(DebugShutdown *shutdown, char *line, size_t capacity)
+{
+    if (!shutdown)
+    {
+        return fgets(line, (int)capacity, stdin) && strchr(line, '\n');
+    }
+    for (size_t i = 0; i + 1 < capacity && read_shutdown_bytes(shutdown, line + i, 1); ++i)
+    {
+        if (line[i] == '\n')
+        {
+            line[i + 1] = 0;
+            return true;
+        }
+    }
+    return false;
+}
+
+static yyjson_doc *read_request(DebugShutdown *shutdown)
 {
     enum
     {
@@ -170,7 +254,7 @@ static yyjson_doc *read_request(void)
     };
     char header[256];
     size_t length = 0;
-    while (fgets(header, sizeof(header), stdin))
+    while (read_header(shutdown, header, sizeof(header)))
     {
         if (!strcmp(header, "\r\n") || !strcmp(header, "\n"))
         {
@@ -183,13 +267,11 @@ static yyjson_doc *read_request(void)
             {
                 break;
             }
-            yyjson_doc *doc = fread(bytes, 1, length, stdin) == length ? yyjson_read(bytes, length, 0) : NULL;
+            bool complete = shutdown ? read_shutdown_bytes(shutdown, bytes, length)
+                                     : fread(bytes, 1, length, stdin) == length;
+            yyjson_doc *doc = complete ? yyjson_read(bytes, length, 0) : NULL;
             free(bytes);
             return doc;
-        }
-        if (!strchr(header, '\n'))
-        {
-            break;
         }
         if (!strncmp(header, "Content-Length: ", 16))
         {
@@ -649,12 +731,13 @@ static const char *launch(Debugger *d, yyjson_val *args)
 
 static bool handle(Debugger *d)
 {
-    yyjson_doc *input = read_request();
+    yyjson_doc *input = read_request(NULL);
     yyjson_val *request = yyjson_doc_get_root(input);
     const char *command = string_field(request, "command");
     if (!command)
     {
         yyjson_doc_free(input);
+        d->input_closed = true;
         d->done = true;
         return false;
     }
@@ -801,7 +884,13 @@ static bool handle(Debugger *d)
         }
         write_message(d, response(d, request, NULL, NULL));
     }
-    else if (!strcmp(command, "disconnect") || !strcmp(command, "terminate"))
+    else if (!strcmp(command, "disconnect"))
+    {
+        d->disconnect = input;
+        input = NULL;
+        d->done = true;
+    }
+    else if (!strcmp(command, "terminate"))
     {
         write_message(d, response(d, request, NULL, NULL));
         d->done = true;
@@ -840,6 +929,138 @@ static bool handle(Debugger *d)
     return !d->done;
 }
 
+static void expire_shutdown(uv_timer_t *timer)
+{
+    DebugShutdown *shutdown = timer->data;
+    shutdown->expired = true;
+}
+
+static void finish_shutdown_write(uv_write_t *request, int status)
+{
+    DebugShutdown *shutdown = request->data;
+    shutdown->writing = false;
+    shutdown->written = status == 0;
+}
+
+static bool write_shutdown_message(DebugShutdown *shutdown, Debugger *d, yyjson_mut_doc *doc)
+{
+    if (!uv_is_writable((uv_stream_t *)&shutdown->output))
+    {
+        return write_message(d, doc);
+    }
+    size_t length;
+    char *json = encode_message(doc, &length);
+    if (!json)
+    {
+        return false;
+    }
+    char header[64];
+    int count = snprintf(header, sizeof(header), "Content-Length: %zu\r\n\r\n", length);
+    uv_buf_t buffers[] = { uv_buf_init(header, (unsigned)count), uv_buf_init(json, (unsigned)length) };
+    uv_write_t request = { .data = shutdown };
+    shutdown->written = false;
+    if (uv_write(&request, (uv_stream_t *)&shutdown->output, buffers, 2, finish_shutdown_write) == 0)
+    {
+        shutdown->writing = true;
+        while (shutdown->writing && !shutdown->expired)
+        {
+            uv_run(&shutdown->loop, UV_RUN_ONCE);
+        }
+        if (shutdown->writing)
+        {
+            uv_close((uv_handle_t *)&shutdown->output, NULL);
+            uv_run(&shutdown->loop, UV_RUN_DEFAULT);
+        }
+    }
+    free(json);
+    return shutdown->written && !shutdown->expired;
+}
+
+static bool open_shutdown_pipe(uv_pipe_t *pipe, int fd)
+{
+    if (uv_guess_handle(fd) != UV_NAMED_PIPE)
+    {
+        return false;
+    }
+#ifdef _WIN32
+    int copy = _dup(fd);
+#else
+    int copy = dup(fd);
+#endif
+    if (copy < 0)
+    {
+        return false;
+    }
+    if (uv_pipe_open(pipe, copy) == 0)
+    {
+        return true;
+    }
+#ifdef _WIN32
+    _close(copy);
+#else
+    close(copy);
+#endif
+    return false;
+}
+
+static void finish_transport(Debugger *d)
+{
+    if (d->input_closed || d->output_failed)
+    {
+        return;
+    }
+    DebugShutdown shutdown = { 0 };
+    if (uv_loop_init(&shutdown.loop))
+    {
+        return;
+    }
+    uv_pipe_init(&shutdown.loop, &shutdown.input, 0);
+    uv_pipe_init(&shutdown.loop, &shutdown.output, 0);
+    uv_timer_init(&shutdown.loop, &shutdown.timer);
+    shutdown.input.data = shutdown.timer.data = &shutdown;
+#ifdef _WIN32
+    bool input = open_shutdown_pipe(&shutdown.input, _fileno(stdin));
+    open_shutdown_pipe(&shutdown.output, _fileno(d->wire));
+#else
+    bool input = open_shutdown_pipe(&shutdown.input, fileno(stdin));
+    open_shutdown_pipe(&shutdown.output, fileno(d->wire));
+#endif
+    // One deadline covers the event, partial requests, and the reply.
+    uv_timer_start(&shutdown.timer, expire_shutdown, 1000, 0);
+    bool sent = write_shutdown_message(&shutdown, d, event(d, "terminated", NULL));
+    if (sent && d->disconnect)
+    {
+        write_shutdown_message(&shutdown, d, response(d, yyjson_doc_get_root(d->disconnect), NULL, NULL));
+    }
+    while (sent && input && !d->disconnect && !shutdown.expired)
+    {
+        yyjson_doc *doc = read_request(&shutdown);
+        yyjson_val *request = yyjson_doc_get_root(doc);
+        const char *command = string_field(request, "command");
+        if (!command)
+        {
+            yyjson_doc_free(doc);
+            break;
+        }
+        bool disconnect = !strcmp(command, "disconnect");
+        sent = write_shutdown_message(
+            &shutdown, d, response(d, request, disconnect ? NULL : "The Atom program has terminated.", NULL));
+        yyjson_doc_free(doc);
+        if (disconnect)
+        {
+            break;
+        }
+    }
+    uv_close((uv_handle_t *)&shutdown.timer, NULL);
+    uv_close((uv_handle_t *)&shutdown.input, NULL);
+    if (!uv_is_closing((uv_handle_t *)&shutdown.output))
+    {
+        uv_close((uv_handle_t *)&shutdown.output, NULL);
+    }
+    uv_run(&shutdown.loop, UV_RUN_DEFAULT);
+    uv_loop_close(&shutdown.loop);
+}
+
 int atom_debug(void)
 {
     // Reserve the original standard output for DAP. Native code writing to
@@ -852,7 +1073,7 @@ int atom_debug(void)
 #else
     int fd = dup(STDOUT_FILENO);
     FILE *wire = fd >= 0 ? fdopen(fd, "w") : NULL;
-    if (!wire || dup2(STDERR_FILENO, STDOUT_FILENO) == -1)
+    if (!wire || signal(SIGPIPE, SIG_IGN) == SIG_ERR || dup2(STDERR_FILENO, STDOUT_FILENO) == -1)
 #endif
     {
         return 1;
@@ -886,15 +1107,8 @@ int atom_debug(void)
             write_message(&d, doc);
         }
     }
-    if (!ferror(wire))
-    {
-        write_message(&d, event(&d, "terminated", NULL));
-    }
     atom_program_free(d.program);
-    if (d.vm)
-    {
-        atom_vm_free(d.vm);
-    }
+    atom_vm_free(d.vm);
     while (d.sources)
     {
         BreakpointSource *source = d.sources;
@@ -906,6 +1120,8 @@ int atom_debug(void)
     project_free(&d.paths, d.explicit_paths);
     yyjson_doc_free(d.launch);
     free(d.args);
+    finish_transport(&d);
+    yyjson_doc_free(d.disconnect);
     fclose(wire);
     return 0;
 }

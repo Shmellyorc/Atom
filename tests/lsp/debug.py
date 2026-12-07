@@ -2,8 +2,10 @@
 
 import json
 from pathlib import Path
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 from client import Client
 
@@ -14,8 +16,7 @@ class Debugger(Client):
 
     def request(self, command, *, error=None, **arguments):
         self.serial += 1
-        body = json.dumps(dict(seq=self.serial, type="request", command=command, arguments=arguments)).encode()
-        self.raw(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+        self.raw(request_frame(self.serial, command, arguments))
         reply = self.wait(lambda message: message.get("request_seq") == self.serial)
         if error:
             assert not reply["success"] and error in reply["message"], reply
@@ -25,6 +26,81 @@ class Debugger(Client):
 
     def event(self, name):
         return self.wait(lambda message: message.get("event") == name, timeout=20).get("body", {})
+
+    def launch(self, source):
+        self.request("initialize")
+        self.request("launch", program=str(source))
+        self.event("initialized")
+        self.request("configurationDone")
+
+    def disconnect_after_termination(self):
+        self.event("terminated")
+        try:
+            self.request("disconnect")
+        except (BrokenPipeError, EOFError) as error:
+            raise AssertionError("Adapter closed before acknowledging disconnect after terminated") from error
+        assert self.process.wait(timeout=10) == 0
+
+
+def request_frame(seq, command, arguments):
+    body = json.dumps(dict(seq=seq, type="request", command=command, arguments=arguments)).encode()
+    return f"Content-Length: {len(body)}\r\n\r\n".encode() + body
+
+
+def debug_shutdown(executable, directory):
+    source = directory / "loop.atom"
+    source.write_text("while true:\n    pass\n")
+    with Debugger(executable) as d:
+        d.launch(source)
+        assert d.request("threads")["threads"]
+        d.request("terminate", restart=True)
+        d.disconnect_after_termination()
+
+    with Debugger(executable) as d:
+        d.launch(source)
+        d.request("disconnect", terminateDebuggee=True)
+        d.event("terminated")
+        assert d.process.wait(timeout=2) == 0
+        assert not any(message.get("event") == "exited" for message in d.messages)
+
+    with Debugger(executable) as d:
+        d.launch(source)
+        d.process.stdin.close()
+        assert d.process.wait(timeout=2) == 0
+
+    source.write_text("pass\n")
+    with Debugger(executable) as d:
+        d.launch(source)
+        assert d.event("exited")["exitCode"] == 0
+        d.disconnect_after_termination()
+
+    with Debugger(executable) as d:
+        d.launch(source)
+        d.event("terminated")
+        d.process.stdin.close()
+        assert d.process.wait(timeout=0.75) == 0
+
+    for incomplete in (b"", b"Content-Len", b"Content-Length: 50\r\n\r\n{"):
+        with Debugger(executable) as d:
+            start = monotonic()
+            d.launch(source)
+            d.event("terminated")
+            d.request("threads", error="program has terminated")
+            if incomplete:
+                d.raw(incomplete)
+            assert d.process.wait(timeout=3) == 0
+            assert monotonic() - start >= 0.8, "Adapter did not wait for disconnect"
+
+    with subprocess.Popen([str(executable), "debug", "--stdio"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        process.stdout.close()
+        process.stdin.write(request_frame(1, "initialize", {}))
+        process.stdin.flush()
+        try:
+            assert process.wait(timeout=2) == 0
+        finally:
+            if process.poll() is None:
+                process.kill()
 
 
 def debug_wide(executable, fixture, directory):
@@ -80,11 +156,13 @@ def debug_wide(executable, fixture, directory):
         assert d.request("exceptionInfo")["description"] == "thrown: uncaught"
         d.request("continue")
         assert d.event("exited")["exitCode"] == 1
-        d.event("terminated")
-        assert d.process.wait(timeout=10) == 0
+        d.disconnect_after_termination()
 
 
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="atom-debug-") as root:
-        debug_wide(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(root))
-    print("DAP source mapping, wide variables, watches, imports, recursion, coroutines, FFI, and errors passed.")
+        executable = Path(sys.argv[1]).resolve()
+        debug_shutdown(executable, Path(root))
+        if len(sys.argv) > 2:
+            debug_wide(executable, Path(sys.argv[2]).resolve(), Path(root))
+    print("DAP checks passed.")
