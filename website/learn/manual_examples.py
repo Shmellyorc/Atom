@@ -8,6 +8,7 @@ from pygments.formatters import HtmlFormatter
 from pygments.lexer import RegexLexer, inherit
 from pygments.lexers import BashLexer, get_lexer_by_name
 from pygments.token import Comment, Keyword, Name, Number, Operator, Punctuation, String, Text
+from playground_links import COPY_CODE
 
 
 class AtomLexer(RegexLexer):
@@ -151,7 +152,7 @@ def render_example(tokens, index, _options, _env):
     label = escape(token.meta["label"])
     source = highlight_source(token.content, language)
     block = f'''<figure class="manual-example">
-<figcaption><span>{label}</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>{label}</span>{COPY_CODE}</figcaption>
 <pre tabindex="0"><code>{source}</code></pre>
 </figure>
 '''
@@ -172,7 +173,7 @@ def render_example(tokens, index, _options, _env):
 {label}
 <p>{escape(note)}</p>
 <figure class="manual-example">
-<figcaption><span>Excerpt</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Excerpt</span>{COPY_CODE}</figcaption>
 <pre tabindex="0"><code>{preview}</code></pre>
 </figure>
 <details class="example-source">

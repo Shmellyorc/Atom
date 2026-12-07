@@ -39,6 +39,7 @@ jobs:
           bash scripts/build-wasm.sh build/wasm
           cmake --build build/wasm --target atom_wasm_probe --parallel
           timeout 180s node tests/wasm/conformance.mjs build/wasm
+          timeout 90s node tests/wasm/documentation-examples.mjs build/wasm
 
       - name: Stage the static playground
         shell: bash

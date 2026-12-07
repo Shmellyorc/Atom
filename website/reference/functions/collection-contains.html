@@ -28,7 +28,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead frame">
   <a class="wordmark" href="../../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a aria-current="page" href="../standard-library.html">Standard Library</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a aria-current="page" href="../standard-library.html">Standard Library</a><a href="../../playground/index.html">Playground</a>
     <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="../../install/index.html">Install</a>
   </nav>
@@ -72,7 +72,7 @@
 <h2 id="check-an-array-index">Check an array index</h2>
 <p>For an array the question is whether the index exists, not whether that value appears in the array.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../../playground/index.html#source=use+collection%0Ascores+%3D+%5B8%2C+12%5D%0Aprint%28collection.contains%28scores%2C+1%29%29%0Aprint%28collection.contains%28scores%2C+12%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">use</span> <span class="n">collection</span>
 <span class="n">scores</span> <span class="o">=</span> <span class="p">[</span><span class="m">8</span><span class="p">,</span> <span class="m">12</span><span class="p">]</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">collection</span><span class="p">.</span><span class="n">contains</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="m">1</span><span class="p">))</span>
@@ -89,7 +89,7 @@ false
 <h2 id="check-a-dictionary-key-with-a-null-value">Check a dictionary key with a null value</h2>
 <p>Use contains when a missing key and a stored null need different treatment.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../../playground/index.html#source=use+collection%0Auser+%3D+%7Bnickname+%3D+null%7D%0Aprint%28collection.contains%28user%2C+%27nickname%27%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">use</span> <span class="n">collection</span>
 <span class="n">user</span> <span class="o">=</span> <span class="p">{</span><span class="n">nickname</span> <span class="o">=</span> <span class="kc">null</span><span class="p">}</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">collection</span><span class="p">.</span><span class="n">contains</span><span class="p">(</span><span class="n">user</span><span class="p">,</span> <span class="s">&#39;nickname&#39;</span><span class="p">))</span>

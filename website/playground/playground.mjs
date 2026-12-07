@@ -1,6 +1,6 @@
 import { mountEditor } from "./assets/editor.mjs";
 import { examples } from "./examples.mjs";
-import { sourceBytes } from "./limits.mjs";
+import { MAX_SOURCE_BYTES, sourceBytes } from "./limits.mjs";
 
 const runButton = document.querySelector("#run");
 const stopButton = document.querySelector("#stop");
@@ -9,12 +9,16 @@ const choices = document.querySelector("#example");
 const output = document.querySelector("#output");
 const diagnostic = document.querySelector("#diagnostic");
 const status = document.querySelector("#status");
-const editor = mountEditor(document.querySelector("#editor"), Object.values(examples)[0], () => {
+const linkedSource = new URLSearchParams(location.hash.slice(1)).get("source");
+const choicesByName = linkedSource && linkedSource.length <= MAX_SOURCE_BYTES
+  ? { "Documentation example": linkedSource, ...examples }
+  : examples;
+const editor = mountEditor(document.querySelector("#editor"), Object.values(choicesByName)[0], () => {
   run();
   return true;
 });
 
-for (const name of Object.keys(examples)) choices.add(new Option(name));
+for (const name of Object.keys(choicesByName)) choices.add(new Option(name));
 runButton.disabled = false;
 resetButton.disabled = false;
 choices.disabled = false;
@@ -109,7 +113,7 @@ function run() {
 
 function reset() {
   discard();
-  editor.replace(examples[choices.value]);
+  editor.replace(choicesByName[choices.value]);
   output.textContent = "";
   diagnostic.textContent = "";
   status.textContent = "Ready to run.";

@@ -28,7 +28,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead frame">
   <a class="wordmark" href="../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation"><a href="../index.html">Home</a><a href="../why/index.html">Why Atom?</a><a href="../examples/index.html">Examples</a><a aria-current="page" href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../index.html">Home</a><a href="../why/index.html">Why Atom?</a><a href="../examples/index.html">Examples</a><a aria-current="page" href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a><a href="../playground/index.html">Playground</a>
     <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="../install/index.html">Install</a>
   </nav>
@@ -52,7 +52,7 @@
       <div class="doc-prose"><h2 id="read-an-array-position">Read an array position</h2>
 <p>Use a zero-based index to read an item at a known position.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=scores+%3D+%5B8%2C+12%5D%0Aprint%28get%28scores%2C+1%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">scores</span> <span class="o">=</span> <span class="p">[</span><span class="m">8</span><span class="p">,</span> <span class="m">12</span><span class="p">]</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">get</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="m">1</span><span class="p">))</span>
 </code></pre>
@@ -66,7 +66,7 @@
 <h2 id="read-a-dictionary-key">Read a dictionary key</h2>
 <p>Supply the field name rather than its position.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=player+%3D+%7Bname+%3D+%27Ada%27%7D%0Aprint%28get%28player%2C+%27name%27%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">player</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span> <span class="o">=</span> <span class="s">&#39;Ada&#39;</span><span class="p">}</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">get</span><span class="p">(</span><span class="n">player</span><span class="p">,</span> <span class="s">&#39;name&#39;</span><span class="p">))</span>
 </code></pre>
@@ -80,7 +80,7 @@
 <h2 id="provide-a-fallback-for-a-missing-key">Provide a fallback for a missing key</h2>
 <p>Give get() a third argument when a missing key needs a default.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=settings+%3D+%7Btheme+%3D+null%7D%0Aprint%28get%28settings%2C+%27volume%27%2C+70%29%29%0Aprint%28get%28settings%2C+%27theme%27%2C+%27dark%27%29+%3D%3D+null%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">settings</span> <span class="o">=</span> <span class="p">{</span><span class="n">theme</span> <span class="o">=</span> <span class="kc">null</span><span class="p">}</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">get</span><span class="p">(</span><span class="n">settings</span><span class="p">,</span> <span class="s">&#39;volume&#39;</span><span class="p">,</span> <span class="m">70</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">get</span><span class="p">(</span><span class="n">settings</span><span class="p">,</span> <span class="s">&#39;theme&#39;</span><span class="p">,</span> <span class="s">&#39;dark&#39;</span><span class="p">)</span> <span class="o">==</span> <span class="kc">null</span><span class="p">)</span>
@@ -96,7 +96,7 @@ true
 <h2 id="read-a-character-from-text">Read a character from text</h2>
 <p>For text, an index selects one Unicode scalar.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=print%28get%28%27%C3%A9clair%27%2C+0%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="nb">print</span><span class="p">(</span><span class="nb">get</span><span class="p">(</span><span class="s">&#39;éclair&#39;</span><span class="p">,</span> <span class="m">0</span><span class="p">))</span>
 </code></pre>
 </figure>
@@ -109,7 +109,7 @@ true
 <h2 id="read-a-packed-field">Read a packed field</h2>
 <p>Get a view of the first record, then read its x field.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=points+%3D+create%28%7Bx+%3D+f32%7D%2C+2%29%0Apoints%5B0%5D.x+%3D+4%0Afirst+%3D+get%28points%2C+0%29%0Aprint%28get%28first%2C+%27x%27%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">points</span> <span class="o">=</span> <span class="nb">create</span><span class="p">({</span><span class="n">x</span> <span class="o">=</span> <span class="kt">f32</span><span class="p">},</span> <span class="m">2</span><span class="p">)</span>
 <span class="n">points</span><span class="p">[</span><span class="m">0</span><span class="p">].</span><span class="n">x</span> <span class="o">=</span> <span class="m">4</span>
 <span class="n">first</span> <span class="o">=</span> <span class="nb">get</span><span class="p">(</span><span class="n">points</span><span class="p">,</span> <span class="m">0</span><span class="p">)</span>
@@ -126,7 +126,7 @@ true
 <h2 id="arrays-and-dictionaries">Arrays and dictionaries</h2>
 <p>Use a zero-based index for an array and a key for a dictionary. A missing key uses the third argument when supplied. An explicitly stored null is still a value.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=print%28get%28%7Bname+%3D+%27Ada%27%7D%2C+%27name%27%29%29%0Aprint%28get%28%5B8%5D%2C+4%2C+0%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="nb">print</span><span class="p">(</span><span class="nb">get</span><span class="p">({</span><span class="n">name</span> <span class="o">=</span> <span class="s">&#39;Ada&#39;</span><span class="p">},</span> <span class="s">&#39;name&#39;</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">get</span><span class="p">([</span><span class="m">8</span><span class="p">],</span> <span class="m">4</span><span class="p">,</span> <span class="m">0</span><span class="p">))</span>
 </code></pre>

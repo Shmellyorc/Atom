@@ -28,7 +28,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead frame">
   <a class="wordmark" href="../../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a aria-current="page" href="../standard-library.html">Standard Library</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a aria-current="page" href="../standard-library.html">Standard Library</a><a href="../../playground/index.html">Playground</a>
     <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="../../install/index.html">Install</a>
   </nav>
@@ -72,7 +72,7 @@
 <h2 id="pack-one-integer-in-big-endian-order">Pack one integer in big-endian order</h2>
 <p>A byte order says which byte should come first.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../../playground/index.html#source=use+binary%0Abytes+%3D+binary.pack%28u16%2C+258%2C+%27big%27%29%0Aprint%28binary.hex%28bytes%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
 <span class="n">bytes</span> <span class="o">=</span> <span class="n">binary</span><span class="p">.</span><span class="n">pack</span><span class="p">(</span><span class="kt">u16</span><span class="p">,</span> <span class="m">258</span><span class="p">,</span> <span class="s">&#39;big&#39;</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">hex</span><span class="p">(</span><span class="n">bytes</span><span class="p">))</span>
@@ -87,7 +87,7 @@
 <h2 id="pack-a-record">Pack a record</h2>
 <p>Pass the same layout that describes the value you created.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../../playground/index.html#source=use+binary%0Alayout+%3D+binary.layout%28%7Bx+%3D+u8%2C+y+%3D+u8%7D%29%0Apoint+%3D+create%28layout%29%0Apoint.x+%3D+1%0Apoint.y+%3D+2%0Aprint%28binary.hex%28binary.pack%28layout%2C+point%29%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
 <span class="n">layout</span> <span class="o">=</span> <span class="n">binary</span><span class="p">.</span><span class="n">layout</span><span class="p">({</span><span class="n">x</span> <span class="o">=</span> <span class="kt">u8</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="kt">u8</span><span class="p">})</span>
 <span class="n">point</span> <span class="o">=</span> <span class="nb">create</span><span class="p">(</span><span class="n">layout</span><span class="p">)</span>

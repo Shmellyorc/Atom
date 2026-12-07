@@ -12,6 +12,7 @@ from markdown_it import MarkdownIt
 
 from lessons import LESSONS, LIBRARY_LESSONS, TOPICS
 from manual_examples import highlight_source, prepare_examples, render_example
+from playground_links import PLAYGROUND, add_playground_links
 from seo import add_search_metadata
 from topics import MODULE_EXAMPLES, MODULE_PURPOSE, MODULE_SETUP, NOTES, OVERVIEWS
 
@@ -26,6 +27,7 @@ HEADING = re.compile(r'(?:(?:<p>)?<a id="([^"]+)"></a>(?:</p>)?\s*)?<h([1-4]) id
 ID = re.compile(r'<[a-z][^<>]* id="([^"]+)"')
 LINK = re.compile(r'href="([^"]+)"')
 TAG = re.compile(r"<[^>]+>")
+MASTHEAD = re.compile(r'<header class="masthead\b[^"]*">.*?</header>', re.S)
 
 
 @dataclass
@@ -145,21 +147,24 @@ def masthead(source):
         ("Examples", EXAMPLES),
         ("Manual", "learn/index.html"),
         ("Standard Library", "reference/standard-library.html"),
+        ("Playground", PLAYGROUND),
     ]
     route = source.split("/", 1)[0]
-    active = {"why": "Why Atom?", "learn": "Manual", "manual": "Manual", "reference": "Standard Library"}.get(route)
+    active = {
+        "why": "Why Atom?", "learn": "Manual", "manual": "Manual",
+        "reference": "Standard Library", "playground": "Playground",
+    }.get(route)
     if source == "index.html":
         active = "Home"
-    examples = is_example_page(source)
-    if examples:
+    if is_example_page(source):
         active = "Examples"
     nav = "".join(anchor(source, path, label, active == label) for label, path in links)
     install = relative(source, "install/index.html")
     installed = ' aria-current="page"' if route == "install" else ""
-    source_link = '' if examples else '\n    <a href="https://github.com/Shmellyorc/Atom">Source</a>'
     return f'''<header class="masthead frame">
   <a class="wordmark" href="{relative(source, 'index.html')}" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation">{nav}{source_link}
+  <nav class="primary-nav" aria-label="Main navigation">{nav}
+    <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="{install}"{installed}>Install</a>
   </nav>
 </header>'''
@@ -537,7 +542,7 @@ def render_page(page, pages, all_groups, library_groups, routes):
     if related:
         bottom = '<nav class="doc-related" aria-label="Related documentation"><h2>Related documentation</h2>' + related + "</nav>" + bottom
 
-    body = rewrite_body(page, routes)
+    body = add_playground_links(source, rewrite_body(page, routes))
     assets = relative(source, "assets/site.css")
     docs_css = relative(source, "assets/docs.css")
     manual_css = relative(source, "learn/manual.css")
@@ -601,7 +606,6 @@ def update_marketing(routes):
     for path in ("index.html", "why/index.html", "install/index.html"):
         file = SITE / path
         text = file.read_text(encoding="utf-8")
-        text = re.sub(r'<header class="masthead.*?</header>', masthead(path), text, count=1, flags=re.S)
         text = re.sub(r'<footer class="site-footer.*?</footer>', footer(path), text, count=1, flags=re.S)
         if path == "index.html":
             start = '<a class="text-link hero-link" href="learn/index.html">Read the quickstart</a>'
@@ -635,8 +639,28 @@ for name in names:
         file.write_text(text, encoding="utf-8")
 
 
+def site_html_files():
+    return sorted(file for file in SITE.rglob("*.html") if "node_modules" not in file.relative_to(SITE).parts)
+
+
+def replace_masthead(path, text):
+    updated, count = MASTHEAD.subn(lambda _: masthead(path), text)
+    if count != 1:
+        raise ValueError(f"Expected one masthead in {path}, found {count}")
+    return updated
+
+
+def refresh_site_links():
+    for file in site_html_files():
+        original = file.read_text(encoding="utf-8")
+        path = file.relative_to(SITE).as_posix()
+        text = add_playground_links(path, replace_masthead(path, original))
+        if text != original:
+            file.write_text(text, encoding="utf-8")
+
+
 def update_static_pages(generated):
-    for file in sorted(SITE.rglob("*.html")):
+    for file in site_html_files():
         path = file.relative_to(SITE).as_posix()
         if path in generated:
             continue
@@ -644,9 +668,10 @@ def update_static_pages(generated):
         text = re.sub(
             r'(<code\b[^>]*\bdata-language="([\w-]+)"[^>]*>)(.*?)(</code>)',
             lambda match: match[1] + highlight_source(unescape(TAG.sub("", match[3])), match[2]).rstrip("\n") + match[4],
-            original,
+            replace_masthead(path, original),
             flags=re.S,
         )
+        text = add_playground_links(path, text)
         for attributes in re.findall(r'<pre\b[^>]*>\s*<code\b([^>]*)>', text):
             if 'class="syntax-highlight"' not in attributes and 'data-language="text"' not in attributes:
                 raise ValueError(f"Add a language and the syntax-highlight class to the code block in {path}")

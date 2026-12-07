@@ -28,7 +28,8 @@
   <a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead frame">
   <a class="wordmark" href="../../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a aria-current="page" href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a href="../../reference/standard-library.html">Standard Library</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a aria-current="page" href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a href="../../reference/standard-library.html">Standard Library</a><a href="../../playground/index.html">Playground</a>
+    <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="../../install/index.html">Install</a>
   </nav>
 </header>
@@ -67,7 +68,7 @@
 <details class="example-source">
 <summary>Show full source <span>24 lines</span></summary>
 <figure class="manual-example">
-<figcaption><span>particles.atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>particles.atom</span><span class="example-actions"><a class="playground-example" href="../../playground/index.html#source=use+binary%0A%0Avector+%3D+binary.layout%28%7Bx+%3D+f32%2C+y+%3D+f32%7D%29%0Aparticle+%3D+binary.layout%28%7Bposition+%3D+vector%2C+velocity+%3D+vector%2C+life+%3D+f32%7D%29%0A%0Aparticles+%3D+create%28particle%2C+256%29%0A%0Afor+index%2C+p+in+particles%3A%0A++++p.position.x+%3D+index%0A++++p.position.y+%3D+0%0A++++p.velocity.x+%3D+1.0%0A++++p.velocity.y+%3D+2.0%0A++++p.life+%3D+1.0%0A%0Adt+%3D+1.0+%2F+60.0%0A%0Afor+frame+in+0..60%3A%0A++++for+p+in+particles%3A%0A++++++++p.position.x+%2B%3D+dt+%2A+p.velocity.x%0A++++++++p.position.y+%2B%3D+dt+%2A+p.velocity.y%0A++++++++p.life+-%3D+dt%0A%0Aassert%28particles%5B0%5D.position.x+%3E+0.99+and+particles%5B0%5D.position.x+%3C+1.01%29%0Aprint%28count%28particles%29%2C+binary.stride%28particle%29%2C+binary.size%28particles%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
 
 <span class="n">vector</span> <span class="o">=</span> <span class="n">binary</span><span class="p">.</span><span class="n">layout</span><span class="p">({</span><span class="n">x</span> <span class="o">=</span> <span class="kt">f32</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="kt">f32</span><span class="p">})</span>

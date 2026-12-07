@@ -28,7 +28,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead frame">
   <a class="wordmark" href="../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation"><a href="../index.html">Home</a><a href="../why/index.html">Why Atom?</a><a href="../examples/index.html">Examples</a><a aria-current="page" href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../index.html">Home</a><a href="../why/index.html">Why Atom?</a><a href="../examples/index.html">Examples</a><a aria-current="page" href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a><a href="../playground/index.html">Playground</a>
     <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="../install/index.html">Install</a>
   </nav>
@@ -53,7 +53,7 @@
 <h2 id="create-a-dictionary">Create a dictionary</h2>
 <p>Use braces and give each field a name and a starting value.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=player+%3D+%7B%0A++++name+%3D+%27Ada%27%0A++++health+%3D+100%0A%7D%0Aprint%28count%28player%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">player</span> <span class="o">=</span> <span class="p">{</span>
     <span class="n">name</span> <span class="o">=</span> <span class="s">&#39;Ada&#39;</span>
     <span class="n">health</span> <span class="o">=</span> <span class="m">100</span>
@@ -70,7 +70,7 @@
 <h2 id="read-a-field">Read a field</h2>
 <p>Dot syntax is convenient when you know the field name while writing the program.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=player+%3D+%7Bname+%3D+%27Ada%27%2C+health+%3D+100%7D%0Aprint%28player.name%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">player</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span> <span class="o">=</span> <span class="s">&#39;Ada&#39;</span><span class="p">,</span> <span class="n">health</span> <span class="o">=</span> <span class="m">100</span><span class="p">}</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">player</span><span class="p">.</span><span class="n">name</span><span class="p">)</span>
 </code></pre>
@@ -84,7 +84,7 @@
 <h2 id="change-an-existing-field">Change an existing field</h2>
 <p>Subtract ten from the recorded health.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=player+%3D+%7Bhealth+%3D+100%7D%0Aplayer.health+-%3D+10%0Aprint%28player.health%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">player</span> <span class="o">=</span> <span class="p">{</span><span class="n">health</span> <span class="o">=</span> <span class="m">100</span><span class="p">}</span>
 <span class="n">player</span><span class="p">.</span><span class="n">health</span> <span class="o">-=</span> <span class="m">10</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">player</span><span class="p">.</span><span class="n">health</span><span class="p">)</span>
@@ -99,7 +99,7 @@
 <h2 id="add-a-new-key">Add a new key</h2>
 <p>Use brackets when the key comes from a variable.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=player+%3D+%7Bname+%3D+%27Ada%27%7D%0Afield+%3D+%27score%27%0Aplayer%5Bfield%5D+%3D+5%0Aprint%28player.score%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">player</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span> <span class="o">=</span> <span class="s">&#39;Ada&#39;</span><span class="p">}</span>
 <span class="n">field</span> <span class="o">=</span> <span class="s">&#39;score&#39;</span>
 <span class="n">player</span><span class="p">[</span><span class="n">field</span><span class="p">]</span> <span class="o">=</span> <span class="m">5</span>
@@ -115,7 +115,7 @@
 <h2 id="remove-a-key">Remove a key</h2>
 <p>Pass the dictionary and the key to remove().</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=player+%3D+%7Bname+%3D+%27Ada%27%2C+bonus+%3D+5%7D%0Aprint%28remove%28player%2C+%27bonus%27%29%29%0Aprint%28count%28player%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">player</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span> <span class="o">=</span> <span class="s">&#39;Ada&#39;</span><span class="p">,</span> <span class="n">bonus</span> <span class="o">=</span> <span class="m">5</span><span class="p">}</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">remove</span><span class="p">(</span><span class="n">player</span><span class="p">,</span> <span class="s">&#39;bonus&#39;</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">count</span><span class="p">(</span><span class="n">player</span><span class="p">))</span>
@@ -131,7 +131,7 @@
 <h2 id="visit-keys-and-values">Visit keys and values</h2>
 <p>Give the loop two bindings to read a key and its value together.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=player+%3D+%7Bname+%3D+%27Ada%27%2C+health+%3D+90%7D%0Afor+key%2C+value+in+player%3A%0A++++print%28%27%7Bkey%7D%3A+%7Bvalue%7D%27%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">player</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span> <span class="o">=</span> <span class="s">&#39;Ada&#39;</span><span class="p">,</span> <span class="n">health</span> <span class="o">=</span> <span class="m">90</span><span class="p">}</span>
 <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="k">in</span> <span class="n">player</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="s">&#39;{key}: {value}&#39;</span><span class="p">)</span>
@@ -147,7 +147,7 @@ health: 90
 <h2 id="copy-a-dictionary">Copy a dictionary</h2>
 <p>Make a separate top-level dictionary before changing the copy.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=player+%3D+%7Bhealth+%3D+90%7D%0Asaved+%3D+copy%28player%29%0Asaved.health+%3D+100%0Aprint%28player.health%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">player</span> <span class="o">=</span> <span class="p">{</span><span class="n">health</span> <span class="o">=</span> <span class="m">90</span><span class="p">}</span>
 <span class="n">saved</span> <span class="o">=</span> <span class="nb">copy</span><span class="p">(</span><span class="n">player</span><span class="p">)</span>
 <span class="n">saved</span><span class="p">.</span><span class="n">health</span> <span class="o">=</span> <span class="m">100</span>

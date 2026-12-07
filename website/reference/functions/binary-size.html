@@ -28,7 +28,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead frame">
   <a class="wordmark" href="../../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a aria-current="page" href="../standard-library.html">Standard Library</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a aria-current="page" href="../standard-library.html">Standard Library</a><a href="../../playground/index.html">Playground</a>
     <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="../../install/index.html">Install</a>
   </nav>
@@ -72,7 +72,7 @@
 <h2 id="ask-how-much-room-a-layout-takes">Ask how much room a layout takes</h2>
 <p>Pass a descriptor to calculate its byte size.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../../playground/index.html#source=use+binary%0Aprint%28binary.size%28u32%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">size</span><span class="p">(</span><span class="kt">u32</span><span class="p">))</span>
 </code></pre>
@@ -86,7 +86,7 @@
 <h2 id="measure-populated-packed-storage">Measure populated packed storage</h2>
 <p>Pass an existing buffer to measure its bytes.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../../playground/index.html#source=use+binary%0Abytes+%3D+create%28u8%2C+5%29%0Aprint%28binary.size%28bytes%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
 <span class="n">bytes</span> <span class="o">=</span> <span class="nb">create</span><span class="p">(</span><span class="kt">u8</span><span class="p">,</span> <span class="m">5</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">size</span><span class="p">(</span><span class="n">bytes</span><span class="p">))</span>

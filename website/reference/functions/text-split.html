@@ -28,7 +28,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead frame">
   <a class="wordmark" href="../../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a aria-current="page" href="../standard-library.html">Standard Library</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a aria-current="page" href="../standard-library.html">Standard Library</a><a href="../../playground/index.html">Playground</a>
     <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="../../install/index.html">Install</a>
   </nav>
@@ -72,7 +72,7 @@
 <h2 id="split-on-commas">Split on commas</h2>
 <p>Use a literal separator to divide a string into fields.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../../playground/index.html#source=use+text%0Afields+%3D+text.split%28%27Ada%2CLin%27%2C+%27%2C%27%29%0Aprint%28fields%5B0%5D%29%0Aprint%28fields%5B1%5D%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">use</span> <span class="n">text</span>
 <span class="n">fields</span> <span class="o">=</span> <span class="n">text</span><span class="p">.</span><span class="n">split</span><span class="p">(</span><span class="s">&#39;Ada,Lin&#39;</span><span class="p">,</span> <span class="s">&#39;,&#39;</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">fields</span><span class="p">[</span><span class="m">0</span><span class="p">])</span>
@@ -89,7 +89,7 @@ Lin
 <h2 id="recognize-an-empty-field">Recognize an empty field</h2>
 <p>Two adjacent commas leave an empty item between them.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../../playground/index.html#source=use+text%0Afields+%3D+text.split%28%27Ada%2C%2CLin%27%2C+%27%2C%27%29%0Aprint%28count%28fields%29%29%0Aprint%28fields%5B1%5D+%3D%3D+%27%27%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">use</span> <span class="n">text</span>
 <span class="n">fields</span> <span class="o">=</span> <span class="n">text</span><span class="p">.</span><span class="n">split</span><span class="p">(</span><span class="s">&#39;Ada,,Lin&#39;</span><span class="p">,</span> <span class="s">&#39;,&#39;</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">count</span><span class="p">(</span><span class="n">fields</span><span class="p">))</span>

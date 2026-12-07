@@ -28,7 +28,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead frame">
   <a class="wordmark" href="../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation"><a href="../index.html">Home</a><a href="../why/index.html">Why Atom?</a><a href="../examples/index.html">Examples</a><a aria-current="page" href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../index.html">Home</a><a href="../why/index.html">Why Atom?</a><a href="../examples/index.html">Examples</a><a aria-current="page" href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a><a href="../playground/index.html">Playground</a>
     <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="../install/index.html">Install</a>
   </nav>
@@ -55,7 +55,7 @@
 <h2 id="packed-storage">Packed storage</h2>
 <p>Pass an element descriptor or record layout and a nonnegative count to allocate a packed array. Omit the count for a single scalar or record value.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=pixels+%3D+create%28u8%2C+3%29%0Apixels%5B0%5D+%3D+255%0Aprint%28pixels%5B0%5D%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="n">pixels</span> <span class="o">=</span> <span class="nb">create</span><span class="p">(</span><span class="kt">u8</span><span class="p">,</span> <span class="m">3</span><span class="p">)</span>
 <span class="n">pixels</span><span class="p">[</span><span class="m">0</span><span class="p">]</span> <span class="o">=</span> <span class="m">255</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">pixels</span><span class="p">[</span><span class="m">0</span><span class="p">])</span>

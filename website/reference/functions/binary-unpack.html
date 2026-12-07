@@ -28,7 +28,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead frame">
   <a class="wordmark" href="../../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a aria-current="page" href="../standard-library.html">Standard Library</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../../index.html">Home</a><a href="../../why/index.html">Why Atom?</a><a href="../../examples/index.html">Examples</a><a href="../../learn/index.html">Manual</a><a aria-current="page" href="../standard-library.html">Standard Library</a><a href="../../playground/index.html">Playground</a>
     <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="../../install/index.html">Install</a>
   </nav>
@@ -72,7 +72,7 @@
 <h2 id="read-an-integer-from-its-bytes">Read an integer from its bytes</h2>
 <p>Tell Atom the expected type and the order used to write it.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../../playground/index.html#source=use+binary%0Abytes+%3D+binary.unhex%28%270102%27%29%0Aprint%28binary.unpack%28u16%2C+bytes%2C+%27big%27%29%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
 <span class="n">bytes</span> <span class="o">=</span> <span class="n">binary</span><span class="p">.</span><span class="n">unhex</span><span class="p">(</span><span class="s">&#39;0102&#39;</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">unpack</span><span class="p">(</span><span class="kt">u16</span><span class="p">,</span> <span class="n">bytes</span><span class="p">,</span> <span class="s">&#39;big&#39;</span><span class="p">))</span>
@@ -87,7 +87,7 @@
 <h2 id="read-a-record-from-two-bytes">Read a record from two bytes</h2>
 <p>Provide a layout that accounts for the whole buffer.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../../playground/index.html#source=use+binary%0Alayout+%3D+binary.layout%28%7Bx+%3D+u8%2C+y+%3D+u8%7D%29%0Apoint+%3D+binary.unpack%28layout%2C+binary.unhex%28%270102%27%29%29%0Aprint%28point.x%2C+point.y%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
 <span class="n">layout</span> <span class="o">=</span> <span class="n">binary</span><span class="p">.</span><span class="n">layout</span><span class="p">({</span><span class="n">x</span> <span class="o">=</span> <span class="kt">u8</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="kt">u8</span><span class="p">})</span>
 <span class="n">point</span> <span class="o">=</span> <span class="n">binary</span><span class="p">.</span><span class="n">unpack</span><span class="p">(</span><span class="n">layout</span><span class="p">,</span> <span class="n">binary</span><span class="p">.</span><span class="n">unhex</span><span class="p">(</span><span class="s">&#39;0102&#39;</span><span class="p">))</span>

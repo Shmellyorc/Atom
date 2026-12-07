@@ -28,7 +28,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
 <header class="masthead frame">
   <a class="wordmark" href="../index.html" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
-  <nav class="primary-nav" aria-label="Main navigation"><a href="../index.html">Home</a><a href="../why/index.html">Why Atom?</a><a href="../examples/index.html">Examples</a><a aria-current="page" href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a>
+  <nav class="primary-nav" aria-label="Main navigation"><a href="../index.html">Home</a><a href="../why/index.html">Why Atom?</a><a href="../examples/index.html">Examples</a><a aria-current="page" href="../learn/index.html">Manual</a><a href="../reference/standard-library.html">Standard Library</a><a href="../playground/index.html">Playground</a>
     <a href="https://github.com/Shmellyorc/Atom">Source</a>
     <a class="button nav-install" href="../install/index.html">Install</a>
   </nav>
@@ -52,7 +52,7 @@
       <div class="doc-prose"><h2 id="keep-a-setting-bound-to-the-same-value">Keep a setting bound to the same value</h2>
 <p>Use const when a name should stay bound to the same value. This makes an accidental reassignment a mistake the compiler can catch.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=const+retries+%3D+3%0Aprint%28retries%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">const</span> <span class="n">retries</span> <span class="o">=</span> <span class="m">3</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">retries</span><span class="p">)</span>
 </code></pre>
@@ -66,7 +66,7 @@
 <h2 id="change-a-field-held-by-a-constant-binding">Change a field held by a constant binding</h2>
 <p>A constant binding to a dictionary keeps the dictionary itself assigned to that name.</p>
 <figure class="manual-example">
-<figcaption><span>Atom</span><button type="button" data-copy-code hidden>Copy code</button></figcaption>
+<figcaption><span>Atom</span><span class="example-actions"><a class="playground-example" href="../playground/index.html#source=const+settings+%3D+%7Bsound+%3D+true%7D%0Asettings.sound+%3D+false%0Aprint%28settings.sound%29%0A">Open in Playground</a><button type="button" data-copy-code hidden>Copy code</button></span></figcaption>
 <pre tabindex="0"><code><span class="k">const</span> <span class="n">settings</span> <span class="o">=</span> <span class="p">{</span><span class="n">sound</span> <span class="o">=</span> <span class="kc">true</span><span class="p">}</span>
 <span class="n">settings</span><span class="p">.</span><span class="n">sound</span> <span class="o">=</span> <span class="kc">false</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">settings</span><span class="p">.</span><span class="n">sound</span><span class="p">)</span>

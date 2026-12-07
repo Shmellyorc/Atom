@@ -137,6 +137,14 @@ for (const name of engines.length ? engines : ["chromium", "firefox", "webkit"])
 
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.goto(new URL("reference/functions/math-abs.html", base).href);
+    await page.getByRole("link", { name: "Open in Playground", exact: true }).click();
+    await page.locator("#run:enabled").waitFor();
+    const editor = page.getByRole("textbox", { name: "Atom source code" });
+    assert.ok((await editor.textContent()).includes("print(math.abs(-4))"));
+    assert.equal(await page.locator("#output").textContent(), "");
+    await run();
+    await wait("#output", "4");
     assert.deepEqual(errors, []);
     console.log(`${name} ${browser.version()} passed desktop and mobile playground checks`);
   } finally {

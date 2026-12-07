@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { sourceBytes } from "../../website/playground/limits.mjs";
+import { openRuntime } from "../../website/playground/runtime.mjs";
+
+const [build] = process.argv.slice(2);
+if (!build) throw new Error("Usage: node tests/wasm/documentation-examples.mjs WASM_BUILD");
+
+const root = new URL("../../", import.meta.url);
+const playground = new URL("website/playground/index.html", root);
+const approved = JSON.parse(await readFile(new URL("website/learn/playground_examples.json", root)));
+const docs = execFileSync("git", ["ls-files", "-z", "--", "website"], {
+  cwd: fileURLToPath(root), encoding: "utf8",
+}).split("\0").filter((path) => path.endsWith(".html"));
+const programs = new Map();
+let links = 0;
+for (const path of docs) {
+  const page = new URL(path, root);
+  const html = await readFile(page, "utf8");
+  for (const [, href] of html.matchAll(/<a class="playground-example" href="([^"]+)"/g)) {
+    const url = new URL(href, page);
+    const text = new URLSearchParams(url.hash.slice(1)).get("source");
+    url.hash = "";
+    assert.equal(url.href, playground.href, path);
+    assert.ok(text, path);
+    const digest = createHash("sha256").update(text).digest("hex");
+    assert.ok(Object.hasOwn(approved, digest), `Unverified example on ${path}`);
+    programs.set(digest, { text, path });
+    links++;
+  }
+}
+assert.deepEqual([...programs.keys()].sort(), Object.keys(approved).sort());
+
+const runtime = await openRuntime(pathToFileURL(resolve(build, "atom.mjs")));
+for (const { text, path } of programs.values()) {
+  const result = await runtime.run(sourceBytes(text));
+  assert.equal(result.status, 0, `${path}: ${result.message}`);
+  assert.ok(result.output.trim(), `No visible output on ${path}`);
+}
+console.log(`All ${links} documentation links opened ${programs.size} unique Atom programs with visible output`);
