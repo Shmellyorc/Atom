@@ -7,7 +7,8 @@
 
 enum
 {
-    INLINE_FFI_ARGS = 16
+    INLINE_FFI_ARGS = 16,
+    INLINE_FFI_STACK = 512
 };
 
 typedef struct
@@ -75,6 +76,7 @@ AtomStatus ffi_record_call(AtomVM *vm,
                            AtomValue *out,
                            Packed **cache);
 AtomStatus native_call(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv, AtomValue *out);
+AtomStatus native_call_large(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv, AtomValue *out);
 AtomStatus native_pointer(void *address, AtomValue owner, bool owns, PackedStorage *storage, AtomValue *out);
 AtomStatus native_pointer_address(AtomVM *vm, AtomValue input, void **address);
 AtomStatus native_library_member(AtomVM *vm, AtomValue library, AtomValue key, AtomValue *out);

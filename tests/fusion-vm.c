@@ -1,4 +1,5 @@
 #include "vm/frame.h"
+#include "lexer/lexer.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -243,6 +244,23 @@ static void verify_pair_method_plan(Word lookup, unsigned key, bool expected)
     mem_free((void *)function.instruction_plan);
 }
 
+static void verify_source_locations(void)
+{
+    AtomVM *vm = atom_vm_new(NULL);
+    assert(vm);
+    AtomSource source = { "source-location.atom", "xx", 2 };
+    Tokens tokens = { 0 };
+    assert(lex(vm, &source, (Location){ 1, UINT32_MAX - 1 }, false, &tokens) == ATOM_SYNTAX_ERROR);
+    assert(atom_diagnostic(vm)->column == UINT32_MAX);
+    assert(strstr(atom_diagnostic(vm)->message, "source column number exceeds"));
+    source.source = "\nx";
+    assert(lex(vm, &source, (Location){ UINT32_MAX, 1 }, false, &tokens) == ATOM_SYNTAX_ERROR);
+    assert(atom_diagnostic(vm)->line == UINT32_MAX);
+    assert(strstr(atom_diagnostic(vm)->message, "source line number exceeds"));
+    assert(lex(vm, &source, (Location){ 1, UINT32_MAX }, false, &tokens) == ATOM_OK);
+    atom_vm_free(vm);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 3);
@@ -253,6 +271,7 @@ int main(int argc, char **argv)
     verify_failure(0, UINT_MAX, true, true, ATOM_INTERRUPTED, 102);
     verify_branch_target();
     verify_native_fallback();
+    verify_source_locations();
     verify_pair_method_plan(abc(OP_METHOD, 4, 5, 6), 2, true);
     verify_pair_method_plan(abc(OP_METHOD, 0, 5, 6), 2, false);
     verify_pair_method_plan(abc(OP_METHOD, 4, 0, 6), 2, false);

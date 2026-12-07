@@ -212,7 +212,8 @@ static AtomStatus bind(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
     {
         vm->ffi_record_call = ffi_record_call;
     }
-    status = vm_native(native_call, binding, out);
+    AtomNative entry = binding->stack_bytes > INLINE_FFI_STACK ? native_call_large : native_call;
+    status = vm_native(entry, binding, out);
     if (status == ATOM_OK)
     {
         status = table_store(vm, binding->library->members, argv[1], *out);

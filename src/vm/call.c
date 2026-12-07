@@ -223,17 +223,26 @@ static AtomStatus run_frame(AtomVM *vm,
         }
     }
 
-    *frame = (Frame){ .caller = vm->frame,
-                      .function = function,
-                      .exports = exports ? *exports : atom_null(),
-                      .regs = regs,
-                      .cells = cells };
-    if (suspendable)
-    {
-        frame->coroutine_depth = vm->depth - vm->coroutine_base;
-    }
+    frame->caller = vm->frame;
+    frame->function = function;
+    frame->exports = exports ? *exports : (AtomValue){ 0 };
+    frame->regs = regs;
+    frame->cells = cells;
+    frame->iterators = NULL;
+    frame->temporary_record = NULL;
+    frame->pc = frame->current = 0;
+    frame->coroutine_depth = suspendable ? vm->depth - vm->coroutine_base : 0;
+    memset(frame->local_handlers, 0, sizeof(frame->local_handlers));
     frame->handlers = frame->local_handlers;
+    frame->handler_count = 0;
     frame->handler_capacity = sizeof(frame->local_handlers) / sizeof(*frame->local_handlers);
+    frame->pending = (AtomValue){ 0 };
+    // A member target is inactive until its storage is set. Clear its managed references.
+    frame->member_target.layout = NULL;
+    frame->member_target.storage = NULL;
+    frame->native = NULL;
+    frame->jit = frame->has_pending = frame->done = false;
+    frame->binding_slots = NULL;
     vm->frame = frame;
     AtomStatus status = vm_run_frame(vm, frame, out);
     if (status != ATOM_OK && status != ATOM_SUSPENDED)

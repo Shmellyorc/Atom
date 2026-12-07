@@ -65,6 +65,40 @@ static AtomStatus failure(Lexer *lexer, Location loc, const char *message)
     return vm_fail(lexer->vm, ATOM_SYNTAX_ERROR, lexer->source->filename, loc, "%s", message);
 }
 
+static AtomStatus check_locations(Lexer *lexer)
+{
+    Location loc = lexer->loc;
+    uint32_t highest = loc.line > loc.column ? loc.line : loc.column;
+    if (lexer->source->length <= UINT32_MAX - highest)
+    {
+        return ATOM_OK;
+    }
+    // Only extremely large sources or a fragment starting near the limit
+    // need a scan. Track the same Unicode columns as the token scanner.
+    for (size_t i = 0; i < lexer->source->length; ++i)
+    {
+        unsigned char byte = (unsigned char)lexer->source->source[i];
+        if (byte == '\n')
+        {
+            if (loc.line == UINT32_MAX)
+            {
+                return failure(lexer, loc, "source line number exceeds the location representation");
+            }
+            ++loc.line;
+            loc.column = 1;
+        }
+        else if ((byte & 0xc0) != 0x80)
+        {
+            if (loc.column == UINT32_MAX)
+            {
+                return failure(lexer, loc, "source column number exceeds the location representation");
+            }
+            ++loc.column;
+        }
+    }
+    return ATOM_OK;
+}
+
 static bool digit(unsigned char ch)
 {
     return ch >= '0' && ch <= '9';
@@ -416,6 +450,11 @@ AtomStatus lex_editor(
                     .line_start = true,
                     .indentation = indentation,
                     .issue = issue };
+    AtomStatus locations = check_locations(&lexer);
+    if (locations != ATOM_OK)
+    {
+        return locations;
+    }
     int width = 0;
     while (lexer.pos < source->length)
     {

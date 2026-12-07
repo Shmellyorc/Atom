@@ -234,7 +234,7 @@ AtomStatus native_callback(AtomVM *vm, void *ctx, size_t argc, const AtomValue *
     }
     size_t stack_bytes;
     if (!ffi_stack_bytes(&callback->cif, &stack_bytes) ||
-        (stack_bytes > 512 && !vm_stack_available_for(vm, stack_bytes)))
+        (stack_bytes > INLINE_FFI_STACK && !vm_stack_available_for(vm, stack_bytes)))
     {
         return vm_stack_error(vm);
     }

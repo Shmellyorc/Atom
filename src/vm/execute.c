@@ -225,6 +225,19 @@ static inline AtomStatus advance_iterator(
     return status;
 }
 
+static inline bool scalar_call(AtomVM *vm, AtomValue *regs, unsigned dest, unsigned base, unsigned argc)
+{
+    AtomValue target = regs[base];
+    if (target.type != ATOM_FUNCTION)
+    {
+        return false;
+    }
+    const Function *function = (const Function *)target.as.object;
+    const Prototype *callee = function->prototype;
+    return callee && (callee->native_flags & NATIVE_SCALAR_LEAF) && callee->parameters == argc &&
+           vm_scalar_leaf(vm, callee, argc, regs + base + 1, regs + dest);
+}
+
 #define VM_WORD Word
 #define VM_FETCH(proto, pc) ((proto)->code[pc])
 #define VM_OPCODE(word) op_of(word)
@@ -236,8 +249,10 @@ static inline AtomStatus advance_iterator(
 #define VM_STEP_PARAMETER
 
 #define VM_DISPATCH dispatch_compact
+#define VM_SCALAR_CALLS 1
 #define VM_ONCE false
 #include "dispatch.inc"
+#undef VM_SCALAR_CALLS
 #undef VM_ONCE
 #undef VM_DISPATCH
 

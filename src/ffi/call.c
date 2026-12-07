@@ -229,11 +229,6 @@ invoke(AtomVM *vm, NativeBinding *binding, size_t argc, const AtomValue *argv, A
     {
         return atom_error(vm, "wrong number of native call arguments");
     }
-    // Small scalar calls use the stack reserve already checked at VM entry.
-    if (binding->stack_bytes > 512 && !vm_stack_available_for(vm, binding->stack_bytes))
-    {
-        return vm_stack_error(vm);
-    }
 #if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
     enum
     {
@@ -377,6 +372,16 @@ AtomStatus native_call(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
     return invoke(vm, ctx, argc, argv, out, NULL);
 }
 
+AtomStatus native_call_large(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv, AtomValue *out)
+{
+    NativeBinding *binding = ctx;
+    if (!vm_stack_available_for(vm, binding->stack_bytes))
+    {
+        return vm_stack_error(vm);
+    }
+    return invoke(vm, binding, argc, argv, out, NULL);
+}
+
 AtomStatus ffi_record_call(AtomVM *vm,
                            AtomNative native,
                            void *ctx,
@@ -385,11 +390,15 @@ AtomStatus ffi_record_call(AtomVM *vm,
                            AtomValue *out,
                            Packed **cache)
 {
-    if (native != native_call)
+    if (native != native_call && native != native_call_large)
     {
         return native(vm, ctx, argc, argv, out);
     }
     NativeBinding *binding = ctx;
+    if (native == native_call_large && !vm_stack_available_for(vm, binding->stack_bytes))
+    {
+        return vm_stack_error(vm);
+    }
     if (!binding->flat_record_result)
     {
         return invoke(vm, binding, argc, argv, out, NULL);

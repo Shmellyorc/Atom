@@ -159,6 +159,12 @@ VM_CASE(CLOSURE)
     status = vm_closure(frame, X, &r[A]);
     VM_NEXT();
 VM_CASE(CALL)
+#if defined(VM_SCALAR_CALLS)
+    if ((proto->native_flags & NATIVE_SCALAR_CALLS) && !vm->config.jit && scalar_call(vm, r, A, B, C))
+    {
+        VM_NEXT();
+    }
+#endif
 VM_CASE(CALL_METHOD)
     status = call_registers(vm, r, op, A, B, C, ffi_result_cache(vm, frame, proto, pc - 1));
     VM_NEXT();
@@ -439,7 +445,8 @@ VM_CASE(EXPORT)
     status = table_store(vm, frame->exports, proto->constants[X], r[A]);
     VM_NEXT();
 VM_CASE(TRY)
-    if (!mem_grow((void **)&frame->handlers, &frame->handler_capacity, frame->handler_count + 1,
+    if (frame->handler_count == frame->handler_capacity &&
+        !mem_grow((void **)&frame->handlers, &frame->handler_capacity, frame->handler_count + 1,
                   sizeof(*frame->handlers), true))
     {
         status = ATOM_NO_MEMORY;
