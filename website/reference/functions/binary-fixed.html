@@ -67,7 +67,7 @@
 <h2 id="example">Example</h2>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span><small class="code-note">No console output</small></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+binary%0Arecord+%3D+create%28%7Bcolor+%3D+binary.fixed%28u8%2C+4%29%7D%29%0Arecord.color%5B3%5D+%3D+255%0Aassert%28count%28record.color%29+%3D%3D+4%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">binary</span>
 <span class="n">record</span> <span class="o">=</span> <span class="nb">create</span><span class="p">({</span><span class="n">color</span> <span class="o">=</span> <span class="n">binary</span><span class="p">.</span><span class="n">fixed</span><span class="p">(</span><span class="kt">u8</span><span class="p">,</span> <span class="m">4</span><span class="p">)})</span>
 <span class="n">record</span><span class="p">.</span><span class="n">color</span><span class="p">[</span><span class="m">3</span><span class="p">]</span> <span class="o">=</span> <span class="m">255</span>
 <span class="nb">assert</span><span class="p">(</span><span class="nb">count</span><span class="p">(</span><span class="n">record</span><span class="p">.</span><span class="n">color</span><span class="p">)</span> <span class="o">==</span> <span class="m">4</span><span class="p">)</span>

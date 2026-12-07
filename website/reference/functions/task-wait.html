@@ -66,16 +66,16 @@
 <p>Timeout, cancellation, foreign handle, worker failure or result transfer failure.</p>
 <h2 id="example">Example</h2>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">task</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+task%0Aassert%28task.wait%28task.after%280%29%2C+1%29+%3D%3D+null%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">task</span>
 <span class="nb">assert</span><span class="p">(</span><span class="n">task</span><span class="p">.</span><span class="n">wait</span><span class="p">(</span><span class="n">task</span><span class="p">.</span><span class="n">after</span><span class="p">(</span><span class="m">0</span><span class="p">),</span> <span class="m">1</span><span class="p">)</span> <span class="o">==</span> <span class="kc">null</span><span class="p">)</span>
 </code></pre>
 </figure>
 <h2 id="wait-for-a-worker-result">Wait for a worker result</h2>
 <p>Start a worker and collect the value its function returns.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">task</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+task%0Afunc+double%28value%29%3A%0A++++return+value+%2A+2%0A%0Aprint%28task.wait%28task.spawn%28double%2C+4%29%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">task</span>
 <span class="k">func</span> <span class="n">double</span><span class="p">(</span><span class="n">value</span><span class="p">):</span>
     <span class="k">return</span> <span class="n">value</span> <span class="o">*</span> <span class="m">2</span>
 
@@ -91,8 +91,8 @@
 <h2 id="wait-for-a-timer">Wait for a timer</h2>
 <p>A timer finishes without a result value.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">task</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+task%0Aprint%28task.wait%28task.after%280%29%29+%3D%3D+null%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">task</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">task</span><span class="p">.</span><span class="n">wait</span><span class="p">(</span><span class="n">task</span><span class="p">.</span><span class="n">after</span><span class="p">(</span><span class="m">0</span><span class="p">))</span> <span class="o">==</span> <span class="kc">null</span><span class="p">)</span>
 </code></pre>
 </figure>

@@ -66,8 +66,8 @@
 <p>Missing source, incompatible destination, cross-device rename or OS failure.</p>
 <h2 id="example">Example</h2>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">fs</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+fs%0Ause+path%0Ap+%3D+fs.temporary_directory%28%29%0Aa+%3D+path.join%28p%2C+%27a%27%29%0Ab+%3D+path.join%28p%2C+%27b%27%29%0Awrite%28a%2C+%27Atom%27%29%0Afs.move%28a%2C+b%29%0Aassert%28not+fs.exists%28a%29+and+fs.exists%28b%29%29%0Afs.remove%28p%2C+true%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">fs</span>
 <span class="k">use</span> <span class="n">path</span>
 <span class="n">p</span> <span class="o">=</span> <span class="n">fs</span><span class="p">.</span><span class="n">temporary_directory</span><span class="p">()</span>
 <span class="n">a</span> <span class="o">=</span> <span class="n">path</span><span class="p">.</span><span class="n">join</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="s">&#39;a&#39;</span><span class="p">)</span>

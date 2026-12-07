@@ -150,6 +150,17 @@ for (const name of engines.length ? engines : ["chromium", "firefox", "webkit"])
     assert.equal(await page.locator("#output").textContent(), "");
     await run();
     await wait("#output", "4");
+
+    await page.goto(new URL("manual/examples/interactive-text-application.html", base).href);
+    const excerpt = page.locator("figure").first();
+    const source = await excerpt.locator("pre > code").textContent();
+    const open = excerpt.getByRole("link", { name: "Run in Playground", exact: true });
+    const href = await open.evaluate((link) => link.href);
+    assert.equal(new URLSearchParams(new URL(href).hash.slice(1)).get("source"), source);
+    await open.press("Enter");
+    await page.locator("#run:enabled").waitFor();
+    assert.equal(await page.locator("#status").textContent(), "Ready to run.");
+    assert.equal(await page.locator("#output").textContent(), "");
     assert.deepEqual(errors, []);
     console.log(`${name} ${browser.version()} passed desktop and mobile playground checks`);
   } finally {

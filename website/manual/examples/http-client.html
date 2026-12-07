@@ -54,8 +54,8 @@
       <div class="doc-prose">
 <p>Start the <a href="http-server.html#http-server">HTTP server</a> in another terminal. Save this program as <code>http-client.atom</code>. It sends a request to that server on your own machine.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">http-client.atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">http</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">http-client.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+http%0Ause+os%0A%0Aport+%3D+convert%28i64%2C+get%28os.args%2C+0%2C+%2718080%27%29%29%0A%0Aresponse+%3D+http.request%28%7B%0A++++url+%3D+%27http%3A%2F%2F127.0.0.1%3A%7Bport%7D%2Fgreet%27%0A++++query+%3D+%7Bname+%3D+%27Ada%27%7D%0A++++headers+%3D+%7Baccept+%3D+%27text%2Fplain%27%7D%0A++++timeout+%3D+5%0A%7D%29%0A%0Aassert%28response.status+%3D%3D+200%29%0Aprint%28response.body%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">http</span>
 <span class="k">use</span> <span class="n">os</span>
 
 <span class="n">port</span> <span class="o">=</span> <span class="nb">convert</span><span class="p">(</span><span class="kt">i64</span><span class="p">,</span> <span class="nb">get</span><span class="p">(</span><span class="n">os</span><span class="p">.</span><span class="n">args</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="s">&#39;18080&#39;</span><span class="p">))</span>

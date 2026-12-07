@@ -55,7 +55,7 @@
 <p>Scope tells you which part of a program a name belongs to. Functions can read a module-level name. A new assignment inside a function can create a local name.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=limit+%3D+10%0A%0Afunc+read_limit%28%29%3A%0A++++return+limit%0A%0Afunc+local_limit%28%29%3A%0A++++limit+%3D+3%0A++++return+limit%0A%0Aprint%28read_limit%28%29%29%0Aprint%28local_limit%28%29%29%0Aprint%28limit%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="n">limit</span> <span class="o">=</span> <span class="m">10</span>
+<pre tabindex="0"><code data-language="atom"><span class="n">limit</span> <span class="o">=</span> <span class="m">10</span>
 
 <span class="k">func</span> <span class="n">read_limit</span><span class="p">():</span>
     <span class="k">return</span> <span class="n">limit</span>

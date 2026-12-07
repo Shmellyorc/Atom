@@ -66,8 +66,8 @@
 <p>Invalid settings, denied network access, bind/listen error or incorrect TLS configuration.</p>
 <h2 id="example">Example</h2>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">net</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+net%0As+%3D+net.listen%28%27127.0.0.1%27%2C+0%29%0Aassert%28net.local%28s%29.port+%3E+0%29%0Anet.close%28s%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">net</span>
 <span class="n">s</span> <span class="o">=</span> <span class="n">net</span><span class="p">.</span><span class="n">listen</span><span class="p">(</span><span class="s">&#39;127.0.0.1&#39;</span><span class="p">,</span> <span class="m">0</span><span class="p">)</span>
 <span class="nb">assert</span><span class="p">(</span><span class="n">net</span><span class="p">.</span><span class="n">local</span><span class="p">(</span><span class="n">s</span><span class="p">).</span><span class="n">port</span> <span class="o">&gt;</span> <span class="m">0</span><span class="p">)</span>
 <span class="n">net</span><span class="p">.</span><span class="n">close</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>

@@ -66,8 +66,8 @@
 <p>Malformed ZIP or duplicate/unsafe name.</p>
 <h2 id="example">Example</h2>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">archive</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+archive%0Aassert%28archive.list%28archive.zip%28%7B%5B%27note.txt%27%5D+%3D+%27Atom%27%7D%29%29%5B%27note.txt%27%5D+%3D%3D+4%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">archive</span>
 <span class="nb">assert</span><span class="p">(</span><span class="n">archive</span><span class="p">.</span><span class="n">list</span><span class="p">(</span><span class="n">archive</span><span class="p">.</span><span class="n">zip</span><span class="p">({[</span><span class="s">&#39;note.txt&#39;</span><span class="p">]</span> <span class="o">=</span> <span class="s">&#39;Atom&#39;</span><span class="p">}))[</span><span class="s">&#39;note.txt&#39;</span><span class="p">]</span> <span class="o">==</span> <span class="m">4</span><span class="p">)</span>
 </code></pre>
 </figure>

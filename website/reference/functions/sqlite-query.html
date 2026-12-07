@@ -66,8 +66,8 @@
 <p>Statement/parameter error, invalid UTF-8 text result or closed connection.</p>
 <h2 id="example">Example</h2>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">sqlite</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+sqlite%0Adb+%3D+sqlite.open%28%29%0Aassert%28sqlite.query%28db%2C+%27select+%3F+as+title%27%2C+%5B%27Atom%27%5D%29%5B0%5D.title+%3D%3D+%27Atom%27%29%0Asqlite.close%28db%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">sqlite</span>
 <span class="n">db</span> <span class="o">=</span> <span class="n">sqlite</span><span class="p">.</span><span class="n">open</span><span class="p">()</span>
 <span class="nb">assert</span><span class="p">(</span><span class="n">sqlite</span><span class="p">.</span><span class="n">query</span><span class="p">(</span><span class="n">db</span><span class="p">,</span> <span class="s">&#39;select ? as title&#39;</span><span class="p">,</span> <span class="p">[</span><span class="s">&#39;Atom&#39;</span><span class="p">])[</span><span class="m">0</span><span class="p">].</span><span class="n">title</span> <span class="o">==</span> <span class="s">&#39;Atom&#39;</span><span class="p">)</span>
 <span class="n">sqlite</span><span class="p">.</span><span class="n">close</span><span class="p">(</span><span class="n">db</span><span class="p">)</span>

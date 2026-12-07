@@ -149,10 +149,11 @@ def render_example(tokens, index, _options, _env):
     token = tokens[index]
     language = token.info.strip()
     label = escape(token.meta["label"])
+    language_attribute = ' data-language="atom"' if language == "atom" else ""
     source = highlight_source(token.content, language)
     block = f'''<figure class="manual-example">
 <figcaption><span>{label}</span></figcaption>
-<pre tabindex="0"><code>{source}</code></pre>
+<pre tabindex="0"><code{language_attribute}>{source}</code></pre>
 </figure>
 '''
     walkthrough = token.meta.get("walkthrough")
@@ -173,7 +174,7 @@ def render_example(tokens, index, _options, _env):
 <p>{escape(note)}</p>
 <figure class="manual-example">
 <figcaption><span>Excerpt</span></figcaption>
-<pre tabindex="0"><code>{preview}</code></pre>
+<pre tabindex="0"><code{language_attribute}>{preview}</code></pre>
 </figure>
 <details class="example-source">
 <summary>Show full source <span>{len(token.content.splitlines())} lines</span></summary>

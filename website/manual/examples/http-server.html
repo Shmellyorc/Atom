@@ -54,8 +54,8 @@
       <div class="doc-prose">
 <p>Save as <code>http-server.atom</code>. It listens on your machine and sends back the path it received.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">http-server.atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">http</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">http-server.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+http%0Ause+net%0Ause+os%0A%0Afunc+respond%28request%29%3A%0A++++if+request.method+%21%3D+%27GET%27%3A%0A++++++++return+%7Bstatus+%3D+405%2C+body+%3D+%27method+not+allowed%27%7D%0A%0A++++return+%7B%0A++++++++status+%3D+200%0A++++++++headers+%3D+%7B%5B%27content-type%27%5D+%3D+%27text%2Fplain%3B+charset%3Dutf-8%27%7D%0A++++++++body+%3D+%27Received+%7Brequest.target%7D%27%0A++++%7D%0A%0Aport+%3D+convert%28i64%2C+get%28os.args%2C+0%2C+%2718080%27%29%29%0Alistener+%3D+http.listen%28%27127.0.0.1%27%2C+port%2C+%7Btimeout+%3D+10%7D%29%0A%0Atry%3A%0A++++http.serve%28listener%2C+respond%2C+1%29%0Afinally%3A%0A++++net.close%28listener%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">http</span>
 <span class="k">use</span> <span class="n">net</span>
 <span class="k">use</span> <span class="n">os</span>
 

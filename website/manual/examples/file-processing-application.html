@@ -54,8 +54,8 @@
       <div class="doc-prose">
 <p>Save as <code>file-report.atom</code>. It counts lines and Unicode scalars in a UTF-8 file. A final newline ends the last line.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">file-report.atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">os</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">file-report.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+os%0Ause+text%0A%0Aassert%28count%28os.args%29+%3D%3D+1%2C+%27usage%3A+file-report+FILE%27%29%0A%0Afilename+%3D+os.args%5B0%5D%0Acontents+%3D+read%28filename%29%0A%0Alines+%3D+count%28text.split%28contents%2C+%27%5Cn%27%29%29%0A%0Aif+contents+%3D%3D+%27%27%3A%0A++++lines+%3D+0%0Aelif+text.ends%28contents%2C+%27%5Cn%27%29%3A%0A++++lines+-%3D+1%0A%0Aprint%28%27%7Bfilename%7D%3A+%7Blines%7D+lines%2C+%7Bcount%28contents%29%7D+Unicode+scalars%27%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">os</span>
 <span class="k">use</span> <span class="n">text</span>
 
 <span class="nb">assert</span><span class="p">(</span><span class="nb">count</span><span class="p">(</span><span class="n">os</span><span class="p">.</span><span class="n">args</span><span class="p">)</span> <span class="o">==</span> <span class="m">1</span><span class="p">,</span> <span class="s">&#39;usage: file-report FILE&#39;</span><span class="p">)</span>

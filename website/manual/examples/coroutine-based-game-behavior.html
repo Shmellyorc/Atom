@@ -55,7 +55,7 @@
 <p>Save as <code>enemy-turns.atom</code>. A coroutine moves an enemy once per resume, then pauses until the next frame. When the caller cancels it, the <code>finally</code> block marks the enemy inactive.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">enemy-turns.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+task%0A%0Afunc+patrol%28entity%29%3A%0A++++try%3A%0A++++++++for+frame+in+0..10%3A%0A++++++++++++entity.x+%2B%3D+entity.speed%0A++++++++++++yield+entity.x%0A%0A++++++++return+entity.x%0A++++finally%3A%0A++++++++entity.active+%3D+false%0A%0Aenemy+%3D+%7Bx+%3D+0%2C+speed+%3D+2%2C+active+%3D+true%7D%0Abehavior+%3D+create%28coroutine%2C+patrol%2C+enemy%29%0A%0Afor+frame+in+0..3%3A%0A++++print%28%27frame+%7Bframe%7D%2C+x+%3D+%7Btask.resume%28behavior%29%7D%27%29%0A%0Atask.cancel%28behavior%29%0Aassert%28not+enemy.active+and+task.status%28behavior%29+%3D%3D+%27cancelled%27%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">task</span>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">task</span>
 
 <span class="k">func</span> <span class="n">patrol</span><span class="p">(</span><span class="n">entity</span><span class="p">):</span>
     <span class="k">try</span><span class="p">:</span>

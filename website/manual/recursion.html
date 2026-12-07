@@ -56,7 +56,7 @@
 <p>Each call decreases the limit until it reaches zero.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=func+total%28limit%29%3A%0A++++if+limit+%3D%3D+0%3A%0A++++++++return+0%0A++++return+limit+%2B+total%28limit+-+1%29%0A%0Aprint%28total%284%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">func</span> <span class="n">total</span><span class="p">(</span><span class="n">limit</span><span class="p">):</span>
+<pre tabindex="0"><code data-language="atom"><span class="k">func</span> <span class="n">total</span><span class="p">(</span><span class="n">limit</span><span class="p">):</span>
     <span class="k">if</span> <span class="n">limit</span> <span class="o">==</span> <span class="m">0</span><span class="p">:</span>
         <span class="k">return</span> <span class="m">0</span>
     <span class="k">return</span> <span class="n">limit</span> <span class="o">+</span> <span class="n">total</span><span class="p">(</span><span class="n">limit</span> <span class="o">-</span> <span class="m">1</span><span class="p">)</span>

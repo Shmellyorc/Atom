@@ -57,8 +57,8 @@
 <h4 class="example-focus">Read the three arguments</h4>
 <p>The shell passes 12, *, and 7 as separate arguments. Convert the two operands to numbers before choosing an operation. The example command prints 84.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Excerpt</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">try</span><span class="p">:</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Excerpt</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=try%3A%0A++++left+%3D+convert%28f64%2C+os.args%5B0%5D%29%0A++++op+%3D+os.args%5B1%5D%0A++++right+%3D+convert%28f64%2C+os.args%5B2%5D%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">try</span><span class="p">:</span>
     <span class="n">left</span> <span class="o">=</span> <span class="nb">convert</span><span class="p">(</span><span class="kt">f64</span><span class="p">,</span> <span class="n">os</span><span class="p">.</span><span class="n">args</span><span class="p">[</span><span class="m">0</span><span class="p">])</span>
     <span class="n">op</span> <span class="o">=</span> <span class="n">os</span><span class="p">.</span><span class="n">args</span><span class="p">[</span><span class="m">1</span><span class="p">]</span>
     <span class="n">right</span> <span class="o">=</span> <span class="nb">convert</span><span class="p">(</span><span class="kt">f64</span><span class="p">,</span> <span class="n">os</span><span class="p">.</span><span class="n">args</span><span class="p">[</span><span class="m">2</span><span class="p">])</span>
@@ -67,8 +67,8 @@
 <details class="example-source">
 <summary>Show full source <span>26 lines</span></summary>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">calculator.atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code><span class="k">use</span> <span class="n">os</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">calculator.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+os%0A%0Aif+count%28os.args%29+%21%3D+3%3A%0A++++print%28%27Usage%3A+calculator+NUMBER+OPERATOR+NUMBER%27%29%0A++++os.exit%282%29%0A%0Atry%3A%0A++++left+%3D+convert%28f64%2C+os.args%5B0%5D%29%0A++++op+%3D+os.args%5B1%5D%0A++++right+%3D+convert%28f64%2C+os.args%5B2%5D%29%0A%0A++++if+op+%3D%3D+%27%2B%27%3A%0A++++++++print%28left+%2B+right%29%0A++++elif+op+%3D%3D+%27-%27%3A%0A++++++++print%28left+-+right%29%0A++++elif+op+%3D%3D+%27%2A%27%3A%0A++++++++print%28left+%2A+right%29%0A++++elif+op+%3D%3D+%27%2F%27%3A%0A++++++++print%28left+%2F+right%29%0A++++elif+op+%3D%3D+%27%2A%2A%27%3A%0A++++++++print%28left+%2A%2A+right%29%0A++++else%3A%0A++++++++throw+%27Unknown+operator+%7Bop%7D%27%0Acatch+problem%3A%0A++++print%28problem%29%0A++++os.exit%281%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">os</span>
 
 <span class="k">if</span> <span class="nb">count</span><span class="p">(</span><span class="n">os</span><span class="p">.</span><span class="n">args</span><span class="p">)</span> <span class="o">!=</span> <span class="m">3</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="s">&#39;Usage: calculator NUMBER OPERATOR NUMBER&#39;</span><span class="p">)</span>
