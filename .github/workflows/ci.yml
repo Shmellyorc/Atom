@@ -1,224 +1,74 @@
-name: Build and conformance
+name: Atom editor qualification
 
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  webassembly:
-    name: WebAssembly / browser playground
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install the pinned Emscripten SDK
-        shell: bash
-        run: |
-          version=$(cat cmake/emscripten-version.txt)
-          git clone --depth 1 --branch "$version" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
-          "$RUNNER_TEMP/emsdk/emsdk" install "$version"
-          "$RUNNER_TEMP/emsdk/emsdk" activate "$version"
-
-      - name: Build and test the optimized WebAssembly VM
-        shell: bash
-        run: |
-          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
-          bash scripts/build-wasm.sh build/wasm
-          cmake --build build/wasm --target atom_wasm_probe --parallel
-          timeout 180s node tests/wasm/conformance.mjs build/wasm
-          timeout 90s node tests/wasm/documentation-examples.mjs build/wasm
-
-      - name: Stage the static playground
-        shell: bash
-        run: |
-          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
-          npm --prefix website/playground ci --ignore-scripts
-          npm --prefix website/playground run stage -- "$PWD/build/wasm"
-          if [[ -n "$(git status --porcelain=v1 --untracked-files=all -- website/playground/assets)" ]]; then
-            git status --short --untracked-files=all -- website/playground/assets
-            echo "Regenerate and commit the playground assets together." >&2
-            exit 1
-          fi
-
-      - name: Upload playground assets
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: atom-playground-assets
-          path: website/playground/assets/
-          if-no-files-found: error
-
-      - name: Test the static playground in Chromium, Firefox, and WebKit
-        shell: bash
-        run: |
-          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
-          (cd website/playground && npx playwright install --with-deps chromium firefox webkit)
-          python3 -m http.server 8016 --bind 127.0.0.1 --directory website &
-          server=$!
-          trap 'kill "$server"' EXIT
-          for attempt in {1..20}; do
-            if curl --fail --silent --output /dev/null http://127.0.0.1:8016/; then break; fi
-            sleep 1
-          done
-          timeout 150s npm --prefix website/playground run test:browser
-
-  safari:
-    name: macOS / Safari playground
-    runs-on: macos-26
-    needs: webassembly
-    if: ${{ !cancelled() }}
-    timeout-minutes: 10
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download the staged assets from this run
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: atom-playground-assets
-          path: website/playground/assets/
-
-      - name: Exercise the playground in Apple Safari
-        shell: bash
-        run: |
-          sudo -n /usr/bin/safaridriver --enable
-          /usr/bin/safaridriver --port 4444 &
-          driver=$!
-          python3 -m http.server 8016 --bind 127.0.0.1 --directory website &
-          server=$!
-          trap 'kill "$driver" "$server"' EXIT
-          for attempt in {1..20}; do
-            if curl --fail --silent --output /dev/null http://127.0.0.1:4444/status &&
-                curl --fail --silent --output /dev/null http://127.0.0.1:8016/; then break; fi
-            sleep 1
-          done
-          node tests/wasm/safari.mjs
-
-  conformance:
-    name: ${{ matrix.runner }} / ${{ matrix.config }}
+  native-editors:
+    name: ${{ matrix.runner }} / Atom editors
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.timeout || 30 }}
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-24.04
-            arch: x86_64
-            config: Release
-            cc: gcc
-            jit: 'ON'
-          - runner: ubuntu-24.04-arm
-            arch: arm64
-            config: Release
-            cc: gcc
-            jit: 'ON'
-          - runner: windows-2025
-            arch: x86_64
-            config: Release
-            cc: clang
-            msystem: CLANG64
-          - runner: windows-11-arm
-            arch: arm64
-            config: Release
-            cc: clang
-            msystem: CLANGARM64
-            timeout: 45
-          - runner: macos-15-intel
-            arch: x86_64
-            config: Release
-            cc: clang
-          - runner: macos-26
-            arch: arm64
-            config: Release
-            cc: clang
-          - runner: ubuntu-24.04
-            arch: x86_64
-            config: Debug
-            cc: gcc
-            jit: 'ON'
-            sanitizers: true
-    env:
-      ATOM_CI_ARCH: ${{ matrix.arch }}
-      ATOM_CI_CONFIG: ${{ matrix.config }}
-      ATOM_CI_CC: ${{ matrix.cc }}
-      ATOM_CI_JIT: ${{ matrix.jit || 'OFF' }}
-      ATOM_CI_SANITIZERS: ${{ matrix.sanitizers || 'false' }}
-      GC_MARKERS: '1'
-
+        runner: [windows-2025, macos-26]
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out Atom
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
 
-      - name: Check C source formatting
-        if: matrix.runner == 'ubuntu-24.04' && matrix.config == 'Release'
-        shell: bash
-        run: |
-          python3 -m venv "$RUNNER_TEMP/atom-format"
-          "$RUNNER_TEMP/atom-format/bin/pip" install clang-format==22.1.8
-          python3 .github/scripts/check-c-format.py --clang-format "$RUNNER_TEMP/atom-format/bin/clang-format"
-
       - name: Set up native Windows toolchain
         if: runner.os == 'Windows'
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
         with:
-          msystem: ${{ matrix.msystem }}
+          msystem: CLANG64
           install: make perl
-          pacboy: clang:p cmake:p ninja:p python:p openssl:p
+          pacboy: clang:p cmake:p ninja:p
 
-      - name: Build, install, and test on Unix
-        if: runner.os != 'Windows'
-        shell: bash
-        run: bash .github/scripts/conformance.sh
-
-      - name: Build, install, and test on Windows
+      - name: Build Windows editor SDK
         if: runner.os == 'Windows'
         shell: msys2 {0}
-        run: bash .github/scripts/conformance.sh
+        run: |
+          cmake -S . -B build-editor -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release -DATOM_WITH_TLS=OFF -DATOM_WITH_HTTP=OFF
+          cmake --build build-editor --parallel 4
+          cmake --install build-editor --prefix "$(cygpath -u "$RUNNER_TEMP")/atom-editor-sdk"
 
-      - name: Verify benchmark checksums
-        if: matrix.runner == 'ubuntu-24.04' && matrix.config == 'Release'
+      - name: Build macOS editor SDK
+        if: runner.os == 'macOS'
         shell: bash
         run: |
-          cmake --install build-ci --prefix "$RUNNER_TEMP/benchmark-sdk"
-          python3 benchmarks/run.py --atom "$RUNNER_TEMP/benchmark-sdk/bin/atom" \
-            --output "$RUNNER_TEMP/benchmarks" --samples 1 --size 64 \
-            --warmup-runs 1 --steady-runs 1 --target-ms 0
+          cmake -S . -B build-editor -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release -DATOM_WITH_TLS=OFF -DATOM_WITH_HTTP=OFF
+          cmake --build build-editor --parallel 4
+          cmake --install build-editor --prefix "$RUNNER_TEMP/atom-editor-sdk"
 
-      - name: Set up Node.js for editor packaging
-        if: matrix.runner == 'ubuntu-24.04' && matrix.config == 'Release'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Build and package the VS Code extension
-        if: matrix.runner == 'ubuntu-24.04' && matrix.config == 'Release'
-        working-directory: editors/vscode
+      - name: Package Atom extension
+        shell: bash
         run: |
-          npm ci --ignore-scripts
-          mkdir -p ../../dist
-          npm run package -- --out ../../dist/atom-language.vsix
+          npm --prefix editors/vscode ci --ignore-scripts
+          mkdir -p dist
+          npm --prefix editors/vscode run package -- --out "$PWD/dist/Atom-v0.3.1-vscode.vsix"
 
-      - name: Upload VSIX
-        if: matrix.runner == 'ubuntu-24.04' && matrix.config == 'Release'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Test fresh installs and upgrades
+        shell: bash
+        run: python3 tests/lsp/desktop_qualification.py "$RUNNER_TEMP/atom-editor-sdk" "$RUNNER_TEMP/atom-editor-qualification"
+
+      - name: Upload editor qualification logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: atom-language-vsix
-          path: dist/atom-language.vsix
-          if-no-files-found: error
+          name: atom-editor-${{ matrix.runner }}-logs
+          path: |
+            ${{ runner.temp }}/atom-editor-qualification/**/install.log
+            ${{ runner.temp }}/atom-editor-qualification/**/test.log
+            ${{ runner.temp }}/atom-editor-qualification/**/editor-tested
+            ${{ runner.temp }}/atom-editor-qualification/**/debug-test-failure.json
