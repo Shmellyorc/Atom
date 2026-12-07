@@ -310,6 +310,10 @@ void bytecode_plan_frames(const ProgramData *program, bool analyze_calls)
     for (size_t i = program->count; i > 0; --i)
     {
         Prototype *function = program->functions[i - 1];
+        if (function->wide_code)
+        {
+            continue;
+        }
         plan_stack_frame(program, function, analyze_calls);
         if (!scalar_calls || function->stack_call_capture)
         {

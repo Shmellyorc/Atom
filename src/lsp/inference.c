@@ -302,6 +302,7 @@ Shape infer(Server *s, Document *doc, Scope *scope, Node *node, unsigned depth)
         }
         return infer(s, doc, scope, node->left, depth + 1);
     case N_BINARY:
+    case N_CHAIN:
         if (node->op == T_RANGE)
         {
             return shaped(doc, node, SH_LITERAL, "range");

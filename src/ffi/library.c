@@ -158,9 +158,9 @@ static AtomStatus bind(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
     }
     Table *args = (Table *)argv[2].as.object;
     size_t count = args->length;
-    if (count > 254)
+    if (count > UINT_MAX)
     {
-        return atom_error(vm, "native signature has too many parameters");
+        return atom_error(vm, "native parameter count exceeds the libffi representation");
     }
     unsigned fixed = (unsigned)count;
     if (argc == 5)
@@ -171,8 +171,13 @@ static AtomStatus bind(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
         }
         fixed = (unsigned)argv[4].as.integer;
     }
-    NativeBinding *binding = mem_alloc(sizeof(*binding) + count * sizeof(*binding->args));
-    ffi_type **types = count ? mem_alloc(count * sizeof(*types)) : NULL;
+    NativeBinding *binding;
+    if (count > (SIZE_MAX - sizeof(*binding)) / sizeof(*binding->args))
+    {
+        return ATOM_NO_MEMORY;
+    }
+    binding = mem_alloc(sizeof(*binding) + count * sizeof(*binding->args));
+    ffi_type **types = count ? mem_array(count, sizeof(*types), false) : NULL;
     if (!binding || (count && !types))
     {
         return ATOM_NO_MEMORY;
@@ -197,6 +202,10 @@ static AtomStatus bind(AtomVM *vm, void *ctx, size_t argc, const AtomValue *argv
     if (prepared != FFI_OK)
     {
         return atom_error(vm, "libffi rejected the native signature");
+    }
+    if (!ffi_stack_bytes(&binding->cif, &binding->stack_bytes))
+    {
+        return atom_error(vm, "native signature exceeds the stack size representation");
     }
     binding->flat_record_result = flat_record_result(binding->result);
     if (binding->flat_record_result)

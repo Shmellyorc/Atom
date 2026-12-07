@@ -1,5 +1,6 @@
 #include "package.h"
 #include "build.h"
+#include "common/name_index.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -21,6 +22,7 @@ typedef struct
 {
     const PackageOptions *options;
     Module *first, *last;
+    NameIndex sources;
     Bytes body;
 } PackageWriter;
 
@@ -84,15 +86,10 @@ static bool visit(void *context, const char *importer, const char *name)
     }
     bool ok =
         record(&package->body, ATOM_PACKAGE_EDGE, importer, name, source.filename, strlen(source.filename) + 1);
-    Module *existing = package->first;
-    while (existing && strcmp(existing->source.filename, source.filename))
-    {
-        existing = existing->next;
-    }
-    if (ok && !existing)
+    if (ok && !name_index_find(&package->sources, 0, NULL, source.filename))
     {
         Module *module = malloc(sizeof(*module));
-        if (module)
+        if (module && name_index_add(&package->sources, 0, NULL, source.filename, module))
         {
             *module = (Module){ .source = source };
             if (package->last)
@@ -107,6 +104,7 @@ static bool visit(void *context, const char *importer, const char *name)
             return record(
                 &package->body, ATOM_PACKAGE_MODULE, NULL, source.filename, source.source, source.length);
         }
+        free(module);
         ok = false;
     }
     atom_file_module_release(NULL, &source);
@@ -198,6 +196,7 @@ bool package_create(AtomVM *vm,
         ok = modules != NULL;
     }
     size_t index = 0;
+    name_index_free(&package.sources);
     while (package.first)
     {
         Module *module = package.first;

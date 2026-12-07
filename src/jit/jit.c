@@ -125,6 +125,10 @@ void jit_free(AtomVM *vm)
 
 AtomNativeEntry jit_entry(AtomVM *vm, const Prototype *prototype, bool backedge)
 {
+    if (prototype->wide_code)
+    {
+        return NULL;
+    }
     if (!vm->jit)
     {
         vm->jit = mem_alloc(sizeof(*vm->jit));

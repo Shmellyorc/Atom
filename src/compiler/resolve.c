@@ -1,4 +1,5 @@
 #include "compiler.h"
+#include <xxhash.h>
 
 void compile_error(Compiler *compiler, Location loc, const char *message)
 {
@@ -17,9 +18,56 @@ void compile_error(Compiler *compiler, Location loc, const char *message)
     }
 }
 
+static Binding **name_slot(Binding **index, size_t capacity, const char *name)
+{
+    size_t mask = capacity - 1;
+    size_t slot = (size_t)XXH64(name, strlen(name), 0) & mask;
+    while (index[slot] && strcmp(index[slot]->name, name))
+    {
+        slot = (slot + 1) & mask;
+    }
+    return &index[slot];
+}
+
+static bool grow_name_index(Scope *scope)
+{
+    enum
+    {
+        FIRST_NAME_INDEX = 64
+    };
+    size_t old = scope->name_capacity;
+    if ((!old && scope->local_count < FIRST_NAME_INDEX / 2) || (old && scope->local_count < old / 2))
+    {
+        return true;
+    }
+    if (old > SIZE_MAX / 2)
+    {
+        return false;
+    }
+    size_t capacity = old ? old * 2 : FIRST_NAME_INDEX;
+    Binding **index = mem_array(capacity, sizeof(*index), false);
+    if (!index)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < scope->local_count; ++i)
+    {
+        Binding *binding = scope->locals[i];
+        *name_slot(index, capacity, binding->name) = binding;
+    }
+    mem_free(scope->name_index);
+    scope->name_index = index;
+    scope->name_capacity = capacity;
+    return true;
+}
+
 static Binding *lookup(Scope *scope, const char *name)
 {
-    for (unsigned i = 0; i < scope->local_count; ++i)
+    if (scope->name_index)
+    {
+        return *name_slot(scope->name_index, scope->name_capacity, name);
+    }
+    for (size_t i = 0; i < scope->local_count; ++i)
     {
         if (!strcmp(scope->locals[i]->name, name))
         {
@@ -91,42 +139,111 @@ static Binding *declare(Compiler *compiler, Scope *scope, Node *node, bool const
             return binding;
         }
     }
-    if (scope->local_count >= 254)
+    if (scope->local_count >= UINT32_MAX)
     {
-        compile_error(compiler, node->loc, "too many local bindings");
+        compile_error(compiler, node->loc, "binding count exceeds the bytecode representation");
         return NULL;
     }
     binding = mem_alloc(sizeof(*binding));
-    if (!binding)
+    if (!binding ||
+        !mem_grow((void **)&scope->locals,
+                  &scope->local_capacity,
+                  scope->local_count + 1,
+                  sizeof(*scope->locals),
+                  false) ||
+        !grow_name_index(scope))
     {
         compiler->status = ATOM_NO_MEMORY;
         return NULL;
     }
-    *binding = (Binding){ scope, node->name, scope->local_count, UINT8_MAX, constant };
+    *binding = (Binding){ scope, node->name, (unsigned)scope->local_count, UINT32_MAX, constant };
+    if (scope->name_index)
+    {
+        *name_slot(scope->name_index, scope->name_capacity, binding->name) = binding;
+    }
     scope->locals[scope->local_count++] = binding;
     return binding;
 }
 
+static uint32_t *capture_slot(Scope *scope, const Binding *binding)
+{
+    size_t mask = scope->capture_index_capacity - 1;
+    size_t slot = (size_t)XXH64(&binding, sizeof(binding), 0) & mask;
+    while (scope->capture_index[slot] && scope->captures[scope->capture_index[slot] - 1].binding != binding)
+    {
+        slot = (slot + 1) & mask;
+    }
+    return &scope->capture_index[slot];
+}
+
+static bool grow_capture_index(Scope *scope)
+{
+    enum
+    {
+        FIRST_CAPTURE_INDEX = 64
+    };
+    size_t old = scope->capture_index_capacity;
+    if ((!old && scope->capture_count < FIRST_CAPTURE_INDEX / 2) || (old && scope->capture_count < old / 2))
+    {
+        return true;
+    }
+    if (old > SIZE_MAX / 2)
+    {
+        return false;
+    }
+    size_t capacity = old ? old * 2 : FIRST_CAPTURE_INDEX;
+    uint32_t *index = mem_array(capacity, sizeof(*index), true);
+    if (!index)
+    {
+        return false;
+    }
+    memset(index, 0, capacity * sizeof(*index));
+    mem_free(scope->capture_index);
+    scope->capture_index = index;
+    scope->capture_index_capacity = capacity;
+    for (uint32_t i = 0; i < scope->capture_count; ++i)
+    {
+        *capture_slot(scope, scope->captures[i].binding) = i + 1;
+    }
+    return true;
+}
+
 static unsigned capture(Compiler *compiler, Scope *scope, Binding *binding, Location loc)
 {
-    for (unsigned i = 0; i < scope->capture_count; ++i)
+    if (scope->capture_index)
     {
-        if (scope->captured[i] == binding)
+        uint32_t found = *capture_slot(scope, binding);
+        if (found)
         {
-            return i;
+            return found - 1;
         }
     }
-    if (scope->capture_count == UINT8_MAX)
+    else
     {
-        compile_error(compiler, loc, "too many captured bindings");
+        for (unsigned i = 0; i < scope->capture_count; ++i)
+        {
+            if (scope->captures[i].binding == binding)
+            {
+                return i;
+            }
+        }
+    }
+    if (scope->capture_count == UINT32_MAX)
+    {
+        compile_error(compiler, loc, "capture count exceeds the bytecode representation");
         return 0;
     }
     bool direct = scope->parent == binding->owner;
     unsigned slot;
     if (direct)
     {
-        if (binding->cell == UINT8_MAX)
+        if (binding->cell == UINT32_MAX)
         {
+            if (scope->parent->cell_count == UINT32_MAX)
+            {
+                compile_error(compiler, loc, "closure cell count exceeds the bytecode representation");
+                return 0;
+            }
             binding->cell = scope->parent->cell_count++;
         }
         slot = binding->cell;
@@ -135,9 +252,26 @@ static unsigned capture(Compiler *compiler, Scope *scope, Binding *binding, Loca
     {
         slot = capture(compiler, scope->parent, binding, loc);
     }
+    if (compiler->status != ATOM_OK)
+    {
+        return 0;
+    }
+    if (!mem_grow((void **)&scope->captures,
+                  &scope->capture_capacity,
+                  (size_t)scope->capture_count + 1,
+                  sizeof(*scope->captures),
+                  false) ||
+        !grow_capture_index(scope))
+    {
+        compiler->status = ATOM_NO_MEMORY;
+        return 0;
+    }
     unsigned index = scope->capture_count++;
-    scope->captured[index] = binding;
-    scope->captures[index] = (Capture){ (uint8_t)slot, direct };
+    scope->captures[index] = (ResolvedCapture){ binding, { slot, direct } };
+    if (scope->capture_index)
+    {
+        *capture_slot(scope, binding) = index + 1;
+    }
     return index;
 }
 
@@ -172,7 +306,7 @@ static void access(Compiler *compiler, Scope *scope, Node *node, bool write)
     }
     if (binding->owner != scope && (!compiler->program->interactive || binding->owner->parent))
     {
-        node->capture = (uint8_t)capture(compiler, scope, binding, node->loc);
+        node->capture = capture(compiler, scope, binding, node->loc);
     }
 }
 
@@ -396,6 +530,7 @@ Scope *resolve(Compiler *compiler, Scope *parent, Node *parameters, Node *body)
     {
         param->binding = declare(compiler, scope, param, false, true);
     }
+    scope->parameter_count = (unsigned)scope->local_count;
     walk_declarations(compiler, scope, body, true);
     walk_declarations(compiler, scope, body, false);
     for (Node *param = parameters; param && compiler->status == ATOM_OK; param = param->next)

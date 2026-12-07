@@ -1,22 +1,26 @@
 import * as vscode from 'vscode';
 import { LanguageClient, LanguageClientOptions, ServerOptions } from 'vscode-languageclient/node';
 import { folderFor, runOperation } from './commands';
-import { discover } from './toolchain';
+import { registerDebugger } from './debug';
+import { discover, showInstallationProblem } from './toolchain';
 
 let client: LanguageClient | undefined;
 let pending = Promise.resolve();
 
 export function activate(context: vscode.ExtensionContext): void {
+    registerDebugger(context);
     const output = vscode.window.createOutputChannel('Atom Language Server', { log: true });
     const restart = (): Promise<void> => {
         pending = pending.catch(() => undefined).then(async () => {
-            if (client) await client.dispose();
+            if (client) {
+                await client.dispose();
+            }
             client = undefined;
             const folder = folderFor(vscode.window.activeTextEditor?.document.uri);
             const toolchain = await discover(folder);
             if (!toolchain.server) {
                 output.error(toolchain.problem ?? 'AtomLS could not be started.');
-                void vscode.window.showWarningMessage(toolchain.problem ?? 'AtomLS could not be started.');
+                void showInstallationProblem(toolchain.problem ?? 'AtomLS could not be started.');
                 return;
             }
             output.info(toolchain.serverVersion ?? toolchain.server);
@@ -47,16 +51,21 @@ export function activate(context: vscode.ExtensionContext): void {
         vscode.commands.registerCommand('atom.showToolchain', async () => {
             const toolchain = await discover(folderFor(vscode.window.activeTextEditor?.document.uri));
             output.info([toolchain.runtimeVersion, toolchain.runtime, toolchain.serverVersion,
-                toolchain.server, toolchain.problem].filter(Boolean).join('\n'));
+                toolchain.server, toolchain.debugger?.command, toolchain.problem,
+                toolchain.debuggerProblem].filter(Boolean).join('\n'));
             output.show();
         }),
         vscode.workspace.onDidGrantWorkspaceTrust(() => void restart()),
         vscode.workspace.onDidChangeConfiguration(event => {
-            if (['toolchainPath', 'languageServerPath'].some(key => event.affectsConfiguration('atom.' + key))) void restart();
+            const changed = ['toolchainPath', 'languageServerPath']
+                .some(key => event.affectsConfiguration('atom.' + key));
+            if (changed) {
+                void restart();
+            }
         })
     );
     const operations = ['run', 'runProject', 'runVM', 'runJIT', 'compile', 'build', 'publish', 'check', 'repl'] as const;
-    for (const operation of operations)
+    for (const operation of operations) {
         context.subscriptions.push(vscode.commands.registerCommand('atom.' + operation, async (uri?: vscode.Uri) => {
             try {
                 await runOperation(operation, uri);
@@ -64,7 +73,18 @@ export function activate(context: vscode.ExtensionContext): void {
                 void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
             }
         }));
-    void restart();
+    }
+    if (vscode.workspace.textDocuments.some(document => document.languageId === 'atom')) {
+        void restart();
+    } else {
+        const firstDocument = vscode.workspace.onDidOpenTextDocument(document => {
+            if (document.languageId === 'atom') {
+                firstDocument.dispose();
+                void restart();
+            }
+        });
+        context.subscriptions.push(firstDocument);
+    }
 }
 
 export async function deactivate(): Promise<void> {

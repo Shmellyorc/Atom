@@ -5,14 +5,18 @@ struct Module
     Module *next;
     const char *name;
     AtomValue exports;
-    bool file, loading;
+    bool loading;
 };
 
 static Module *find_module(const AtomVM *vm, const char *name, bool file)
 {
+    if (file)
+    {
+        return (Module *)name_index_find(&vm->file_modules, 0, NULL, name);
+    }
     for (Module *module = vm->modules; module; module = module->next)
     {
-        if (module->file == file && !strcmp(module->name, name))
+        if (!strcmp(module->name, name))
         {
             return module;
         }
@@ -32,9 +36,13 @@ static Module *attach_module(AtomVM *vm, const char *name, bool file)
     {
         return NULL;
     }
-    module->next = vm->modules;
-    module->file = file;
-    vm->modules = module;
+    if (file && !name_index_add(&vm->file_modules, 0, NULL, module->name, module))
+    {
+        return NULL;
+    }
+    Module **list = file ? &vm->file_module_list : &vm->modules;
+    module->next = *list;
+    *list = module;
     return module;
 }
 
@@ -67,13 +75,24 @@ static void release(AtomVM *vm, const AtomSource *source)
 
 static AtomStatus compile_module(AtomVM *vm, const AtomSource *source, AtomProgram **out)
 {
-    for (size_t i = 0; i < vm->native_module_count; ++i)
+    const AtomNativeModule *native = NULL;
+    if (vm->native_module_index.capacity)
     {
-        const AtomNativeModule *native = &vm->native_modules[i];
-        if (strcmp(native->name, source->filename))
+        native = name_index_find(&vm->native_module_index, 0, NULL, source->filename);
+    }
+    else
+    {
+        for (size_t i = 0; i < vm->native_module_count; ++i)
         {
-            continue;
+            if (!strcmp(vm->native_modules[i].name, source->filename))
+            {
+                native = &vm->native_modules[i];
+                break;
+            }
         }
+    }
+    if (native)
+    {
         AtomStatus status = atom_decode(vm, native->bytecode, native->bytecode_size, out);
         if (status != ATOM_OK)
         {
@@ -85,6 +104,16 @@ static AtomStatus compile_module(AtomVM *vm, const AtomSource *source, AtomProgr
             atom_program_free(*out);
             *out = NULL;
             return vm_fail(vm, ATOM_BYTECODE_ERROR, NULL, (Location){ 0 }, "incompatible native module");
+        }
+        for (size_t j = 0; j < data->count; ++j)
+        {
+            if (data->functions[j]->wide_code && native->functions[j] != atom_native_interpret)
+            {
+                atom_program_free(*out);
+                *out = NULL;
+                return vm_fail(
+                    vm, ATOM_BYTECODE_ERROR, NULL, (Location){ 0 }, "missing wide interpreter entry");
+            }
         }
         data->native_entries = native->functions;
         return ATOM_OK;
@@ -155,12 +184,17 @@ AtomStatus vm_import(AtomVM *vm, const char *importer, AtomValue name, bool file
     }
     if (status != ATOM_OK)
     {
-        Module **link = &vm->modules;
+        if (!module)
+        {
+            return status;
+        }
+        name_index_remove(&vm->file_modules, 0, NULL, module->name);
+        Module **link = &vm->file_module_list;
         while (*link && *link != module)
         {
             link = &(*link)->next;
         }
-        if (module && *link)
+        if (*link)
         {
             *link = module->next;
         }
@@ -180,16 +214,19 @@ bool vm_transfer_module(AtomVM *from, AtomVM *to, AtomValue value, bool *script,
         {
             continue;
         }
-        if (module->file)
-        {
-            *script = true;
-            return false;
-        }
         Module *matching = find_module(to, module->name, false);
         if (matching)
         {
             *out = matching->exports;
             return true;
+        }
+    }
+    for (const Module *module = from->file_module_list; module; module = module->next)
+    {
+        if (module->exports.as.object == value.as.object)
+        {
+            *script = true;
+            break;
         }
     }
     return false;

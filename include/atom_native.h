@@ -48,6 +48,8 @@ typedef struct
 ATOM_API int
 atom_native_entry_state(AtomNativeFrame *frame, AtomNativeEntryValues *values, AtomNativeBindings *bindings);
 ATOM_API int atom_native_step(AtomNativeFrame *frame, unsigned pc);
+/* Generated entry for a wide prototype, which runs to return or suspension in the VM. */
+ATOM_API int atom_native_interpret(AtomNativeFrame *frame);
 ATOM_API int atom_native_call(AtomNativeFrame *frame, unsigned pc);
 /* For a call site whose instruction plan rules out reuse of a native record result. */
 ATOM_API int atom_native_call_plain(AtomNativeFrame *frame, unsigned pc);

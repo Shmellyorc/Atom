@@ -27,6 +27,12 @@ static inline bool vm_stack_available(const AtomVM *vm)
     return vm_stack_position() >= vm->stack_limit;
 }
 
+static inline bool vm_stack_available_for(const AtomVM *vm, size_t bytes)
+{
+    uintptr_t current = vm_stack_position();
+    return vm->stack_limit && current >= vm->stack_limit && bytes <= current - vm->stack_limit;
+}
+
 void vm_prepare_stack(AtomVM *vm);
 AtomStatus vm_stack_error(AtomVM *vm);
 

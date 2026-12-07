@@ -13,12 +13,12 @@ static void imports(const AtomProgram *program, bool *needed)
         const Prototype *function = program->data->functions[i];
         for (size_t pc = 0; pc < function->length; ++pc)
         {
-            Word word = function->code[pc];
-            if (op_of(word) != OP_IMPORT)
+            Instruction instruction = instruction_at(function, pc);
+            if (instruction.op != OP_IMPORT)
             {
                 continue;
             }
-            const String *name = (const String *)function->constants[x_of(word)].as.object;
+            const String *name = (const String *)function->constants[instruction.b].as.object;
             for (size_t j = 0; j < sizeof(names) / sizeof(*names); ++j)
             {
                 if (!strcmp(name->bytes, names[j]))

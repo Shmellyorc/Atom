@@ -613,14 +613,14 @@ bool atom_visit_file_imports(const AtomProgram *program, AtomImportVisitor visit
         const Prototype *function = program->data->functions[i];
         for (size_t j = 0; j < function->length; ++j)
         {
-            Word word = function->code[j];
-            if (op_of(word) != OP_IMPORT_FILE)
+            Instruction instruction = instruction_at(function, j);
+            if (instruction.op != OP_IMPORT_FILE)
             {
                 continue;
             }
             const char *name;
             size_t length;
-            if (!atom_string_bytes(function->constants[x_of(word)], &name, &length) ||
+            if (!atom_string_bytes(function->constants[instruction.b], &name, &length) ||
                 memchr(name, 0, length) || !visitor(context, program->data->filename, name))
             {
                 return false;
@@ -712,6 +712,10 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
     for (size_t i = 0; i < program->data->count && out->status == ATOM_OK; ++i)
     {
         const Prototype *f = program->data->functions[i];
+        if (f->wide_code)
+        {
+            continue;
+        }
         uint8_t *entries = native_entry_points(f);
         if (!entries)
         {
@@ -780,11 +784,19 @@ static AtomStatus emit_program(Output *out, const AtomProgram *program, size_t i
             }
         }
         LINE(out, "    default: return next;\n    }\n}\n");
+        mem_free(entries);
     }
     LINE(out, "\n%sconst AtomNativeEntry functions_%zu[] = {\n", linkage, index);
     for (size_t i = 0; i < program->data->count; ++i)
     {
-        LINE(out, "    function_%zu_%zu,\n", index, i);
+        if (program->data->functions[i]->wide_code)
+        {
+            LINE(out, "    atom_native_interpret,\n");
+        }
+        else
+        {
+            LINE(out, "    function_%zu_%zu,\n", index, i);
+        }
     }
     LINE(out, "};\n");
     return out->status;

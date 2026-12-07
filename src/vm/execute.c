@@ -89,9 +89,9 @@ static inline Packed **ffi_result_cache(AtomVM *vm, Frame *frame, const Prototyp
     return NULL;
 }
 
-static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, Word instruction, Packed **cache)
+static AtomStatus
+call_registers(AtomVM *vm, AtomValue *regs, Op op, unsigned a, unsigned b, unsigned argc, Packed **cache)
 {
-    unsigned a = a_of(instruction), b = b_of(instruction), argc = c_of(instruction);
     if (regs[b].type == VALUE_UNSET)
     {
         return atom_error(vm, "binding has no value yet");
@@ -106,7 +106,7 @@ static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, Word instruction, 
     }
     AtomValue result;
     AtomStatus status;
-    if (op_of(instruction) == OP_CALL_METHOD && regs[a].type != ATOM_NULL)
+    if (op == OP_CALL_METHOD && regs[a].type != ATOM_NULL)
     {
         if (regs[a].type == VALUE_UNSET)
         {
@@ -131,12 +131,10 @@ static AtomStatus call_registers(AtomVM *vm, AtomValue *regs, Word instruction, 
     return status;
 }
 
-static AtomStatus get_registers(AtomVM *vm, AtomValue *registers, Word instruction)
+static AtomStatus get_registers(AtomVM *vm, AtomValue *registers, Op op, unsigned a, unsigned b, unsigned c)
 {
-    Op op = op_of(instruction);
-    unsigned a = a_of(instruction), b = b_of(instruction);
     AtomValue receiver = registers[op == OP_METHOD ? a : b];
-    AtomValue key = registers[c_of(instruction)];
+    AtomValue key = registers[c];
     if (receiver.type == VALUE_UNSET || key.type == VALUE_UNSET)
     {
         return atom_error(vm, "binding has no value yet");
@@ -150,11 +148,11 @@ static AtomStatus get_registers(AtomVM *vm, AtomValue *registers, Word instructi
     return value_get(vm, receiver, key, member, &registers[a]);
 }
 
-static AtomStatus set_registers(AtomVM *vm, AtomValue *registers, Word instruction)
+static AtomStatus set_registers(AtomVM *vm, AtomValue *registers, unsigned a, unsigned b, unsigned c)
 {
-    AtomValue receiver = registers[a_of(instruction)];
-    AtomValue key = registers[b_of(instruction)];
-    AtomValue value = registers[c_of(instruction)];
+    AtomValue receiver = registers[a];
+    AtomValue key = registers[b];
+    AtomValue value = registers[c];
     if (receiver.type == VALUE_UNSET || key.type == VALUE_UNSET || value.type == VALUE_UNSET)
     {
         return atom_error(vm, "binding has no value yet");
@@ -185,15 +183,15 @@ static AtomStatus read_builtin(AtomVM *vm, const Frame *frame, AtomValue key, At
     return ATOM_OK;
 }
 
-static inline AtomStatus advance_iterator(AtomVM *vm, Frame *frame, Word word, bool indexed, bool single_step)
+static inline AtomStatus advance_iterator(
+    AtomVM *vm, Frame *frame, unsigned result, unsigned slot, unsigned output, bool indexed, bool single_step)
 {
     if (!frame->iterators)
     {
         return atom_error(vm, "uninitialized iterator");
     }
-    Iterator *iterator = &frame->iterators[b_of(word)];
+    Iterator *iterator = &frame->iterators[slot];
     AtomValue *regs = frame->regs;
-    unsigned output = c_of(word);
     AtomValue item;
     AtomValue *key = indexed ? &regs[output] : NULL;
     AtomValue *value = indexed ? &regs[output + 1] : &item;
@@ -223,507 +221,65 @@ static inline AtomStatus advance_iterator(AtomVM *vm, Frame *frame, Word word, b
     {
         regs[output] = item;
     }
-    regs[a_of(word)] = (AtomValue){ .type = ATOM_BOOL, .as.boolean = more };
+    regs[result] = (AtomValue){ .type = ATOM_BOOL, .as.boolean = more };
     return status;
 }
 
-static AtomStatus dispatch(AtomVM *vm, Frame *frame, AtomValue *out, bool once)
-{
-    const Prototype *proto = frame->function->prototype;
-    AtomValue *r = frame->regs;
-    AtomStatus status;
-    Word word;
-    // Keep the next instruction local while publishing frame state for diagnostics and suspension.
-    size_t pc = frame->pc;
-    Op op;
-    // Decode each operand in its handler, where unused fields can be skipped.
+#define VM_WORD Word
+#define VM_FETCH(proto, pc) ((proto)->code[pc])
+#define VM_OPCODE(word) op_of(word)
 #define A a_of(word)
 #define B b_of(word)
 #define C c_of(word)
 #define X x_of(word)
+#define VM_WIDE false
+#define VM_STEP_PARAMETER
 
-#define FETCH_OP() \
-    do \
-    { \
-        if (pc >= proto->length) \
-        { \
-            goto ended; \
-        } \
-        status = tick(vm, frame, pc); \
-        if (status != ATOM_OK) \
-        { \
-            return status; \
-        } \
-        word = proto->code[pc++]; \
-        op = op_of(word); \
-    } while (0)
+#define VM_DISPATCH dispatch_compact
+#define VM_ONCE false
+#include "dispatch.inc"
+#undef VM_ONCE
+#undef VM_DISPATCH
 
-#define REQUIRE(index) \
-    do \
-    { \
-        if (r[index].type == VALUE_UNSET) \
-        { \
-            goto unbound; \
-        } \
-    } while (0)
+#define VM_DISPATCH dispatch_compact_step
+#define VM_ONCE true
+#include "dispatch.inc"
+#undef VM_ONCE
+#undef VM_DISPATCH
 
-#ifdef ATOM_COMPUTED_GOTO
-#define ADDRESS(name) [OP_##name] = &&handle_##name,
-    __extension__ static const void *const targets[OP_COUNT] = { OPERATIONS(ADDRESS) };
-#undef ADDRESS
-#define VM_CASE(name) handle_##name:
-    // Separate dispatch sites give the branch predictor the preceding opcode.
-    // The distinct compiler operands prevent tail merging and emit no machine code.
-#define DISPATCH_OP() \
-    do \
-    { \
-        FETCH_OP(); \
-        if ((unsigned)op >= OP_COUNT) \
-        { \
-            goto invalid; \
-        } \
-        __asm__ __volatile__("" : : "i" (__LINE__)); \
-        __extension__ ({ goto *targets[op]; }); \
-    } while (0)
-#else
-#define VM_CASE(name) case OP_##name:
-#define DISPATCH_OP() goto next_op
-#endif
-
-#define VM_NEXT() \
-    do \
-    { \
-        if (status != ATOM_OK) \
-        { \
-            goto failed; \
-        } \
-        if (once) \
-        { \
-            return ATOM_OK; \
-        } \
-        DISPATCH_OP(); \
-    } while (0)
-
-next_op:
-#ifdef ATOM_COMPUTED_GOTO
-    DISPATCH_OP();
-#else
-    FETCH_OP();
-    switch (op)
-    {
-#endif
-VM_CASE(NULL)
-    r[A] = atom_null();
-    VM_NEXT();
-VM_CASE(LOAD)
-    r[A] = proto->constants[X];
-    VM_NEXT();
-VM_CASE(MOVE)
-    r[A] = r[B];
-    VM_NEXT();
-VM_CASE(READ)
-    status = read_value(vm, r[B], &r[A]);
-#ifdef ATOM_TEST_FUSION
-    if (!once && status == ATOM_OK && proto->instruction_plan &&
-        (proto->instruction_plan[pc - 1] & PLAN_TEST_READ_PAIR))
-    {
-        // Exercise the experimental pair even when production dispatch has fusion disabled.
-        atom_test_fused_read(vm, frame, pc);
-        FETCH_OP();
-        status = read_value(vm, r[B], &r[A]);
-    }
-#endif
-    VM_NEXT();
-VM_CASE(LOCAL_GET)
-    status = read_value(vm, frame->cells[B].value, &r[A]);
-    VM_NEXT();
-VM_CASE(LOCAL_SET)
-    REQUIRE(B);
-    frame->cells[A].value = r[B];
-    VM_NEXT();
-VM_CASE(UP_GET)
-    status = read_value(vm, frame->function->captures[B]->value, &r[A]);
-    VM_NEXT();
-VM_CASE(UP_SET)
-    REQUIRE(B);
-    frame->function->captures[A]->value = r[B];
-    VM_NEXT();
-VM_CASE(BUILTIN)
-    status = read_builtin(vm, frame, proto->constants[X], &r[A]);
-    VM_NEXT();
-VM_CASE(SESSION_STORE)
-VM_CASE(SESSION_CONST)
-{
-    REQUIRE(A);
-    AtomValue key = proto->constants[X], ignored;
-    if (table_lookup(vm->interactive_constants, key, &ignored))
-    {
-        status = atom_error(vm, "interactive constant cannot be reassigned");
-        VM_NEXT();
-    }
-    status = table_store(vm, vm->interactive, key, r[A]);
-    if (status == ATOM_OK && op == OP_SESSION_CONST)
-    {
-        status = table_store(vm, vm->interactive_constants, key, atom_bool(true));
-    }
-    VM_NEXT();
-}
-VM_CASE(CLOSURE)
-    status = vm_closure(frame, X, &r[A]);
-    VM_NEXT();
-VM_CASE(CALL)
-VM_CASE(CALL_METHOD)
-    status = call_registers(vm, r, word, ffi_result_cache(vm, frame, proto, pc - 1));
-    VM_NEXT();
-VM_CASE(CALL_LIST)
-    REQUIRE(B);
-    REQUIRE(C);
-    if (r[C].type != ATOM_ARRAY)
-    {
-        status = atom_error(vm, "expected an argument array");
-    }
-    else
-    {
-        Table *args = (Table *)r[C].as.object;
-        AtomValue result;
-        status = vm_execute(vm, r[B], args->length, args->items, &result);
-        if (status == ATOM_OK)
-        {
-            r[A] = result;
-        }
-    }
-    VM_NEXT();
-VM_CASE(RETURN)
-    REQUIRE(A);
-    *out = r[A];
-    frame->done = true;
-    return ATOM_OK;
-VM_CASE(RETURN_MODULE)
-    *out = frame->exports;
-    frame->done = true;
-    return ATOM_OK;
-VM_CASE(JUMP)
-    pc = frame->pc = X;
-#ifdef ATOM_WITH_JIT
-    if (!once && vm->config.jit && X <= frame->current)
-    {
-        AtomNativeEntry entry = jit_entry(vm, proto, true);
-        if (entry)
-        {
-            frame->native = entry;
-            frame->jit = true;
-            return vm_native_entry(vm, frame, entry, true, out);
-        }
-    }
-#endif
-    VM_NEXT();
-VM_CASE(JFALSE)
-    REQUIRE(A);
-    if (!value_truth(r[A]))
-    {
-        pc = frame->pc = X;
-    }
-    VM_NEXT();
-VM_CASE(JTRUE)
-    REQUIRE(A);
-    if (value_truth(r[A]))
-    {
-        pc = frame->pc = X;
-    }
-    VM_NEXT();
-VM_CASE(JNULL)
-    REQUIRE(A);
-    if (r[A].type == ATOM_NULL)
-    {
-        pc = frame->pc = X;
-    }
-    VM_NEXT();
-VM_CASE(JSET)
-    if (r[A].type != VALUE_UNSET)
-    {
-        pc = frame->pc = X;
-    }
-    VM_NEXT();
-#define ARITHMETIC(name, checked, symbol) \
-        VM_CASE(name) { \
-            int64_t result; \
-            if (r[B].type == ATOM_INT && r[C].type == ATOM_INT && \
-                checked(r[B].as.integer, r[C].as.integer, &result)) { \
-                r[A] = (AtomValue){.type = ATOM_INT, .as.integer = result}; \
-                VM_NEXT(); \
-            } \
-            if (r[B].type == ATOM_FLOAT && r[C].type == ATOM_FLOAT) { \
-                r[A] = (AtomValue){.type = ATOM_FLOAT, .as.real = r[B].as.real symbol r[C].as.real}; \
-                VM_NEXT(); \
-            } \
-            goto generic_binary; \
-        }
-    ARITHMETIC(ADD, atom_add_i64, +)
-    ARITHMETIC(SUB, atom_sub_i64, -)
-ARITHMETIC(MUL, atom_mul_i64, *)
-#undef ARITHMETIC
-VM_CASE(MOD)
-{
-    int64_t result;
-    if (r[B].type == ATOM_INT && r[C].type == ATOM_INT &&
-        atom_mod_i64(r[B].as.integer, r[C].as.integer, &result))
-    {
-        r[A] = (AtomValue){ .type = ATOM_INT, .as.integer = result };
-        VM_NEXT();
-    }
-    goto generic_binary;
-}
-#define COMPARE(name, symbol) \
-    VM_CASE(name) \
-    if (r[B].type == ATOM_INT && r[C].type == ATOM_INT) \
-    { \
-        r[A] = (AtomValue){ .type = ATOM_BOOL, .as.boolean = r[B].as.integer symbol r[C].as.integer }; \
-        VM_NEXT(); \
-    } \
-    goto generic_binary;
-    COMPARE(EQ, ==)
-    COMPARE(NE, !=)
-    COMPARE(LT, <)
-    COMPARE(LE, <=)
-    COMPARE(GT, >)
-    COMPARE(GE, >=)
-#undef COMPARE
-#define BITWISE(name, symbol) \
-    VM_CASE(name) \
-    if (r[B].type == ATOM_INT && r[C].type == ATOM_INT) \
-    { \
-        r[A] = (AtomValue){ .type = ATOM_INT, .as.integer = r[B].as.integer symbol r[C].as.integer }; \
-        VM_NEXT(); \
-    } \
-    goto generic_binary;
-    BITWISE(BAND, &)
-    BITWISE(BOR, |)
-BITWISE(BXOR, ^)
-#undef BITWISE
-VM_CASE(DIV)
-VM_CASE(POW)
-    goto generic_binary;
-VM_CASE(SHL)
-    if (r[B].type == ATOM_INT && r[C].type == ATOM_INT && (uint64_t)r[C].as.integer < 64)
-    {
-        int64_t result = atom_signed_bits((uint64_t)r[B].as.integer << r[C].as.integer);
-        r[A] = (AtomValue){ .type = ATOM_INT, .as.integer = result };
-        VM_NEXT();
-    }
-    goto generic_binary;
-VM_CASE(SHR)
-    if (r[B].type == ATOM_INT && r[C].type == ATOM_INT && (uint64_t)r[C].as.integer < 64)
-    {
-        int64_t result = atom_shift_right_i64(r[B].as.integer, (unsigned)r[C].as.integer);
-        r[A] = (AtomValue){ .type = ATOM_INT, .as.integer = result };
-        VM_NEXT();
-    }
-generic_binary:
-    REQUIRE(B);
-    REQUIRE(C);
-    status = bytecode_binary(vm, op, r[B], r[C], &r[A]);
-    VM_NEXT();
-VM_CASE(NEG)
-VM_CASE(POS)
-VM_CASE(NOT)
-VM_CASE(BNOT)
-    REQUIRE(B);
-    status = bytecode_unary(vm, op, r[B], &r[A]);
-    VM_NEXT();
-VM_CASE(ARRAY)
-    status = table_new(ATOM_ARRAY, &r[A]);
-    VM_NEXT();
-VM_CASE(ARRAY_RESERVE)
-    if (pc == proto->array_pair_reserve)
-    {
-        Table *pair = vm_reuse_array_pair(vm, frame);
-        if (pair)
-        {
-            r[A] = value_object(ATOM_ARRAY, pair);
-            VM_NEXT();
-        }
-    }
-    status = table_array_reserve(X, &r[A]);
-    VM_NEXT();
-VM_CASE(DICT)
-    status = X || (proto->instruction_plan && (proto->instruction_plan[pc - 1] & PLAN_SMALL_DICT))
-                 ? table_small_dict(&r[A])
-                 : table_new(ATOM_DICT, &r[A]);
-    VM_NEXT();
-VM_CASE(TABLE)
-    status = table_new(ATOM_TABLE, &r[A]);
-    VM_NEXT();
-VM_CASE(APPEND)
-    REQUIRE(A);
-    REQUIRE(B);
-    status = value_add(vm, r[A], r[B]);
-    VM_NEXT();
-VM_CASE(SPREAD)
-    REQUIRE(A);
-    REQUIRE(B);
-    status = vm_spread(vm, r[A], r[B]);
-    VM_NEXT();
-VM_CASE(GET)
-    if (r[B].type == ATOM_ARRAY && r[C].type == ATOM_INT)
-    {
-        const Table *array = (const Table *)r[B].as.object;
-        uint64_t index = (uint64_t)r[C].as.integer;
-        if (index < array->length)
-        {
-            r[A] = array->items[index];
-            VM_NEXT();
-        }
-    }
-    status = get_registers(vm, r, word);
-    VM_NEXT();
-VM_CASE(MEMBER)
-VM_CASE(METHOD)
-    status = get_registers(vm, r, word);
-    VM_NEXT();
-VM_CASE(MEMBER_CHAIN)
-VM_CASE(MEMBER_TARGET)
-VM_CASE(TARGET_GET)
-VM_CASE(TARGET_SET)
-    status = vm_field_access(vm, frame, word);
-    VM_NEXT();
-VM_CASE(RECORD_ADD)
-VM_CASE(RECORD_SUB)
-VM_CASE(RECORD_MUL)
-    REQUIRE(A);
-    status = vm_record_update(vm, r[A], proto->constants + X, op);
-    VM_NEXT();
-VM_CASE(SET)
-    status = set_registers(vm, r, word);
-    VM_NEXT();
-VM_CASE(RANGE)
-    REQUIRE(B);
-    REQUIRE(C);
-    status = make_range(vm, r[B], r[C], &r[A]);
-    VM_NEXT();
-VM_CASE(REST)
-    REQUIRE(B);
-    status = vm_rest(vm, r[B], C, &r[A]);
-    VM_NEXT();
-VM_CASE(ITER)
-    REQUIRE(B);
-    if (!frame->iterators)
-    {
-        frame->iterators = mem_alloc(proto->iterators * sizeof(*frame->iterators));
-    }
-    if (!frame->iterators)
-    {
-        status = ATOM_NO_MEMORY;
-    }
-    else
-    {
-        status = iterator_begin(vm, r[B], &frame->iterators[A]);
-    }
-    VM_NEXT();
-VM_CASE(NEXT)
-    status = advance_iterator(vm, frame, word, true, once);
-    VM_NEXT();
-VM_CASE(NEXT_VALUE)
-    status = advance_iterator(vm, frame, word, false, once);
-    VM_NEXT();
-VM_CASE(SUM_F64)
-    if (frame->iterators)
-    {
-        vm_sum_f64(vm, &frame->iterators[B], &r[A], &r[C]);
-    }
-    VM_NEXT();
-VM_CASE(RECORD_BATCH)
-    status = vm_record_batch(vm, frame, A, B, C);
-    VM_NEXT();
-VM_CASE(TEXT)
-    REQUIRE(B);
-    status = plain_text(r[B], &r[A]);
-    VM_NEXT();
-VM_CASE(JOIN)
-    REQUIRE(B);
-    status = vm_join(vm, r[B], &r[A]);
-    VM_NEXT();
-VM_CASE(IMPORT)
-VM_CASE(IMPORT_FILE)
-    status =
-        vm_import(vm, frame->function->program->filename, proto->constants[X], op == OP_IMPORT_FILE, &r[A]);
-    VM_NEXT();
-VM_CASE(EXPORT)
-    REQUIRE(A);
-    status = table_store(vm, frame->exports, proto->constants[X], r[A]);
-    VM_NEXT();
-VM_CASE(TRY)
-    if (frame->handler_count == frame->handler_capacity)
-    {
-        size_t next = frame->handler_capacity * 2;
-        uint32_t *data = mem_atomic(next * sizeof(*data));
-        if (!data)
-        {
-            status = ATOM_NO_MEMORY;
-            VM_NEXT();
-        }
-        memcpy(data, frame->handlers, frame->handler_count * sizeof(*data));
-        frame->handlers = data;
-        frame->handler_capacity = next;
-    }
-    frame->handlers[frame->handler_count++] = X | (A << 16);
-    VM_NEXT();
-VM_CASE(END_TRY)
-    if (!frame->handler_count)
-    {
-        return vm_fail(vm, ATOM_BYTECODE_ERROR, NULL, (Location){ 0 }, "invalid handler stack");
-    }
-    --frame->handler_count;
-    VM_NEXT();
-VM_CASE(CATCH)
-    if (!frame->has_pending)
-    {
-        return vm_fail(vm, ATOM_BYTECODE_ERROR, NULL, (Location){ 0 }, "no pending exception");
-    }
-    r[A] = frame->pending;
-    frame->pending = atom_null();
-    frame->has_pending = false;
-    VM_NEXT();
-VM_CASE(THROW)
-    REQUIRE(A);
-    status = vm_raise(vm, r[A]);
-    VM_NEXT();
-VM_CASE(RETHROW)
-    REQUIRE(A);
-    status = r[A].type == VALUE_CANCELLED ? ATOM_CANCELLED : vm_raise(vm, r[A]);
-    VM_NEXT();
-VM_CASE(YIELD)
-    REQUIRE(A);
-    status = coroutine_suspend(vm, frame, r[A]);
-    VM_NEXT();
-#ifndef ATOM_COMPUTED_GOTO
-default:
-    goto invalid;
-}
-#endif
-unbound: status = atom_error(vm, "binding has no value yet");
-failed: if (status == ATOM_SUSPENDED)
-{
-    return status;
-}
-status = vm_accept_error(vm, frame, status);
-if (status != ATOM_OK || once)
-{
-    return status;
-}
-pc = frame->pc;
-goto next_op;
-invalid: return vm_fail(vm, ATOM_BYTECODE_ERROR, NULL, (Location){ 0 }, "invalid instruction");
-ended: return vm_fail(vm, ATOM_BYTECODE_ERROR, NULL, (Location){ 0 }, "function ended without returning");
-#undef VM_NEXT
-#undef DISPATCH_OP
-#undef VM_CASE
-#undef REQUIRE
+#undef VM_STEP_PARAMETER
+#undef VM_WIDE
 #undef X
 #undef C
 #undef B
 #undef A
-#undef FETCH_OP
-}
+#undef VM_OPCODE
+#undef VM_FETCH
+#undef VM_WORD
+
+#define VM_WORD Instruction
+#define VM_FETCH(proto, pc) ((proto)->wide_code[pc])
+#define VM_OPCODE(word) (word).op
+#define A (word.a)
+#define B (word.b)
+#define C (word.c)
+#define X B
+#define VM_WIDE true
+#define VM_STEP_PARAMETER , bool once
+#define VM_ONCE once
+#define VM_DISPATCH dispatch_wide
+#include "dispatch.inc"
+#undef VM_DISPATCH
+#undef VM_ONCE
+#undef VM_STEP_PARAMETER
+#undef VM_WIDE
+#undef X
+#undef C
+#undef B
+#undef A
+#undef VM_OPCODE
+#undef VM_FETCH
+#undef VM_WORD
 
 AtomStatus vm_accept_error(AtomVM *vm, Frame *frame, AtomStatus status)
 {
@@ -732,14 +288,14 @@ AtomStatus vm_accept_error(AtomVM *vm, Frame *frame, AtomStatus status)
     {
         while (frame->handler_count)
         {
-            uint32_t handler = frame->handlers[--frame->handler_count];
-            if (!(handler >> 16))
+            FrameHandler handler = frame->handlers[--frame->handler_count];
+            if (!handler.cancellation)
             {
                 continue;
             }
             frame->pending = (AtomValue){ .type = VALUE_CANCELLED };
             frame->has_pending = true;
-            frame->pc = handler & UINT16_MAX;
+            frame->pc = handler.target;
             return ATOM_OK;
         }
         return status;
@@ -761,7 +317,7 @@ AtomStatus vm_accept_error(AtomVM *vm, Frame *frame, AtomStatus status)
         }
         frame->has_pending = true;
         vm_clear(vm);
-        frame->pc = frame->handlers[--frame->handler_count] & UINT16_MAX;
+        frame->pc = frame->handlers[--frame->handler_count].target;
         return ATOM_OK;
     }
     if (vm->diagnostic.status == ATOM_OK)
@@ -788,7 +344,7 @@ AtomStatus vm_native_entry(AtomVM *vm, Frame *frame, AtomNativeEntry entry, bool
         .iterators = &frame->iterators,
         .accounting = vm->profile.enabled || vm->config.instruction_limit != 0,
     };
-    if (vm->profile.enabled)
+    if (vm->profile.enabled && entry != atom_native_interpret)
     {
         ++vm->profile.native_entries;
         if (jit)
@@ -814,7 +370,30 @@ AtomStatus vm_native_entry(AtomVM *vm, Frame *frame, AtomNativeEntry entry, bool
 
 AtomStatus vm_dispatch(AtomVM *vm, Frame *frame, AtomValue *out)
 {
-    return dispatch(vm, frame, out, false);
+    bool wide = frame->function->prototype->wide_code != NULL;
+    if (vm->debug_step)
+    {
+        AtomStatus status = ATOM_OK;
+        while (status == ATOM_OK && !frame->done)
+        {
+            if (frame->pc < frame->function->prototype->length && !vm->debug_step(vm->debug_context, frame))
+            {
+                return ATOM_INTERRUPTED;
+            }
+            status = wide ? dispatch_wide(vm, frame, out, true) : dispatch_compact_step(vm, frame, out);
+        }
+        return status;
+    }
+    return wide ? dispatch_wide(vm, frame, out, false) : dispatch_compact(vm, frame, out);
+}
+
+int atom_native_interpret(AtomNativeFrame *native)
+{
+    if (!native->frame->function->prototype->wide_code)
+    {
+        return -1 - (int)ATOM_BYTECODE_ERROR;
+    }
+    return -1 - (int)vm_dispatch(native->vm, native->frame, native->result);
 }
 
 int atom_native_step(AtomNativeFrame *native, unsigned pc)
@@ -824,7 +403,7 @@ int atom_native_step(AtomNativeFrame *native, unsigned pc)
         ++native->vm->profile.runtime_steps;
     }
     native->frame->pc = pc;
-    AtomStatus status = dispatch(native->vm, native->frame, native->result, true);
+    AtomStatus status = dispatch_compact_step(native->vm, native->frame, native->result);
     native->accounting = native->vm->profile.enabled || native->vm->config.instruction_limit != 0;
     if (status != ATOM_OK || native->frame->done)
     {
@@ -852,7 +431,7 @@ static inline int native_call_step(AtomNativeFrame *native, unsigned pc, bool re
     if (!reuse || op_of(word) != OP_CALL || !reuse_array_pair_at(proto, pc) ||
         !vm_array_pair_leaf(vm, frame, frame->regs + b_of(word), c_of(word), frame->regs + a_of(word)))
     {
-        status = call_registers(vm, frame->regs, word, cache);
+        status = call_registers(vm, frame->regs, op_of(word), a_of(word), b_of(word), c_of(word), cache);
     }
     native->accounting = vm->profile.enabled || vm->config.instruction_limit != 0;
     if (status == ATOM_SUSPENDED)
@@ -895,16 +474,18 @@ int atom_native_access(AtomNativeFrame *native, unsigned pc)
     switch (op_of(instruction))
     {
     case OP_SET:
-        status = set_registers(vm, frame->regs, instruction);
+        status = set_registers(vm, frame->regs, a_of(instruction), b_of(instruction), c_of(instruction));
         break;
     case OP_MEMBER_CHAIN:
     case OP_MEMBER_TARGET:
     case OP_TARGET_GET:
     case OP_TARGET_SET:
-        status = vm_field_access(vm, frame, instruction);
+        status = vm_field_access(
+            vm, frame, op_of(instruction), a_of(instruction), b_of(instruction), c_of(instruction));
         break;
     default:
-        status = get_registers(vm, frame->regs, instruction);
+        status = get_registers(
+            vm, frame->regs, op_of(instruction), a_of(instruction), b_of(instruction), c_of(instruction));
         break;
     }
 
@@ -1014,7 +595,7 @@ int atom_native_dict_access(AtomNativeFrame *native, unsigned pc, size_t *ordina
     }
     else if (!table_update_text_entry(dictionary, key, *ordinal, frame->regs[c]))
     {
-        status = set_registers(vm, frame->regs, word);
+        status = set_registers(vm, frame->regs, a_of(word), b_of(word), c_of(word));
         if (status != ATOM_OK)
         {
             status = vm_accept_error(vm, frame, status);
@@ -1047,7 +628,7 @@ int atom_native_member_ordinal(AtomNativeFrame *native, unsigned pc, size_t *ord
             return (int)frame->pc;
         }
     }
-    status = get_registers(vm, frame->regs, word);
+    status = get_registers(vm, frame->regs, op_of(word), a_of(word), b_of(word), c_of(word));
     if (status != ATOM_OK)
     {
         status = vm_accept_error(vm, frame, status);
@@ -1069,7 +650,7 @@ int atom_native_iterate(AtomNativeFrame *native, unsigned pc)
         return -1 - (int)status;
     }
     Word word = frame->function->prototype->code[pc];
-    status = advance_iterator(vm, frame, word, op_of(word) == OP_NEXT, false);
+    status = advance_iterator(vm, frame, a_of(word), b_of(word), c_of(word), op_of(word) == OP_NEXT, false);
     if (status != ATOM_OK)
     {
         status = vm_accept_error(vm, frame, status);

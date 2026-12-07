@@ -7,7 +7,13 @@
 
 static AtomStatus closure(const ProgramData *program, const Prototype *proto, AtomValue *out)
 {
-    Function *fun = mem_alloc(sizeof(*fun) + proto->capture_count * sizeof(*fun->captures));
+    size_t count = proto->capture_count;
+    Function *fun;
+    if (count > (SIZE_MAX - sizeof(*fun)) / sizeof(*fun->captures))
+    {
+        return ATOM_NO_MEMORY;
+    }
+    fun = mem_alloc(sizeof(*fun) + count * sizeof(*fun->captures));
     if (!fun)
     {
         return ATOM_NO_MEMORY;
@@ -153,7 +159,12 @@ static AtomStatus run_frame(AtomVM *vm,
     AtomValue *regs = small;
     if (suspendable)
     {
-        SuspendedFrame *saved = mem_alloc(sizeof(*saved) + proto->registers * sizeof(*regs));
+        size_t count = proto->registers;
+        if (count > (SIZE_MAX - sizeof(SuspendedFrame)) / sizeof(*regs))
+        {
+            return ATOM_NO_MEMORY;
+        }
+        SuspendedFrame *saved = mem_alloc(sizeof(*saved) + count * sizeof(*regs));
         if (!saved)
         {
             return ATOM_NO_MEMORY;
@@ -163,13 +174,13 @@ static AtomStatus run_frame(AtomVM *vm,
     }
     else if (proto->registers > INLINE_REGISTERS)
     {
-        regs = mem_alloc(proto->registers * sizeof(*regs));
+        regs = mem_array(proto->registers, sizeof(*regs), false);
         if (!regs)
         {
             return ATOM_NO_MEMORY;
         }
     }
-    Cell *cells = proto->cells ? mem_alloc(proto->cells * sizeof(*cells)) : NULL;
+    Cell *cells = proto->cells ? mem_array(proto->cells, sizeof(*cells), false) : NULL;
     if (proto->cells && !cells)
     {
         return ATOM_NO_MEMORY;
@@ -205,7 +216,7 @@ static AtomStatus run_frame(AtomVM *vm,
         }
         for (unsigned i = 0; i < proto->parameters; ++i)
         {
-            if (proto->parameter_cells[i] != UINT8_MAX)
+            if (proto->parameter_cells[i] != UINT32_MAX)
             {
                 cells[proto->parameter_cells[i]].value = regs[i];
             }

@@ -11,13 +11,12 @@ static AtomStatus member_chain(AtomVM *vm, AtomValue base, const AtomValue *keys
     return status == ATOM_OK ? value_get(vm, receiver, keys[1], true, out) : status;
 }
 
-AtomStatus vm_field_access(AtomVM *vm, Frame *frame, Word word)
+AtomStatus vm_field_access(AtomVM *vm, Frame *frame, Op op, unsigned a, unsigned b, unsigned c)
 {
     AtomValue *regs = frame->regs;
-    AtomValue *result = &regs[a_of(word)];
-    const AtomValue *base = &regs[b_of(word)];
-    const AtomValue *key = &regs[c_of(word)];
-    Op op = op_of(word);
+    AtomValue *result = &regs[a];
+    const AtomValue *base = &regs[b];
+    const AtomValue *key = &regs[c];
     if (base->type == VALUE_UNSET || key->type == VALUE_UNSET ||
         (op == OP_TARGET_SET && result->type == VALUE_UNSET))
     {

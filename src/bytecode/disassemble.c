@@ -16,8 +16,13 @@ AtomStatus atom_disassemble(const AtomProgram *program, AtomWrite write, void *c
     for (size_t i = 0; i < data->count; ++i)
     {
         const Prototype *f = data->functions[i];
-        if (!buf_format(
-                &line, "\n%zu %s (%u registers, %u captures)\n", i, f->name, f->registers, f->capture_count))
+        if (!buf_format(&line,
+                        "\n%zu %s (%u registers, %u captures%s)\n",
+                        i,
+                        f->name,
+                        f->registers,
+                        f->capture_count,
+                        f->wide_code ? ", wide bytecode" : ""))
         {
             return ATOM_NO_MEMORY;
         }
@@ -28,15 +33,13 @@ AtomStatus atom_disassemble(const AtomProgram *program, AtomWrite write, void *c
         for (size_t j = 0; j < f->length; ++j)
         {
             Location loc = f->locations[j];
-            Word w = f->code[j];
-            Op op = op_of(w);
+            Instruction instruction = instruction_at(f, j);
+            Op op = instruction.op;
             line.length = 0;
-            bool wide = op == OP_LOAD || op == OP_CLOSURE || op == OP_BUILTIN || op == OP_ARRAY_RESERVE ||
-                        (op >= OP_JUMP && op <= OP_JSET) || (op >= OP_IMPORT && op <= OP_TRY) ||
-                        (op >= OP_RECORD_ADD && op <= OP_RECORD_MUL);
-            if (!buf_format(&line, "%5zu  %4u:%-3u  %-14s %3u ", j, loc.line, loc.column, names[op], a_of(w)) ||
-                !(wide ? buf_format(&line, "%5u\n", x_of(w))
-                       : buf_format(&line, "%3u %3u\n", b_of(w), c_of(w))))
+            if (!buf_format(
+                    &line, "%5zu  %4u:%-3u  %-14s %3u ", j, loc.line, loc.column, names[op], instruction.a) ||
+                !(uses_abx(op) ? buf_format(&line, "%5u\n", instruction.b)
+                               : buf_format(&line, "%3u %3u\n", instruction.b, instruction.c)))
             {
                 return ATOM_NO_MEMORY;
             }

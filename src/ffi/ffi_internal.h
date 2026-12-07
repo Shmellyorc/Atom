@@ -44,6 +44,7 @@ typedef struct
     Library *library;
     void (*address)(void);
     NativeType result;
+    size_t stack_bytes;
     bool flat_record_result;
     NativeType args[];
 } NativeBinding;
@@ -65,6 +66,7 @@ void native_callback_release(NativeCallback *callback);
 AtomStatus ffi_module(AtomVM *vm);
 AtomStatus native_extension_init(AtomVM *vm, Library *library, void *address);
 AtomStatus native_type(AtomVM *vm, AtomValue spec, bool result, NativeType *out);
+bool ffi_stack_bytes(const ffi_cif *cif, size_t *out);
 AtomStatus ffi_record_call(AtomVM *vm,
                            AtomNative native,
                            void *ctx,

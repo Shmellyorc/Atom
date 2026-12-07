@@ -10,6 +10,7 @@ typedef enum
     N_NAME,
     N_UNARY,
     N_BINARY,
+    N_CHAIN,
     N_CALL,
     N_INDEX,
     N_MEMBER,
@@ -55,7 +56,7 @@ struct Node
     struct Binding *binding;
     struct Scope *scope;
     bool flag;
-    uint8_t capture;
+    uint32_t capture;
 };
 
 typedef struct

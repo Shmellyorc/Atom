@@ -1,4 +1,5 @@
 #include "ffi_internal.h"
+#include "vm/stack.h"
 
 struct NativeCallback
 {
@@ -139,6 +140,11 @@ static void callback_dispatch(ffi_cif *cif, void *result, void **args, void *dat
         return;
     }
     AtomVM *vm = active->vm;
+    if (!vm_stack_available(vm))
+    {
+        active->status = vm_stack_error(vm);
+        return;
+    }
     size_t count = cif->nargs;
 #if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
     enum
@@ -149,7 +155,7 @@ static void callback_dispatch(ffi_cif *cif, void *result, void **args, void *dat
     size_t inline_count = count && count <= INLINE_FFI_ARGS ? count : 1;
 #endif
     AtomValue small[inline_count];
-    AtomValue *argv = count <= INLINE_FFI_ARGS ? small : mem_alloc(count * sizeof(*argv));
+    AtomValue *argv = count <= INLINE_FFI_ARGS ? small : mem_array(count, sizeof(*argv), false);
     if (!argv)
     {
         active->status = ATOM_NO_MEMORY;
@@ -183,12 +189,17 @@ AtomStatus native_callback(AtomVM *vm, void *ctx, size_t argc, const AtomValue *
     }
     Table *arguments = (Table *)argv[1].as.object;
     size_t count = arguments->length;
-    if (count > 254)
+    if (count > UINT_MAX)
     {
-        return atom_error(vm, "callback signature has too many parameters");
+        return atom_error(vm, "callback parameter count exceeds the libffi representation");
     }
-    NativeCallback *callback = mem_alloc(sizeof(*callback) + count * sizeof(*callback->args));
-    ffi_type **types = count ? mem_alloc(count * sizeof(*types)) : NULL;
+    NativeCallback *callback;
+    if (count > (SIZE_MAX - sizeof(*callback)) / sizeof(*callback->args))
+    {
+        return ATOM_NO_MEMORY;
+    }
+    callback = mem_alloc(sizeof(*callback) + count * sizeof(*callback->args));
+    ffi_type **types = count ? mem_array(count, sizeof(*types), false) : NULL;
     if (!callback || (count && !types))
     {
         return ATOM_NO_MEMORY;
@@ -220,6 +231,12 @@ AtomStatus native_callback(AtomVM *vm, void *ctx, size_t argc, const AtomValue *
     if (ffi_prep_cif(&callback->cif, FFI_DEFAULT_ABI, (unsigned)count, callback->result.abi, types) != FFI_OK)
     {
         return atom_error(vm, "libffi rejected the callback signature");
+    }
+    size_t stack_bytes;
+    if (!ffi_stack_bytes(&callback->cif, &stack_bytes) ||
+        (stack_bytes > 512 && !vm_stack_available_for(vm, stack_bytes)))
+    {
+        return vm_stack_error(vm);
     }
     void *code;
     callback->closure = ffi_closure_alloc(sizeof(ffi_closure), &code);

@@ -9,8 +9,8 @@ import time
 
 
 class Client:
-    def __init__(self, executable, settings=None):
-        self.process = subprocess.Popen([str(Path(executable).resolve()), "--stdio"],
+    def __init__(self, executable, settings=None, arguments=("--stdio",)):
+        self.process = subprocess.Popen([str(Path(executable).resolve()), *arguments],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.inbox = queue.Queue()
         self.messages = []

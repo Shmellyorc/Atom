@@ -132,6 +132,7 @@ void native_flow_step(NativeFlow *flow, const Prototype *code, Word instruction)
     case OP_MEMBER:
     case OP_BUILTIN:
     case OP_LOCAL_GET:
+    case OP_SLOT_GET:
     case OP_UP_GET:
     case OP_NULL:
         break;
@@ -167,6 +168,7 @@ void native_flow_step(NativeFlow *flow, const Prototype *code, Word instruction)
         break;
     }
     case OP_SET:
+    case OP_SLOT_SET:
     case OP_JFALSE:
     case OP_JTRUE:
     case OP_JNULL:

@@ -5,6 +5,12 @@
 #include "bytecode/bytecode.h"
 #include "packed/packed.h"
 
+typedef struct
+{
+    uint32_t target;
+    bool cancellation;
+} FrameHandler;
+
 struct Frame
 {
     Frame *caller;
@@ -20,13 +26,14 @@ struct Frame
     };
     size_t pc, current;
     uint32_t coroutine_depth;
-    uint32_t local_handlers[8], *handlers;
+    FrameHandler local_handlers[8], *handlers;
     size_t handler_count, handler_capacity;
     AtomValue pending;
     Packed member_target;
     AtomNativeEntry native;
     bool jit;
     bool has_pending, done;
+    AtomValue *binding_slots;
 };
 
 AtomStatus vm_execute_record(
@@ -46,7 +53,7 @@ bool vm_array_pair_leaf(AtomVM *vm, Frame *caller, const AtomValue *callee, unsi
 AtomStatus vm_spread(AtomVM *vm, AtomValue dest, AtomValue source);
 AtomStatus vm_join(AtomVM *vm, AtomValue list, AtomValue *out);
 AtomStatus vm_rest(AtomVM *vm, AtomValue source, size_t offset, AtomValue *out);
-AtomStatus vm_field_access(AtomVM *vm, Frame *frame, Word word);
+AtomStatus vm_field_access(AtomVM *vm, Frame *frame, Op op, unsigned a, unsigned b, unsigned c);
 AtomStatus vm_record_update(AtomVM *vm, AtomValue base, const AtomValue *keys, Op op);
 AtomStatus vm_record_batch(AtomVM *vm, Frame *frame, unsigned iterator, unsigned item, unsigned count);
 void vm_sum_f64(AtomVM *vm, Iterator *iterator, AtomValue *sum, AtomValue *item);

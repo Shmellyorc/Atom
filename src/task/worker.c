@@ -280,6 +280,7 @@ spawn(AtomVM *vm, AtomValue function, const char *builtin, size_t argc, const At
         child->native_entries = vm->native_entries;
         child->native_modules = vm->native_modules;
         child->native_module_count = vm->native_module_count;
+        child->native_module_index = vm->native_module_index;
     }
     Transfer transfer;
     status = transfer_begin(vm, child, &transfer);

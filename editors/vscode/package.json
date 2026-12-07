@@ -2,7 +2,7 @@
   "name": "atom-language",
   "displayName": "Atom Language",
   "description": "Language support for Atom",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "shmellyorc",
   "license": "MIT",
   "icon": "icon.png",
@@ -18,7 +18,8 @@
   ],
   "main": "./out/extension.js",
   "activationEvents": [
-    "onLanguage:atom"
+    "onLanguage:atom",
+    "onDebugResolve:atom"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -27,7 +28,8 @@
       "restrictedConfigurations": [
         "atom.toolchainPath",
         "atom.languageServerPath",
-        "atom.runtimePath"
+        "atom.runtimePath",
+        "atom.debuggerPath"
       ]
     }
   },
@@ -319,6 +321,12 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "atom.debuggerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Override the Atom Debug Adapter Protocol executable. The executable must support --stdio.",
+          "scope": "machine-overridable"
         }
       }
     },
@@ -353,6 +361,69 @@
             "entity.name.function.atom"
           ]
         }
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "atom"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "atom",
+        "label": "Atom",
+        "languages": [
+          "atom"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Atom source file to debug.",
+                "default": "${file}"
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory of the Atom program."
+              },
+              "project": {
+                "type": "string",
+                "description": "Path to an Atom project configuration."
+              },
+              "args": {
+                "type": "array",
+                "description": "Arguments passed to the Atom program.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "modulePaths": {
+                "type": "array",
+                "description": "Additional import directories.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Pause at the first executable line.",
+                "default": false
+              }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "Atom: Debug Current File",
+            "body": {
+              "type": "atom",
+              "request": "launch",
+              "name": "Debug Atom File",
+              "program": "${file}"
+            }
+          }
+        ]
       }
     ]
   }

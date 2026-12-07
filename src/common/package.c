@@ -1,4 +1,5 @@
 #include "atom_native.h"
+#include "name_index.h"
 #include <string.h>
 
 typedef struct
@@ -13,6 +14,12 @@ typedef struct
     const unsigned char *data;
     size_t size;
 } Record;
+
+typedef struct
+{
+    NameIndex records;
+    AtomPackage package;
+} PackageIndex;
 
 static const unsigned char *field(Reader *input, size_t *length)
 {
@@ -136,6 +143,80 @@ static bool load_resource(void *context, const char *name, const void **bytes, s
     return true;
 }
 
+static bool
+indexed_record(const PackageIndex *index, unsigned kind, const char *from, const char *name, Record *out)
+{
+    const unsigned char *position = name_index_find(&index->records, kind, from, name);
+    if (!position)
+    {
+        return false;
+    }
+    Reader input = { position, index->package.end };
+    return record(&input, out);
+}
+
+static bool indexed_module(void *context, const char *importer, const char *name, AtomSource *out)
+{
+    PackageIndex *index = context;
+    Record edge, source;
+    if (!importer)
+    {
+        return load_module(&index->package, importer, name, out);
+    }
+    if (!indexed_record(index, ATOM_PACKAGE_EDGE, importer, name, &edge) ||
+        !indexed_record(index, ATOM_PACKAGE_MODULE, NULL, (const char *)edge.data, &source))
+    {
+        return false;
+    }
+    *out = (AtomSource){ source.name, (const char *)source.data, source.size };
+    return true;
+}
+
+static bool indexed_resource(void *context, const char *name, const void **bytes, size_t *length)
+{
+    Record item;
+    if (!indexed_record(context, ATOM_PACKAGE_RESOURCE, NULL, name, &item))
+    {
+        return false;
+    }
+    *bytes = item.data;
+    *length = item.size;
+    return true;
+}
+
+static PackageIndex *package_index(const AtomPackage *package)
+{
+    Reader input = { package->records, package->end };
+    Record item;
+    // Small packages can use the validated record stream directly.
+    for (unsigned i = 0; i < 32; ++i)
+    {
+        if (input.p == input.end || !record(&input, &item))
+        {
+            return NULL;
+        }
+    }
+    PackageIndex *index = mem_alloc(sizeof(*index));
+    if (!index)
+    {
+        return NULL;
+    }
+    index->package = *package;
+    input.p = package->records;
+    while (input.p < input.end)
+    {
+        const unsigned char *position = input.p;
+        if (!record(&input, &item) ||
+            !name_index_add(&index->records, item.kind, item.from, item.name, position))
+        {
+            name_index_free(&index->records);
+            mem_free(index);
+            return NULL;
+        }
+    }
+    return index;
+}
+
 void atom_package_config(AtomPackage *package, AtomConfig *config)
 {
     config->load_module = load_module;
@@ -143,4 +224,21 @@ void atom_package_config(AtomPackage *package, AtomConfig *config)
     config->module_context = package;
     config->load_resource = load_resource;
     config->resource_context = package;
+}
+
+void package_index_config(AtomConfig *config)
+{
+    if (config->load_module != load_module || config->load_resource != load_resource ||
+        config->module_context != config->resource_context || !config->module_context)
+    {
+        return;
+    }
+    PackageIndex *index = package_index(config->module_context);
+    if (index)
+    {
+        config->load_module = indexed_module;
+        config->load_resource = indexed_resource;
+        config->module_context = index;
+        config->resource_context = index;
+    }
 }

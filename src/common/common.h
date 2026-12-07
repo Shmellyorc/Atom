@@ -14,6 +14,14 @@ typedef struct
 void mem_init(void);
 void *mem_alloc(size_t size);
 void *mem_atomic(size_t size);
+static inline void *mem_array(size_t count, size_t size, bool atomic)
+{
+    if (count > SIZE_MAX / size)
+    {
+        return NULL;
+    }
+    return atomic ? mem_atomic(count * size) : mem_alloc(count * size);
+}
 void *mem_root(size_t size);
 void mem_free(void *pointer);
 void mem_collect(void);
@@ -35,6 +43,7 @@ void *mem_weak_get(Weak *weak);
 void mem_finalize(void *pointer, void (*function)(void *, void *));
 bool mem_grow(void **data, size_t *capacity, size_t need, size_t size, bool atomic);
 char *mem_text(const char *data, size_t length);
+void package_index_config(AtomConfig *config);
 
 typedef struct
 {

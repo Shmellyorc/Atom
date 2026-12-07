@@ -8,7 +8,11 @@
 
 #ifdef DISPATCH_AOT
 #define main dispatch_fixture_entry
+#ifdef DISPATCH_WIDE_AOT
+#include "dispatch-fixture-wide.c"
+#else
 #include "dispatch-fixture.c"
+#endif
 #undef main
 #endif
 
@@ -203,7 +207,8 @@ static void check_text(AtomVM *vm, AtomValue list, int index, const char *expect
 
 int main(int argc, char **argv)
 {
-    assert(argc == 3);
+    assert(argc == 3 || (argc == 4 && !strcmp(argv[3], "wide")));
+    bool wide = argc == 4;
     char *bytes;
     size_t length;
     assert(atom_file_read(argv[1], &bytes, &length));
@@ -215,16 +220,17 @@ int main(int argc, char **argv)
     assert(call(&run, 0) == ATOM_OK && run.result.type == ATOM_INT);
     AtomProfile state = profile(&run);
     uint64_t budget = state.instructions;
-    assert(budget == 643994 && run.result.as.integer == 479860);
-    printf("%s result=%" PRId64 " instructions=%" PRIu64 " native=%" PRIu64 "\n",
+    assert((wide ? budget > 643994 : budget == 643994) && run.result.as.integer == 479860);
+    printf("%s%s result=%" PRId64 " instructions=%" PRIu64 " native=%" PRIu64 "\n",
            argv[2],
+           wide ? " with wide fallback" : "",
            run.result.as.integer,
            budget,
            state.native_instructions);
 #ifdef DISPATCH_AOT
     assert(state.aot_entries > 0 && state.native_instructions > 0);
 #else
-    assert(jit ? state.jit_entries > 0 && state.native_instructions > 0 : state.native_entries == 0);
+    assert(jit && !wide ? state.jit_entries > 0 && state.native_instructions > 0 : state.native_entries == 0);
 #endif
     assert(call(&run, 1) == ATOM_OK);
     check_text(run.vm, run.result, 0, "inner cleanup");
@@ -232,7 +238,8 @@ int main(int argc, char **argv)
     check_text(run.vm, run.result, 2, "outer cleanup");
     assert(call(&run, 2) == ATOM_RUNTIME_ERROR);
     const AtomDiagnostic *diag = atom_diagnostic(run.vm);
-    assert(strstr(diag->filename, "dispatch-guarantees.atom") && diag->line == 15 && diag->column == 5);
+    assert(strstr(diag->filename, wide ? "dispatch-guarantees" : "dispatch-guarantees.atom") &&
+           diag->line == 15 && diag->column == 5);
     assert(strstr(diag->message, "dispatch marker"));
     assert(strstr(diag->trace, "at throw_marker") && strstr(diag->trace, "at error_trace"));
     printf("exception %u:%u with leaf and caller frames, cleanup order verified\n", diag->line, diag->column);

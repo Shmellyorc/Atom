@@ -1,5 +1,36 @@
 #include "ffi_internal.h"
 
+bool ffi_stack_bytes(const ffi_cif *cif, size_t *out)
+{
+    // libffi accounts for its ABI argument area in cif.bytes. Depending on the
+    // ABI it may also copy by-value records and build a vector of addresses.
+    size_t count = cif->nargs, bytes = cif->bytes;
+    if (count > (SIZE_MAX - bytes) / sizeof(void *))
+    {
+        return false;
+    }
+    bytes += count * sizeof(void *);
+    if (cif->rtype->size > SIZE_MAX - bytes)
+    {
+        return false;
+    }
+    bytes += cif->rtype->size;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const ffi_type *type = cif->arg_types[i];
+        if (type->type == FFI_TYPE_STRUCT)
+        {
+            if (type->alignment > SIZE_MAX - bytes || type->size > SIZE_MAX - bytes - type->alignment)
+            {
+                return false;
+            }
+            bytes += type->size + type->alignment;
+        }
+    }
+    *out = bytes;
+    return true;
+}
+
 static ffi_type *primitive_abi(Descriptor kind)
 {
     switch (kind)
@@ -48,8 +79,12 @@ static AtomStatus record_abi(AtomVM *vm, Layout *layout, ffi_type **out)
         return *out ? ATOM_OK : atom_error(vm, "unsupported native field type");
     }
     ffi_type *abi = mem_alloc(sizeof(*abi));
-    ffi_type **children = mem_alloc((layout->field_count + 1) * sizeof(*children));
-    size_t *offsets = mem_atomic(layout->field_count * sizeof(*offsets));
+    if (layout->field_count == SIZE_MAX)
+    {
+        return ATOM_NO_MEMORY;
+    }
+    ffi_type **children = mem_array(layout->field_count + 1, sizeof(*children), false);
+    size_t *offsets = mem_array(layout->field_count, sizeof(*offsets), true);
     if (!abi || !children || !offsets)
     {
         return ATOM_NO_MEMORY;

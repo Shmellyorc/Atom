@@ -91,6 +91,10 @@ clone_function(AtomVM *vm, Transfer *transfer, AtomValue value, unsigned depth, 
     {
         return atom_error(vm, "native functions cannot cross worker boundaries");
     }
+    if (source->capture_count > (SIZE_MAX - sizeof(Function)) / sizeof(*source->captures))
+    {
+        return ATOM_NO_MEMORY;
+    }
     size_t bytes = sizeof(Function) + source->capture_count * sizeof(*source->captures);
     Function *function = mem_alloc(bytes);
     if (!function)

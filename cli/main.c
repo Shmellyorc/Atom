@@ -4,6 +4,9 @@
 #include "package.h"
 #include "project.h"
 #include "repl.h"
+#ifdef ATOM_CLI_DEBUG
+int atom_debug(void);
+#endif
 #include <errno.h>
 #include <inttypes.h>
 #include <stdlib.h>
@@ -39,6 +42,9 @@ static void usage(FILE *out)
 #endif
           "       atom emit-c FILE -o FILE [--project FILE] [--module-path DIRECTORY] [--resource NAME=FILE]\n"
           "       atom check FILE\n"
+#ifdef ATOM_CLI_DEBUG
+          "       atom debug --stdio\n"
+#endif
           "       atom fmt FILE\n"
           "       atom repl\n"
           "       atom disassemble FILE\n"
@@ -242,6 +248,12 @@ static int atom_main(int argc, char **argv)
         usage(stdout);
         return 0;
     }
+#ifdef ATOM_CLI_DEBUG
+    if (argc == 3 && !strcmp(argv[1], "debug") && !strcmp(argv[2], "--stdio"))
+    {
+        return atom_debug();
+    }
+#endif
     if (argc == 2 && !strcmp(argv[1], "repl"))
     {
         AtomVM *vm = new_vm(false, 0, NULL, NULL, NULL);

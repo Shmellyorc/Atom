@@ -22,25 +22,25 @@ static Op compound_op(TokenKind op)
 static void destructure(Emitter *e, Node *target, unsigned src)
 {
     unsigned part = alloc_regs(e, 2, target->loc);
-    unsigned index = 0;
+    size_t index = 0;
     for (Node *n = target->body; n && e->compiler->status == ATOM_OK; n = n->next, ++index)
     {
-        if (index >= 255)
-        {
-            compile_error(e->compiler, n->loc, "too many destructuring bindings");
-            break;
-        }
         if (n->kind == N_SPREAD)
         {
-            emit_word(e, abc(OP_REST, part, src, index), n->loc);
+            if (index > UINT32_MAX)
+            {
+                compile_error(e->compiler, n->loc, "rest offset exceeds the bytecode representation");
+                break;
+            }
+            emit_word(e, ins_abc(OP_REST, part, src, (uint32_t)index), n->loc);
             emit_write(e, n->left, part);
         }
         else
         {
             unsigned key = target->kind == N_DICT ? named_literal(e, n->name, n->loc)
                                                   : literal(e, atom_int((int64_t)index), n->loc);
-            emit_word(e, abx(OP_LOAD, part + 1, key), n->loc);
-            emit_word(e, abc(OP_GET, part, src, part + 1), n->loc);
+            emit_word(e, ins_abx(OP_LOAD, part + 1, key), n->loc);
+            emit_word(e, ins_abc(OP_GET, part, src, part + 1), n->loc);
             emit_write(e, n, part);
         }
     }
@@ -88,7 +88,7 @@ static bool record_update(Emitter *e, Node *n)
         return false;
     }
     unsigned receiver = local_register(e, left);
-    if (receiver == UINT8_MAX)
+    if (receiver == UINT32_MAX)
     {
         receiver = alloc_regs(e, 1, n->loc);
         emit_expr(e, left, receiver);
@@ -99,7 +99,7 @@ static bool record_update(Emitter *e, Node *n)
     {
         literal(e, keys[i]->value, keys[i]->loc);
     }
-    emit_word(e, abx(op, receiver, first), n->loc);
+    emit_word(e, ins_abx(op, receiver, first), n->loc);
     return true;
 }
 
@@ -114,14 +114,14 @@ static void assignment(Emitter *e, Node *n)
     if (compound)
     {
         unsigned local = local_register(e, target), rhs = local_register(e, n->right);
-        if (local != UINT8_MAX && (rhs != UINT8_MAX || n->right->kind == N_VALUE))
+        if (local != UINT32_MAX && (rhs != UINT32_MAX || n->right->kind == N_VALUE))
         {
-            if (rhs == UINT8_MAX)
+            if (rhs == UINT32_MAX)
             {
                 rhs = alloc_regs(e, 1, n->loc);
                 emit_expr(e, n->right, rhs);
             }
-            emit_word(e, abc(compound_op(n->op), local, local, rhs), n->loc);
+            emit_word(e, ins_abc(compound_op(n->op), local, local, rhs), n->loc);
             return;
         }
     }
@@ -133,7 +133,7 @@ static void assignment(Emitter *e, Node *n)
             unsigned rhs = alloc_regs(e, 1, n->loc);
             emit_read(e, target, val);
             emit_expr(e, n->right, rhs);
-            emit_word(e, abc(compound_op(n->op), val, val, rhs), n->loc);
+            emit_word(e, ins_abc(compound_op(n->op), val, val, rhs), n->loc);
         }
         else
         {
@@ -156,7 +156,7 @@ static void assignment(Emitter *e, Node *n)
             Node *inner = target->left;
             emit_expr(e, inner->left, obj);
             emit_expr(e, inner->right, key);
-            emit_word(e, abc(OP_MEMBER_TARGET, obj, obj, key), inner->loc);
+            emit_word(e, ins_abc(OP_MEMBER_TARGET, obj, obj, key), inner->loc);
         }
         else
         {
@@ -166,15 +166,15 @@ static void assignment(Emitter *e, Node *n)
         if (compound)
         {
             unsigned rhs = alloc_regs(e, 1, n->loc);
-            emit_word(e, abc(member_ref ? OP_TARGET_GET : OP_GET, val, obj, key), target->loc);
+            emit_word(e, ins_abc(member_ref ? OP_TARGET_GET : OP_GET, val, obj, key), target->loc);
             emit_expr(e, n->right, rhs);
-            emit_word(e, abc(compound_op(n->op), val, val, rhs), n->loc);
+            emit_word(e, ins_abc(compound_op(n->op), val, val, rhs), n->loc);
         }
         else
         {
             emit_expr(e, n->right, val);
         }
-        emit_word(e, abc(member_ref ? OP_TARGET_SET : OP_SET, obj, key, val), n->loc);
+        emit_word(e, ins_abc(member_ref ? OP_TARGET_SET : OP_SET, obj, key, val), n->loc);
     }
 }
 
@@ -186,7 +186,7 @@ static void unwind(Emitter *e, Cleanup *until, Location loc)
     {
         Cleanup *entry = e->cleanup;
         e->cleanup = entry->parent;
-        emit_word(e, abc(OP_END_TRY, 0, 0, 0), loc);
+        emit_word(e, ins_abc(OP_END_TRY, 0, 0, 0), loc);
         e->loop = entry->loop;
         emit_stmts(e, entry->body);
     }
@@ -200,21 +200,21 @@ static void try_statement(Emitter *e, Node *n)
     Cleanup finally = { .parent = e->cleanup, .body = n->extra, .loop = e->loop };
     if (n->extra)
     {
-        outer = emit_word(e, abx(OP_TRY, 1, 0), n->loc);
+        outer = emit_word(e, ins_abx(OP_TRY, 1, 0), n->loc);
         e->cleanup = &finally;
     }
     if (n->right)
     {
-        size_t caught = emit_word(e, abx(OP_TRY, 0, 0), n->loc);
+        size_t caught = emit_word(e, ins_abx(OP_TRY, 0, 0), n->loc);
         Cleanup entry = { .parent = e->cleanup, .loop = e->loop };
         e->cleanup = &entry;
         emit_stmts(e, n->body);
         e->cleanup = entry.parent;
-        emit_word(e, abc(OP_END_TRY, 0, 0, 0), n->loc);
-        size_t end = emit_word(e, abx(OP_JUMP, 0, 0), n->loc);
+        emit_word(e, ins_abc(OP_END_TRY, 0, 0, 0), n->loc);
+        size_t end = emit_word(e, ins_abx(OP_JUMP, 0, 0), n->loc);
         patch(e, caught, (unsigned)e->proto->length);
         unsigned val = alloc_regs(e, 1, n->loc);
-        emit_word(e, abc(OP_CATCH, val, 0, 0), n->loc);
+        emit_word(e, ins_abc(OP_CATCH, val, 0, 0), n->loc);
         emit_write(e, n->left, val);
         if (e->compiler->status == ATOM_OK)
         {
@@ -230,14 +230,14 @@ static void try_statement(Emitter *e, Node *n)
     if (n->extra)
     {
         e->cleanup = finally.parent;
-        emit_word(e, abc(OP_END_TRY, 0, 0, 0), n->loc);
+        emit_word(e, ins_abc(OP_END_TRY, 0, 0, 0), n->loc);
         emit_stmts(e, n->extra);
-        size_t end = emit_word(e, abx(OP_JUMP, 0, 0), n->loc);
+        size_t end = emit_word(e, ins_abx(OP_JUMP, 0, 0), n->loc);
         patch(e, outer, (unsigned)e->proto->length);
         unsigned val = alloc_regs(e, 1, n->loc);
-        emit_word(e, abc(OP_CATCH, val, 0, 0), n->loc);
+        emit_word(e, ins_abc(OP_CATCH, val, 0, 0), n->loc);
         emit_stmts(e, n->extra);
-        emit_word(e, abc(OP_RETHROW, val, 0, 0), n->loc);
+        emit_word(e, ins_abc(OP_RETHROW, val, 0, 0), n->loc);
         patch(e, end, (unsigned)e->proto->length);
     }
 }
@@ -245,7 +245,7 @@ static void try_statement(Emitter *e, Node *n)
 static void loop_fast_path(Emitter *e, Node *n, unsigned iterator, unsigned item)
 {
     Node *body = n->body;
-    if (item == UINT8_MAX || !body)
+    if (item == UINT32_MAX || !body || e->compiler->vm->debug_step)
     {
         return;
     }
@@ -253,9 +253,9 @@ static void loop_fast_path(Emitter *e, Node *n, unsigned iterator, unsigned item
         local_register(e, body->right) == item)
     {
         unsigned sum = local_register(e, body->left);
-        if (sum != UINT8_MAX && sum != item)
+        if (sum != UINT32_MAX && sum != item)
         {
-            emit_word(e, abc(OP_SUM_F64, sum, iterator, item), n->loc);
+            emit_word(e, ins_abc(OP_SUM_F64, sum, iterator, item), n->loc);
         }
         return;
     }
@@ -269,16 +269,16 @@ static void loop_fast_path(Emitter *e, Node *n, unsigned iterator, unsigned item
             return;
         }
     }
-    emit_word(e, abc(OP_RECORD_BATCH, iterator, item, count), n->loc);
+    emit_word(e, ins_abc(OP_RECORD_BATCH, iterator, item, count), n->loc);
 }
 
 static void loop(Emitter *e, Node *n)
 {
     unsigned cond = alloc_regs(e, 1, n->loc);
-    unsigned iter = 0, pair = 0, item = UINT8_MAX;
+    unsigned iter = 0, pair = 0, item = UINT32_MAX;
     if (n->kind == N_FOR)
     {
-        if (e->iterators == UINT8_MAX)
+        if (e->iterators == UINT32_MAX)
         {
             compile_error(e->compiler, n->loc, "iterator nesting is too deep");
             return;
@@ -286,31 +286,31 @@ static void loop(Emitter *e, Node *n)
         iter = e->iterators++;
         if (e->proto->iterators < e->iterators)
         {
-            e->proto->iterators = (uint8_t)e->iterators;
+            e->proto->iterators = e->iterators;
         }
         if (!n->extra)
         {
             item = local_register(e, n->left);
         }
-        pair = item != UINT8_MAX ? item : alloc_regs(e, n->extra ? 2 : 1, n->loc);
+        pair = item != UINT32_MAX ? item : alloc_regs(e, n->extra ? 2 : 1, n->loc);
         emit_expr(e, n->right, cond);
-        emit_word(e, abc(OP_ITER, iter, cond, 0), n->loc);
+        emit_word(e, ins_abc(OP_ITER, iter, cond, 0), n->loc);
         loop_fast_path(e, n, iter, item);
     }
     Loop loop = { .parent = e->loop, .cleanup = e->cleanup, .start = (unsigned)e->proto->length };
     e->loop = &loop;
     if (n->kind == N_FOR)
     {
-        emit_word(e, abc(n->extra ? OP_NEXT : OP_NEXT_VALUE, cond, iter, pair), n->loc);
+        emit_word(e, ins_abc(n->extra ? OP_NEXT : OP_NEXT_VALUE, cond, iter, pair), n->loc);
     }
     else
     {
         emit_expr(e, n->left, cond);
     }
-    size_t done = emit_word(e, abx(OP_JFALSE, cond, 0), n->loc);
+    size_t done = emit_word(e, ins_abx(OP_JFALSE, cond, 0), n->loc);
     if (n->kind == N_FOR)
     {
-        if (item == UINT8_MAX)
+        if (item == UINT32_MAX)
         {
             emit_write(e, n->left, pair);
         }
@@ -320,7 +320,7 @@ static void loop(Emitter *e, Node *n)
         }
     }
     emit_stmts(e, n->body);
-    emit_word(e, abx(OP_JUMP, 0, loop.start), n->loc);
+    emit_word(e, ins_abx(OP_JUMP, 0, loop.start), n->loc);
     patch(e, done, (unsigned)e->proto->length);
     for (size_t i = 0; i < loop.count; ++i)
     {
@@ -352,12 +352,12 @@ static void statement(Emitter *e, Node *n)
     {
         unsigned cond = alloc_regs(e, 1, n->loc);
         emit_expr(e, n->left, cond);
-        size_t other = emit_word(e, abx(OP_JFALSE, cond, 0), n->loc);
+        size_t other = emit_word(e, ins_abx(OP_JFALSE, cond, 0), n->loc);
         e->next = mark;
         emit_stmts(e, n->body);
         if (n->extra)
         {
-            size_t end = emit_word(e, abx(OP_JUMP, 0, 0), n->loc);
+            size_t end = emit_word(e, ins_abx(OP_JUMP, 0, 0), n->loc);
             patch(e, other, (unsigned)e->proto->length);
             emit_stmts(e, n->extra);
             patch(e, end, (unsigned)e->proto->length);
@@ -383,7 +383,7 @@ static void statement(Emitter *e, Node *n)
             unwind(e, e->loop->cleanup, n->loc);
             if (n->kind == N_CONTINUE)
             {
-                emit_word(e, abx(OP_JUMP, 0, e->loop->start), n->loc);
+                emit_word(e, ins_abx(OP_JUMP, 0, e->loop->start), n->loc);
             }
             else
             {
@@ -395,7 +395,7 @@ static void statement(Emitter *e, Node *n)
                 }
                 else
                 {
-                    loop->breaks[loop->count++] = emit_word(e, abx(OP_JUMP, 0, 0), n->loc);
+                    loop->breaks[loop->count++] = emit_word(e, ins_abx(OP_JUMP, 0, 0), n->loc);
                 }
             }
         }
@@ -416,19 +416,19 @@ static void statement(Emitter *e, Node *n)
         }
         else
         {
-            emit_word(e, abc(OP_NULL, val, 0, 0), n->loc);
+            emit_word(e, ins_abc(OP_NULL, val, 0, 0), n->loc);
         }
         if (n->kind == N_RETURN)
         {
             unwind(e, NULL, n->loc);
         }
         emit_word(e,
-                  abc(n->kind == N_RETURN  ? OP_RETURN
-                      : n->kind == N_YIELD ? OP_YIELD
-                                           : OP_THROW,
-                      val,
-                      0,
-                      0),
+                  ins_abc(n->kind == N_RETURN  ? OP_RETURN
+                          : n->kind == N_YIELD ? OP_YIELD
+                                               : OP_THROW,
+                          val,
+                          0,
+                          0),
                   n->loc);
         break;
     }
@@ -438,7 +438,7 @@ static void statement(Emitter *e, Node *n)
     case N_USE:
     {
         unsigned val = alloc_regs(e, 1, n->loc);
-        emit_word(e, abx(n->flag ? OP_IMPORT_FILE : OP_IMPORT, val, literal(e, n->value, n->loc)), n->loc);
+        emit_word(e, ins_abx(n->flag ? OP_IMPORT_FILE : OP_IMPORT, val, literal(e, n->value, n->loc)), n->loc);
         emit_write(e, n, val);
         break;
     }
@@ -448,7 +448,7 @@ static void statement(Emitter *e, Node *n)
         Node *binding = n->left->left;
         unsigned val = alloc_regs(e, 1, n->loc);
         emit_read(e, binding, val);
-        emit_word(e, abx(OP_EXPORT, val, named_literal(e, binding->name, n->loc)), n->loc);
+        emit_word(e, ins_abx(OP_EXPORT, val, named_literal(e, binding->name, n->loc)), n->loc);
         break;
     }
     default:

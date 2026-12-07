@@ -59,7 +59,7 @@ static void prepare(Fixture *test, uint64_t budget, bool accounting)
     test->words[2] = abc(OP_READ, 3, 1, 0);
     test->words[3] = abc(OP_RETURN, 3, 0, 0);
     test->code = (Prototype){ .name = "pair",
-                              .parent = UINT16_MAX,
+                              .parent = UINT32_MAX,
                               .registers = 4,
                               .code = test->words,
                               .instruction_plan = plan,

@@ -5,7 +5,13 @@
 _Static_assert(sizeof(double) == 8 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024,
                "Atom bytecode requires IEEE 754 binary64");
 
-static const unsigned char signature[8] = { 'A', 'T', 'O', 'M', 'B', 4, 0, 0 };
+enum
+{
+    VERSION_COMPACT = 4,
+    VERSION_BINDING_SLOTS = 5,
+    VERSION_WIDE = 6
+};
+static const unsigned char signature[8] = { 'A', 'T', 'O', 'M', 'B', VERSION_COMPACT, 0, 0 };
 
 typedef struct
 {
@@ -122,27 +128,53 @@ AtomStatus atom_encode(const AtomProgram *program, AtomWrite write, void *contex
     }
     const ProgramData *data = program->data;
     Writer w = { write, context, true };
-    send(&w, signature, sizeof(signature));
+    unsigned version = data->count > UINT16_MAX ? VERSION_WIDE : VERSION_COMPACT;
+    for (size_t i = 0; i < data->count && version != VERSION_WIDE; ++i)
+    {
+        const Prototype *f = data->functions[i];
+        if (f->wide_code || f->constant_count > UINT16_MAX || f->binding_slots > (uint32_t)UINT16_MAX + 1)
+        {
+            version = VERSION_WIDE;
+        }
+        else if (f->binding_slots)
+        {
+            version = VERSION_BINDING_SLOTS;
+        }
+    }
+    bool extended = version == VERSION_WIDE;
+    unsigned count_width = extended ? 4 : 2, slot_width = extended ? 4 : 1;
+    unsigned char header[sizeof(signature)];
+    memcpy(header, signature, sizeof(header));
+    header[5] = (unsigned char)version;
+    send(&w, header, sizeof(header));
     text(&w, data->filename, strlen(data->filename));
-    number(&w, data->count, 2);
+    number(&w, data->count, count_width);
     for (size_t i = 0; i < data->count && w.ok; ++i)
     {
         const Prototype *f = data->functions[i];
         text(&w, f->name, strlen(f->name));
-        number(&w, f->parent, 2);
-        number(&w, f->registers, 1);
-        number(&w, f->parameters, 1);
-        number(&w, f->required, 1);
-        number(&w, f->cells, 1);
-        number(&w, f->capture_count, 1);
-        number(&w, f->iterators, 1);
-        number(&w, f->variadic | (f->receiver << 1), 1);
-        number(&w, f->constant_count, 2);
-        number(&w, f->length, 2);
-        send(&w, f->parameter_cells, f->parameters);
-        for (unsigned j = 0; j < f->capture_count; ++j)
+        number(&w, i || extended ? f->parent : UINT16_MAX, count_width);
+        number(&w, f->registers, slot_width);
+        number(&w, f->parameters, slot_width);
+        number(&w, f->required, slot_width);
+        number(&w, f->cells, slot_width);
+        number(&w, f->capture_count, slot_width);
+        number(&w, f->iterators, slot_width);
+        number(&w, f->variadic | (f->receiver << 1) | ((f->wide_code != NULL) << 2), 1);
+        number(&w, f->constant_count, count_width);
+        number(&w, f->length, count_width);
+        if (version >= VERSION_BINDING_SLOTS)
         {
-            number(&w, f->captures[j].slot, 1);
+            number(&w, f->binding_slots, 4);
+        }
+        for (size_t j = 0; j < f->parameters; ++j)
+        {
+            uint32_t cell = f->parameter_cells[j];
+            number(&w, !extended && cell == UINT32_MAX ? UINT8_MAX : cell, slot_width);
+        }
+        for (size_t j = 0; j < f->capture_count; ++j)
+        {
+            number(&w, f->captures[j].slot, slot_width);
             number(&w, f->captures[j].parent_cell, 1);
         }
         for (size_t j = 0; j < f->constant_count; ++j)
@@ -151,7 +183,18 @@ AtomStatus atom_encode(const AtomProgram *program, AtomWrite write, void *contex
         }
         for (size_t j = 0; j < f->length; ++j)
         {
-            number(&w, f->code[j], 4);
+            if (f->wide_code)
+            {
+                Instruction ins = f->wide_code[j];
+                number(&w, ins.op, 4);
+                number(&w, ins.a, 4);
+                number(&w, ins.b, 4);
+                number(&w, ins.c, 4);
+            }
+            else
+            {
+                number(&w, f->code[j], 4);
+            }
             number(&w, f->locations[j].line, 4);
             number(&w, f->locations[j].column, 4);
         }
@@ -233,7 +276,17 @@ static AtomStatus name(Reader *r, const char **out)
     return *out ? ATOM_OK : ATOM_NO_MEMORY;
 }
 
-static AtomStatus decode_function(Reader *r, Prototype **out)
+static bool section_fits(size_t *left, size_t count, size_t width)
+{
+    if (count > *left / width)
+    {
+        return false;
+    }
+    *left -= count * width;
+    return true;
+}
+
+static AtomStatus decode_function(Reader *r, unsigned version, Prototype **out)
 {
     Prototype *f = mem_alloc(sizeof(*f));
     if (!f)
@@ -245,52 +298,72 @@ static AtomStatus decode_function(Reader *r, Prototype **out)
     {
         return status;
     }
-    f->parent = (uint16_t)integer(r, 2);
-    f->registers = (uint8_t)integer(r, 1);
-    f->parameters = (uint8_t)integer(r, 1);
-    f->required = (uint8_t)integer(r, 1);
-    f->cells = (uint8_t)integer(r, 1);
-    f->capture_count = (uint8_t)integer(r, 1);
-    f->iterators = (uint8_t)integer(r, 1);
+    bool extended = version == VERSION_WIDE;
+    unsigned count_width = extended ? 4 : 2, slot_width = extended ? 4 : 1;
+    f->parent = (uint32_t)integer(r, count_width);
+    if (!extended && f->parent == UINT16_MAX)
+    {
+        f->parent = UINT32_MAX;
+    }
+    f->registers = (uint32_t)integer(r, slot_width);
+    f->parameters = (uint32_t)integer(r, slot_width);
+    f->required = (uint32_t)integer(r, slot_width);
+    f->cells = (uint32_t)integer(r, slot_width);
+    f->capture_count = (uint32_t)integer(r, slot_width);
+    f->iterators = (uint32_t)integer(r, slot_width);
     unsigned flags = (unsigned)integer(r, 1);
     f->variadic = (flags & 1) != 0;
     f->receiver = (flags & 2) != 0;
-    f->constant_count = (size_t)integer(r, 2);
-    f->length = (size_t)integer(r, 2);
-    size_t minimum = f->parameters + (size_t)f->capture_count * 2 + f->constant_count + f->length * 12;
-    if (!r->ok || !f->length || flags > 3 || minimum > r->left)
+    bool wide = (flags & 4) != 0;
+    f->constant_count = (size_t)integer(r, count_width);
+    f->length = (size_t)integer(r, count_width);
+    if (version >= VERSION_BINDING_SLOTS)
+    {
+        f->binding_slots = (uint32_t)integer(r, 4);
+    }
+    size_t left = r->left, instruction_width = wide ? 24 : 12;
+    if (!r->ok || !f->length || flags > (extended ? 7u : 3u) ||
+        (!extended && f->binding_slots > (uint32_t)UINT16_MAX + 1) ||
+        !section_fits(&left, f->parameters, slot_width) ||
+        !section_fits(&left, f->capture_count, slot_width + 1) || !section_fits(&left, f->constant_count, 1) ||
+        !section_fits(&left, f->length, instruction_width))
     {
         return ATOM_BYTECODE_ERROR;
     }
     if (f->parameters)
     {
-        f->parameter_cells = mem_atomic(f->parameters);
+        f->parameter_cells = mem_array(f->parameters, sizeof(*f->parameter_cells), true);
         if (!f->parameter_cells)
         {
             return ATOM_NO_MEMORY;
         }
-        memcpy(f->parameter_cells, receive(r, f->parameters), f->parameters);
+        for (size_t i = 0; i < f->parameters; ++i)
+        {
+            uint32_t cell = (uint32_t)integer(r, slot_width);
+            f->parameter_cells[i] = !extended && cell == UINT8_MAX ? UINT32_MAX : cell;
+        }
     }
     if (f->capture_count)
     {
-        f->captures = mem_atomic(f->capture_count * sizeof(*f->captures));
+        f->captures = mem_array(f->capture_count, sizeof(*f->captures), true);
         if (!f->captures)
         {
             return ATOM_NO_MEMORY;
         }
-        for (unsigned i = 0; i < f->capture_count; ++i)
+        for (size_t i = 0; i < f->capture_count; ++i)
         {
-            unsigned slot = (unsigned)integer(r, 1), direct = (unsigned)integer(r, 1);
+            uint32_t slot = (uint32_t)integer(r, slot_width);
+            unsigned direct = (unsigned)integer(r, 1);
             if (direct > 1)
             {
                 return ATOM_BYTECODE_ERROR;
             }
-            f->captures[i] = (Capture){ (uint8_t)slot, direct != 0 };
+            f->captures[i] = (Capture){ slot, direct != 0 };
         }
     }
     if (f->constant_count)
     {
-        f->constants = mem_alloc(f->constant_count * sizeof(*f->constants));
+        f->constants = mem_array(f->constant_count, sizeof(*f->constants), false);
         if (!f->constants)
         {
             return ATOM_NO_MEMORY;
@@ -304,19 +377,38 @@ static AtomStatus decode_function(Reader *r, Prototype **out)
             }
         }
     }
-    if (f->length * 12 > r->left)
+    left = r->left;
+    if (!section_fits(&left, f->length, instruction_width))
     {
         return ATOM_BYTECODE_ERROR;
     }
-    f->code = mem_atomic(f->length * sizeof(*f->code));
-    f->locations = mem_atomic(f->length * sizeof(*f->locations));
-    if (!f->code || !f->locations)
+    if (wide)
+    {
+        f->wide_code = mem_array(f->length, sizeof(*f->wide_code), true);
+    }
+    else
+    {
+        f->code = mem_array(f->length, sizeof(*f->code), true);
+    }
+    f->locations = mem_array(f->length, sizeof(*f->locations), true);
+    if (!(wide ? f->wide_code != NULL : f->code != NULL) || !f->locations)
     {
         return ATOM_NO_MEMORY;
     }
     for (size_t i = 0; i < f->length; ++i)
     {
-        f->code[i] = (Word)integer(r, 4);
+        if (wide)
+        {
+            Instruction *ins = f->wide_code + i;
+            ins->op = (uint32_t)integer(r, 4);
+            ins->a = (uint32_t)integer(r, 4);
+            ins->b = (uint32_t)integer(r, 4);
+            ins->c = (uint32_t)integer(r, 4);
+        }
+        else
+        {
+            f->code[i] = (Word)integer(r, 4);
+        }
         f->locations[i].line = (uint32_t)integer(r, 4);
         f->locations[i].column = (uint32_t)integer(r, 4);
     }
@@ -337,7 +429,8 @@ static AtomStatus decode(AtomVM *vm, const void *bytes, size_t length, AtomProgr
     }
     Reader r = { bytes, length, bytes != NULL };
     const unsigned char *magic = receive(&r, sizeof(signature));
-    if (!magic || memcmp(magic, signature, sizeof(signature)))
+    if (!magic || memcmp(magic, signature, 5) || magic[6] || magic[7] ||
+        (magic[5] < VERSION_COMPACT || magic[5] > VERSION_WIDE))
     {
         return vm_fail(vm, ATOM_BYTECODE_ERROR, NULL, (Location){ 0 }, "invalid bytecode header or version");
     }
@@ -349,26 +442,34 @@ static AtomStatus decode(AtomVM *vm, const void *bytes, size_t length, AtomProgr
     AtomStatus status = name(&r, &data->filename);
     if (status == ATOM_OK)
     {
-        data->count = (size_t)integer(&r, 2);
-        if (data->count == 0 || data->count > r.left / 29)
+        unsigned version = magic[5];
+        bool extended = version == VERSION_WIDE, have_slots = false;
+        data->count = (size_t)integer(&r, extended ? 4 : 2);
+        size_t minimum_prototype = extended ? 58 : version == VERSION_BINDING_SLOTS ? 34 : 30;
+        if (!data->count || data->count > r.left / minimum_prototype)
         {
             status = ATOM_BYTECODE_ERROR;
         }
         else
         {
-            data->functions = mem_alloc(data->count * sizeof(*data->functions));
+            data->functions = mem_array(data->count, sizeof(*data->functions), false);
             if (!data->functions)
             {
                 return ATOM_NO_MEMORY;
             }
             for (size_t i = 0; i < data->count && status == ATOM_OK; ++i)
             {
-                status = decode_function(&r, data->functions + i);
+                status = decode_function(&r, version, data->functions + i);
                 if (status == ATOM_OK)
                 {
-                    data->functions[i]->index = (uint16_t)i;
+                    data->functions[i]->index = (uint32_t)i;
+                    have_slots |= data->functions[i]->binding_slots != 0;
                 }
             }
+        }
+        if (status == ATOM_OK && version == VERSION_BINDING_SLOTS && !have_slots)
+        {
+            status = ATOM_BYTECODE_ERROR;
         }
     }
     if (status != ATOM_OK || r.left || !r.ok)

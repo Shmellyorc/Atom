@@ -3,6 +3,7 @@
 
 #include "runtime/runtime.h"
 #include "atom_native.h"
+#include "common/name_index.h"
 #include <stdatomic.h>
 
 typedef struct Frame Frame;
@@ -38,7 +39,8 @@ struct AtomVM
     size_t member_offsets[64];
     PackedFieldCache packed_fields[8][2];
     PackedPairCache packed_pairs[8];
-    Module *modules;
+    Module *modules, *file_module_list;
+    NameIndex file_modules;
     void *ffi_identity;
     struct FfiCallCache *ffi_calls;
     struct Jit *jit;
@@ -60,6 +62,7 @@ struct AtomVM
     const AtomNativeEntry *native_entries;
     const AtomNativeModule *native_modules;
     size_t native_module_count;
+    NameIndex native_module_index;
     atomic_bool interrupted;
     uint64_t remaining;
     uintptr_t stack_limit;
@@ -68,6 +71,9 @@ struct AtomVM
     bool has_raised;
     AtomStatus (*ffi_record_call)(
         AtomVM *, AtomNative, void *, size_t, const AtomValue *, AtomValue *, Packed **);
+    bool (*debug_step)(void *context, Frame *frame);
+    void (*debug_error)(void *context, Frame *frame, const AtomDiagnostic *diagnostic);
+    void *debug_context;
 };
 
 static inline void *vm_identity(AtomVM *vm)

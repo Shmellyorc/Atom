@@ -20,7 +20,6 @@ exports.run = async function () {
     assert.equal(doc.languageId, 'atom');
     const extension = vscode.extensions.getExtension('shmellyorc.atom-language');
     assert.ok(extension);
-    await extension.activate();
     const completion = await retry(() => vscode.commands.executeCommand('vscode.executeCompletionItemProvider',
         uri, new vscode.Position(3, 7), '.').then(result =>
         result?.items.find(item => item.label === 'health')));
@@ -62,5 +61,80 @@ exports.run = async function () {
     });
     assert.equal(exitCode, 0);
     assert.ok((await vscode.workspace.fs.stat(vscode.Uri.joinPath(root, 'editor.atomb'))).size > 0);
+    await debugCurrentFile(root);
     await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, 'editor-tested'), Buffer.from(vscode.version));
 };
+
+async function debugCurrentFile(root) {
+    const uri = vscode.Uri.joinPath(root, 'debug.atom');
+    await vscode.workspace.fs.writeFile(uri, Buffer.from(
+        'func calculate(n):\n    x = n + 1\n    return x * 2\nresult = calculate(20)\nprint(result)\n'));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
+    const breakpoint = new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(3, 0)));
+    const messages = [];
+    let session;
+    const tracker = vscode.debug.registerDebugAdapterTrackerFactory('atom', {
+        createDebugAdapterTracker(active) {
+            session = active;
+            return { onDidSendMessage(message) { messages.push(message); } };
+        }
+    });
+    try {
+        vscode.debug.addBreakpoints([breakpoint]);
+        // This is the command behind F5. These workspaces have no launch.json.
+        await vscode.commands.executeCommand('workbench.action.debug.start');
+        const take = (event, predicate = () => true) => retry(() => {
+            const index = messages.findIndex(item => item.type === 'event' && item.event === event && predicate(item));
+            return index >= 0 && messages.splice(index, 1)[0];
+        });
+        const stopped = await take('stopped');
+        assert.equal(stopped.body.reason, 'breakpoint');
+        const trace = () => session.customRequest('stackTrace', { threadId: 1 });
+        assert.equal((await trace()).stackFrames[0].line, 4);
+        await session.customRequest('stepIn', { threadId: 1 });
+        assert.equal((await take('stopped')).body.reason, 'step');
+        const frame = (await trace()).stackFrames[0];
+        assert.equal(frame.name, 'calculate');
+        const { scopes } = await session.customRequest('scopes', { frameId: frame.id });
+        const locals = await session.customRequest('variables', { variablesReference: scopes[0].variablesReference });
+        assert.equal(locals.variables.find(item => item.name === 'n').value, '20');
+        const watch = await session.customRequest('evaluate', {
+            frameId: frame.id, context: 'watch', expression: 'n + 2'
+        });
+        assert.equal(watch.result, '22');
+        await session.customRequest('next', { threadId: 1 });
+        assert.equal((await take('stopped')).body.reason, 'step');
+        assert.equal((await trace()).stackFrames[0].line, 3);
+        await session.customRequest('stepOut', { threadId: 1 });
+        assert.equal((await take('stopped')).body.reason, 'step');
+        assert.equal((await trace()).stackFrames[0].name, '<module>');
+        await session.customRequest('continue', { threadId: 1 });
+        assert.match((await take('output', message => /42/.test(message.body.output))).body.output, /42/);
+        await take('terminated');
+
+        await retry(() => !vscode.debug.activeDebugSession);
+        vscode.debug.removeBreakpoints([breakpoint]);
+        const loop = vscode.Uri.joinPath(root, 'debug-loop.atom');
+        await vscode.workspace.fs.writeFile(loop, Buffer.from('while true:\n    pass\n'));
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(loop));
+        messages.length = 0;
+        await vscode.commands.executeCommand('workbench.action.debug.start');
+        await retry(() => messages.some(item => item.command === 'configurationDone' && item.success));
+        await session.customRequest('pause', { threadId: 1 });
+        assert.equal((await take('stopped')).body.reason, 'pause');
+        assert.equal((await trace()).stackFrames[0].name, '<module>');
+        await vscode.debug.stopDebugging(session);
+        await take('terminated');
+    } catch (error) {
+        const evidence = { error: String(error?.stack ?? error), messages };
+        await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, 'debug-test-failure.json'),
+            Buffer.from(JSON.stringify(evidence, null, 2)));
+        throw error;
+    } finally {
+        if (vscode.debug.activeDebugSession) {
+            await vscode.debug.stopDebugging().then(undefined, () => undefined);
+        }
+        vscode.debug.removeBreakpoints([breakpoint]);
+        tracker.dispose();
+    }
+}

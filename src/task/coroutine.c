@@ -110,8 +110,8 @@ static AtomStatus resume_frames(AtomVM *vm, Frame *frame, bool cancelling, AtomV
         vm->frame = frame;
         if (status == ATOM_OK)
         {
-            Word call = frame->function->prototype->code[frame->current];
-            frame->regs[a_of(call)] = result;
+            Instruction call = instruction_at(frame->function->prototype, frame->current);
+            frame->regs[call.a] = result;
         }
         else
         {

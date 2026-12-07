@@ -1,19 +1,27 @@
 # Editor integration
 
-The Atom SDK installs `atomls` alongside `atom` and `atomc`. Put the SDK's `bin` directory on your PATH. AtomLS runs over standard input and output and uses the lexer, parser, lexical resolver, and formatter from the toolchain. Editor requests use source analysis. The server links the analysis and transport components and their support libraries. Confirm the installation with `atomls --version`. When upgrading, update any explicit SDK or language-server path to point to the new installation.
+The Atom SDK installs `atomls` alongside `atom` and `atomc`. Put the SDK's `bin` directory on your PATH. AtomLS runs over standard input and output and uses the lexer, parser, lexical resolver, and formatter from the toolchain. Editor requests use source analysis. The server links the analysis and transport components and their support libraries. Confirm the installation with `atomls --version`.
 
 ## VS Code and VSCodium
 
-Download the Atom v0.3.0 VSIX from the [v0.3.0 release assets](https://github.com/Shmellyorc/Atom/releases/tag/v0.3.0#assets). Install it from the Extensions view with **Install from VSIX**, or pass `--install-extension path/to/Atom-v0.3.0-vscode.vsix` to `code` or `codium`. Both editors use the same package. Develop or repackage from the repository with Node.js 22 or later.
+Install the Atom VSIX from the Extensions view with **Install from VSIX**, or pass `--install-extension path/to/Atom-vscode.vsix` to `code` or `codium`. Both editors use the same package. Develop or repackage from the repository with Node.js 22 or later.
 
 ```sh
 cd editors/vscode
 npm ci --ignore-scripts
 mkdir -p ../../dist
-npm run package -- --out ../../dist/Atom-v0.3.0-vscode.vsix
+npm run package -- --out ../../dist/Atom-vscode.vsix
 ```
 
-Use a directory on PATH, `ATOM_HOME`, or `atom.toolchainPath` to select the installation. `atom.languageServerPath` and `atom.runtimePath` can override individual executables. Relative toolchain paths are resolved against the selected workspace folder. Use **Atom: Show Toolchain Information** to confirm discovery and **Atom: Open Language Server Logs** to inspect server and client messages.
+Open an `.atom` file to activate highlighting and start AtomLS. The extension checks PATH and can also find an SDK in the locations below when the editor starts from the desktop. Extract or install the SDK so that the indicated directory contains its `bin` directory or its executables.
+
+| Platform | SDK discovery without PATH |
+| --- | --- |
+| Linux | `~/.local/opt/atom/bin`, `~/.atom-lang/bin`, `~/.local/bin`, `$XDG_DATA_HOME/atom-lang/bin` (defaults to `~/.local/share/atom-lang/bin`), `/usr/local/bin`, `/usr/bin`, `/opt/atom/bin` |
+| macOS | The Linux locations, plus Homebrew or MacPorts bin directories, `/Applications/Atom/bin`, `~/Applications/Atom/bin`, and `~/Library/Application Support/Atom/bin` |
+| Windows | `%USERPROFILE%\.atom-lang\bin`, `%LOCALAPPDATA%\Atom\bin`, `%LOCALAPPDATA%\Programs\Atom\bin`, or `Atom\bin` under the Program Files directories |
+
+`ATOM_HOME` and `atom.toolchainPath` can select another installation. `atom.languageServerPath` and `atom.runtimePath` can override individual executables. Relative toolchain paths are resolved against the selected workspace folder. Use **Atom: Show Toolchain Information** to confirm discovery and **Atom: Open Language Server Logs** to inspect server messages. The extension offers an **Install Atom** action when discovery fails. [Official installation guide](https://atom-lang.com/install/)
 
 Run, check, compile, build, publish, and REPL commands run in integrated terminals. Set `atom.projectEntry` to change the project entry point from `main.atom`. Set `atom.executionMode` and `atom.programArguments` for runs. Build and publish settings control output paths, build profile, and embedded resources. JIT, native build, and standalone publishing commands depend on the installed runtime's reported capabilities.
 
@@ -66,7 +74,13 @@ The `atom` settings object controls diagnostics, `warnings`, `inlayHints`, `inde
 
 ## Debugging
 
-Atom's VM tracks bytecode-to-source locations and live frames. The VM runs nested calls synchronously and exposes interruption and coroutine suspension. A shared Debug Adapter Protocol server would need resumable frame stops, a safe cross-thread pause mechanism, and debugger metadata for source-level local and capture names. Debugger integration is deferred until those VM capabilities are available.
+Open a saved Atom source file in a trusted workspace, click its gutter to set a breakpoint, and press **F5**. The extension uses the installed SDK's debugger and can launch the active file without `launch.json`. Continue, step in, step over, step out, pause, and stop use the normal editor debug controls. The Call Stack and Variables views show live Atom frames and their named bindings. Console output appears in the Debug Console.
+
+Debug sessions run source on the interpreter and pause at Atom instruction boundaries. A pause or stop requested during a blocking native call takes effect when that call returns. Worker threads run outside the debugger. Enable **Uncaught runtime errors** in the Breakpoints view to inspect the failing frame before it is unwound.
+
+Watch expressions use the selected frame. They support binding names, literals, arithmetic, comparisons, and indexed or named collection reads. Each expression is limited to 4 KiB of source, 128 syntax nodes, and 1 MiB of temporary managed allocations. Calls, assignments, and slices are rejected. Strings in the Variables and Watch views are previewed up to 4 KiB.
+
+Optional launch settings include the source file, working directory, program arguments, project file, module paths, and whether to stop on entry. `atom.debuggerPath` can override the SDK's built-in adapter with a DAP executable that accepts `--stdio`.
 
 ## Verification
 

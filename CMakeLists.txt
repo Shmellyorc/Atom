@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Atom VERSION 0.3.0 LANGUAGES C)
+project(Atom VERSION 0.3.1 LANGUAGES C)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -89,6 +89,7 @@ set(atom_sources
     src/common/files.c
     src/common/heap.c
     src/common/memory.c
+    src/common/name_index.c
     src/common/number.c
     src/common/package.c
     src/common/unicode.c
@@ -252,6 +253,11 @@ if(ATOM_BUILD_CLI)
     target_include_directories(atom_cli PRIVATE src)
     target_link_libraries(atom_cli PRIVATE Atom::Static)
     target_compile_definitions(atom_cli PRIVATE $<$<BOOL:${ATOM_WITH_JIT}>:ATOM_WITH_JIT>)
+    if(ATOM_WITH_JSON)
+        target_sources(atom_cli PRIVATE cli/debug.c cli/debug_watch.c)
+        target_link_libraries(atom_cli PRIVATE atom_json gc)
+        target_compile_definitions(atom_cli PRIVATE ATOM_CLI_DEBUG)
+    endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
         target_sources(atom_cli PRIVATE cli/publish.c)
         target_compile_definitions(atom_cli PRIVATE ATOM_CLI_PUBLISH)

@@ -326,6 +326,55 @@ static Node *postfix(Parser *parser, Node *left)
     return result;
 }
 
+static Node *new_binary(Parser *parser, Token token, int precedence)
+{
+    take(parser, token.kind);
+    Node *binary = node(parser, N_BINARY, token.loc);
+    if (binary)
+    {
+        binary->op = token.kind;
+        binary->right = expression(parser, precedence + 1);
+    }
+    return binary;
+}
+
+static Node *chain_start(Parser *parser, Node *first, bool right_associative)
+{
+    Node *chain = node(parser, N_CHAIN, first->loc);
+    if (chain)
+    {
+        chain->left = first->left;
+        chain->body = first;
+        chain->op = first->op;
+        chain->flag = right_associative;
+        first->left = NULL;
+    }
+    return chain;
+}
+
+static Node *right_binary(Parser *parser, Node *left, Token token, int precedence)
+{
+    Node *first = new_binary(parser, token, precedence);
+    if (!first)
+    {
+        return NULL;
+    }
+    first->left = left;
+    Node *tail = first;
+    while (parser->status == ATOM_OK && parser->tokens.items[parser->pos - 1].kind != T_DEDENT &&
+           current(parser).kind == token.kind)
+    {
+        Node *term = new_binary(parser, current(parser), precedence);
+        if (!term)
+        {
+            break;
+        }
+        tail->next = term;
+        tail = term;
+    }
+    return first == tail ? first : chain_start(parser, first, true);
+}
+
 Node *expression(Parser *parser, int minimum)
 {
     if (parser->status != ATOM_OK)
@@ -339,7 +388,8 @@ Node *expression(Parser *parser, int minimum)
     }
     ++parser->depth;
     Node *left = prefix(parser);
-    unsigned chain = 0;
+    unsigned postfix_depth = 0;
+    Node *tail = NULL, *chain = NULL;
     while (left && parser->status == ATOM_OK)
     {
         if (parser->pos && parser->tokens.items[parser->pos - 1].kind == T_DEDENT)
@@ -353,27 +403,50 @@ Node *expression(Parser *parser, int minimum)
         {
             break;
         }
-        if (++chain >= 128)
-        {
-            parse_error(parser, token.loc, "expression chain is too long");
-            break;
-        }
         if (post)
         {
+            if (++postfix_depth >= 128)
+            {
+                parse_error(parser, token.loc, "postfix expression nesting is too deep");
+                break;
+            }
             left = postfix(parser, left);
+            tail = chain = NULL;
         }
         else
         {
-            take(parser, token.kind);
-            Node *binary = node(parser, N_BINARY, token.loc);
+            postfix_depth = 0;
+            if (token.kind == T_POWER || token.kind == T_COALESCE)
+            {
+                left = right_binary(parser, left, token, prec);
+                tail = chain = NULL;
+                continue;
+            }
+            Node *binary = new_binary(parser, token, prec);
             if (!binary)
             {
                 break;
             }
-            binary->op = token.kind;
-            binary->left = left;
-            binary->right = expression(parser, prec + (token.kind != T_POWER && token.kind != T_COALESCE));
-            left = binary;
+            if (!tail)
+            {
+                binary->left = left;
+                left = binary;
+            }
+            else
+            {
+                if (!chain)
+                {
+                    left = chain = chain_start(parser, tail, false);
+                    if (!chain)
+                    {
+                        break;
+                    }
+                }
+                tail->next = binary;
+                chain->op = token.kind;
+                chain->loc = token.loc;
+            }
+            tail = binary;
         }
     }
     --parser->depth;

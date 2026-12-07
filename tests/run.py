@@ -246,6 +246,12 @@ def installed_sdk(build, work, env, compiler, cache, sanitizers):
     command(atom, "emit-c", ROOT / "examples" / "config.atom", "-o", generated, env=env)
     dispatch = work / "dispatch-fixture.c"
     command(atom, "emit-c", TESTS / "dispatch-guarantees.atom", "-o", dispatch, env=env)
+    wide_source = work / "dispatch-guarantees-wide.atom"
+    extra_parameters = ", ".join(f"wide{i} = 0" for i in range(255))
+    wide_source.write_text((TESTS / "dispatch-guarantees.atom").read_text().replace(
+        "func calculate(stop):", f"func calculate(stop, {extra_parameters}):", 1), encoding="ascii")
+    wide_dispatch = work / "dispatch-fixture-wide.c"
+    command(atom, "emit-c", wide_source, "-o", wide_dispatch, env=env)
     stack = work / "stack-fixture.c"
     command(atom, "emit-c", TESTS / "stack-limit.atom", "-o", stack, env=env)
     consumer = work / "consumer"
@@ -314,6 +320,10 @@ def main():
         env["ATOM_CC"] = str(wrapper)
 
     atom, products = installed_sdk(build, work, env, compiler, cache, options.sanitizers)
+    print(command(sys.executable, TESTS / "scalability.py", atom, env=env)[0], flush=True)
+    if "atom debug --stdio" in command(atom, "--help", env=env)[0]:
+        print(command(sys.executable, TESTS / "lsp/debug.py", atom, products / f"ffi-fixture{LIBRARY}",
+                      env=env)[0], flush=True)
     if options.arch:
         target = work / "target.atom"
         target.write_text("use runtime\n"
@@ -322,9 +332,16 @@ def main():
         command(atom, "run", target, "--vm", env=env)
     jit = LINUX and not options.no_jit
     dispatch_source = TESTS / "dispatch-guarantees.atom"
+    wide_instruction_counts = set()
     for mode in (("vm", "jit", "aot") if jit else ("vm", "aot")):
         runner = "dispatch-aot" if mode == "aot" else "dispatch-vm"
         print(command(products / f"{runner}{EXE}", dispatch_source, mode, env=env)[0], flush=True)
+        runner = "dispatch-wide-aot" if mode == "aot" else "dispatch-vm"
+        wide_result = command(products / f"{runner}{EXE}", work / "dispatch-guarantees-wide.atom",
+                              mode, "wide", env=env)[0]
+        wide_instruction_counts.add(re.search(r"instructions=(\d+)", wide_result)[1])
+        print(wide_result, flush=True)
+    assert len(wide_instruction_counts) == 1, wide_instruction_counts
     for mode in (("vm", "jit", "aot") if jit else ("vm", "aot")):
         runner = "stack-aot" if mode == "aot" else "stack-vm"
         print(command(products / f"{runner}{EXE}", TESTS / "stack-limit.atom",

@@ -37,6 +37,12 @@ target_compile_options(dispatch-aot PRIVATE -UNDEBUG)
 target_include_directories(dispatch-aot PRIVATE "${atom_dispatch_directory}")
 target_link_libraries(dispatch-aot PRIVATE Atom::Static Threads::Threads)
 
+add_executable(dispatch-wide-aot ../dispatch-guarantees.c)
+target_compile_definitions(dispatch-wide-aot PRIVATE DISPATCH_AOT DISPATCH_WIDE_AOT)
+target_compile_options(dispatch-wide-aot PRIVATE -UNDEBUG)
+target_include_directories(dispatch-wide-aot PRIVATE "${atom_dispatch_directory}")
+target_link_libraries(dispatch-wide-aot PRIVATE Atom::Static Threads::Threads)
+
 add_executable(fusion-vm ../fusion-vm.c ../../src/vm/execute.c)
 target_include_directories(fusion-vm PRIVATE ../../src)
 target_compile_definitions(fusion-vm PRIVATE ATOM_TEST_FUSION
@@ -55,7 +61,7 @@ foreach(target stack-vm stack-aot)
 endforeach()
 
 if(MINGW)
-    foreach(target embed-static embed-shared ffi-fixture native-extension generated-app dispatch-vm dispatch-aot fusion-vm stack-vm stack-aot)
+    foreach(target embed-static embed-shared ffi-fixture native-extension generated-app dispatch-vm dispatch-aot dispatch-wide-aot fusion-vm stack-vm stack-aot)
         target_link_options(${target} PRIVATE -static)
     endforeach()
 endif()

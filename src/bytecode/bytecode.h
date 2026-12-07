@@ -16,7 +16,7 @@
     X(TRY) X(END_TRY) X(CATCH) X(THROW) X(YIELD) X(SESSION_STORE) X(SESSION_CONST) X(RETHROW) \
     X(MEMBER_CHAIN) X(MEMBER_TARGET) X(TARGET_GET) X(TARGET_SET) X(NEXT_VALUE) \
     X(RECORD_ADD) X(RECORD_SUB) X(RECORD_MUL) X(SUM_F64) X(RECORD_BATCH) \
-    X(METHOD) X(CALL_METHOD) X(ARRAY_RESERVE)
+    X(METHOD) X(CALL_METHOD) X(ARRAY_RESERVE) X(SLOT_GET) X(SLOT_SET)
 
 typedef enum
 {
@@ -75,6 +75,27 @@ static inline unsigned x_of(Word w)
 {
     return w >> 16;
 }
+
+// Wide ABC and ABx instructions share the same layout. ABx uses b for x and leaves c zero.
+typedef struct
+{
+    uint32_t op, a, b, c;
+} Instruction;
+
+static inline bool uses_abx(Op op)
+{
+    return op == OP_LOAD || op == OP_BUILTIN || op == OP_CLOSURE || op == OP_DICT || op == OP_ARRAY_RESERVE ||
+           op == OP_SLOT_GET || op == OP_SLOT_SET || (op >= OP_JUMP && op <= OP_JSET) ||
+           (op >= OP_IMPORT && op <= OP_TRY) || op == OP_SESSION_STORE || op == OP_SESSION_CONST ||
+           (op >= OP_RECORD_ADD && op <= OP_RECORD_MUL);
+}
+
+static inline Instruction unpack_word(Word w)
+{
+    Op op = op_of(w);
+    return uses_abx(op) ? (Instruction){ op, a_of(w), x_of(w), 0 }
+                        : (Instruction){ op, a_of(w), b_of(w), c_of(w) };
+}
 static inline bool native_poll_at(Word word, size_t pc)
 {
     Op op = op_of(word);
@@ -100,28 +121,50 @@ static inline bool integer_arithmetic(Op op, int64_t a, int64_t b, int64_t *out)
 
 typedef struct
 {
-    uint8_t slot;
+    uint32_t slot;
     bool parent_cell;
 } Capture;
+
+typedef struct
+{
+    const char *name;
+    unsigned slot;
+    enum
+    {
+        DEBUG_REGISTER,
+        DEBUG_CELL,
+        DEBUG_CAPTURE,
+        DEBUG_SLOT
+    } kind;
+} DebugBinding;
 
 struct Prototype
 {
     const char *name;
-    uint16_t parent, index;
-    uint8_t registers, parameters, required, cells, capture_count, iterators;
+    uint32_t parent, index;
+    uint32_t registers, parameters, required, cells, capture_count, iterators;
     bool variadic, receiver, stack_frame_safe;
     uint8_t stack_call_capture; // One-based capture slot for a guarded recursive call.
     uint8_t native_flags;
     uint8_t array_pair_reserve; // One-based reserve instruction, or zero.
-    uint8_t *parameter_cells;
+    uint32_t *parameter_cells;
     Word *code;
+    Instruction *wide_code;
     const uint8_t *instruction_plan;
     Location *locations;
     size_t length, capacity, location_capacity;
     AtomValue *constants;
     size_t constant_count, constant_capacity;
     Capture *captures;
+    uint32_t binding_slots;
+    DebugBinding *debug_bindings;
+    size_t debug_binding_count;
 };
+
+static inline Instruction instruction_at(const Prototype *function, size_t pc)
+{
+    return function->wide_code ? function->wide_code[pc] : unpack_word(function->code[pc]);
+}
 
 static inline bool reuse_ffi_record_at(const Prototype *function, size_t pc)
 {

@@ -81,6 +81,17 @@ void vm_trace(AtomVM *vm)
         }
     }
     vm->diagnostic.trace = trace.data;
+    if (vm->debug_error && vm->diagnostic.status == ATOM_RUNTIME_ERROR)
+    {
+        for (const Frame *frame = vm->frame; frame; frame = frame->caller)
+        {
+            if (frame->handler_count)
+            {
+                return;
+            }
+        }
+        vm->debug_error(vm->debug_context, vm->frame, &vm->diagnostic);
+    }
 }
 
 void atom_interrupt(AtomVM *vm)

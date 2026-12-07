@@ -3,40 +3,80 @@
 unsigned alloc_regs(Emitter *emitter, unsigned count, Location loc)
 {
     unsigned base = emitter->next;
-    if (count > 255 - base)
+    if (count > UINT32_MAX - base)
     {
-        compile_error(emitter->compiler, loc, "expression requires too many registers");
+        compile_error(emitter->compiler, loc, "register count exceeds the bytecode representation");
         return 0;
     }
     emitter->next += count;
     if (emitter->next > emitter->proto->registers)
     {
-        emitter->proto->registers = (uint8_t)emitter->next;
+        emitter->proto->registers = emitter->next;
     }
     return base;
 }
 
-size_t emit_word(Emitter *emitter, Word word, Location loc)
+static bool promote(Emitter *emitter)
+{
+    Prototype *proto = emitter->proto;
+    size_t capacity = 0;
+    if (!mem_grow((void **)&proto->wide_code, &capacity, proto->length + 1, sizeof(*proto->wide_code), true))
+    {
+        emitter->compiler->status = ATOM_NO_MEMORY;
+        return false;
+    }
+    for (size_t pc = 0; pc < proto->length; ++pc)
+    {
+        proto->wide_code[pc] = unpack_word(proto->code[pc]);
+    }
+    mem_free(proto->code);
+    proto->code = NULL;
+    proto->capacity = capacity;
+    return true;
+}
+
+size_t emit_word(Emitter *emitter, Instruction instruction, Location loc)
 {
     Prototype *proto = emitter->proto;
     if (emitter->compiler->status != ATOM_OK)
     {
         return 0;
     }
-    if (proto->length >= UINT16_MAX)
+    if (proto->length >= UINT32_MAX)
     {
-        compile_error(emitter->compiler, loc, "function exceeds bytecode size limit");
+        compile_error(emitter->compiler, loc, "instruction count exceeds the bytecode representation");
         return 0;
     }
     size_t next = proto->length;
-    if (!mem_grow((void **)&proto->code, &proto->capacity, next + 1, sizeof(*proto->code), true) ||
+    bool bx = uses_abx(instruction.op);
+    if (!proto->wide_code &&
+        (next == UINT16_MAX || proto->registers > UINT8_MAX || proto->cells > UINT8_MAX ||
+         proto->capture_count > UINT8_MAX || proto->iterators > UINT8_MAX || instruction.a > UINT8_MAX ||
+         instruction.b > (bx ? UINT16_MAX : UINT8_MAX) || instruction.c > UINT8_MAX) &&
+        !promote(emitter))
+    {
+        return 0;
+    }
+    bool stored =
+        proto->wide_code
+            ? mem_grow((void **)&proto->wide_code, &proto->capacity, next + 1, sizeof(*proto->wide_code), true)
+            : mem_grow((void **)&proto->code, &proto->capacity, next + 1, sizeof(*proto->code), true);
+    if (!stored ||
         !mem_grow(
             (void **)&proto->locations, &proto->location_capacity, next + 1, sizeof(*proto->locations), true))
     {
         emitter->compiler->status = ATOM_NO_MEMORY;
         return 0;
     }
-    proto->code[next] = word;
+    if (proto->wide_code)
+    {
+        proto->wide_code[next] = instruction;
+    }
+    else
+    {
+        proto->code[next] = bx ? abx(instruction.op, instruction.a, instruction.b)
+                               : abc(instruction.op, instruction.a, instruction.b, instruction.c);
+    }
     proto->locations[next] = loc;
     return proto->length++;
 }
@@ -47,16 +87,28 @@ void patch(Emitter *emitter, size_t instruction, unsigned target)
     {
         return;
     }
-    Word old = emitter->proto->code[instruction];
-    emitter->proto->code[instruction] = abx(op_of(old), a_of(old), target);
+    Prototype *proto = emitter->proto;
+    if (!proto->wide_code && target > UINT16_MAX && !promote(emitter))
+    {
+        return;
+    }
+    if (proto->wide_code)
+    {
+        proto->wide_code[instruction].b = target;
+    }
+    else
+    {
+        Word old = proto->code[instruction];
+        proto->code[instruction] = abx(op_of(old), a_of(old), target);
+    }
 }
 
 unsigned literal(Emitter *emitter, AtomValue value, Location loc)
 {
     Prototype *proto = emitter->proto;
-    if (proto->constant_count >= UINT16_MAX)
+    if (proto->constant_count >= UINT32_MAX)
     {
-        compile_error(emitter->compiler, loc, "function has too many constants");
+        compile_error(emitter->compiler, loc, "constant count exceeds the bytecode representation");
         return 0;
     }
     if (!mem_grow((void **)&proto->constants,
@@ -84,17 +136,23 @@ unsigned named_literal(Emitter *emitter, const char *name, Location loc)
     return literal(emitter, value, loc);
 }
 
+static bool stored_in_slot(const Emitter *emitter, const Binding *binding)
+{
+    return emitter->proto->binding_slots && binding->reg >= emitter->scope->parameter_count;
+}
+
 unsigned local_register(const Emitter *emitter, const Node *node)
 {
     if (node->kind != N_NAME)
     {
-        return UINT8_MAX;
+        return UINT32_MAX;
     }
     Binding *binding = node->binding;
-    if (!binding || binding->owner != emitter->scope || binding->cell != UINT8_MAX ||
+    if (!binding || binding->owner != emitter->scope || binding->cell != UINT32_MAX ||
+        stored_in_slot(emitter, binding) ||
         (emitter->compiler->program->interactive && !binding->owner->parent))
     {
-        return UINT8_MAX;
+        return UINT32_MAX;
     }
     return binding->reg;
 }
@@ -102,22 +160,26 @@ unsigned local_register(const Emitter *emitter, const Node *node)
 void emit_read(Emitter *emitter, Node *node, unsigned dest)
 {
     Binding *binding = node->binding;
-    Word word;
+    Instruction word;
     if (!binding || (emitter->compiler->program->interactive && !binding->owner->parent))
     {
-        word = abx(OP_BUILTIN, dest, named_literal(emitter, node->name, node->loc));
+        word = ins_abx(OP_BUILTIN, dest, named_literal(emitter, node->name, node->loc));
     }
     else if (binding->owner != emitter->scope)
     {
-        word = abc(OP_UP_GET, dest, node->capture, 0);
+        word = ins_abc(OP_UP_GET, dest, node->capture, 0);
     }
-    else if (binding->cell != UINT8_MAX)
+    else if (binding->cell != UINT32_MAX)
     {
-        word = abc(OP_LOCAL_GET, dest, binding->cell, 0);
+        word = ins_abc(OP_LOCAL_GET, dest, binding->cell, 0);
+    }
+    else if (stored_in_slot(emitter, binding))
+    {
+        word = ins_abx(OP_SLOT_GET, dest, binding->reg - emitter->scope->parameter_count);
     }
     else
     {
-        word = abc(OP_READ, dest, binding->reg, 0);
+        word = ins_abc(OP_READ, dest, binding->reg, 0);
     }
     emit_word(emitter, word, node->loc);
 }
@@ -125,24 +187,28 @@ void emit_read(Emitter *emitter, Node *node, unsigned dest)
 void emit_write(Emitter *emitter, Node *node, unsigned src)
 {
     Binding *binding = node->binding;
-    Word word;
+    Instruction word;
     if (emitter->compiler->program->interactive && !emitter->scope->parent)
     {
-        word = abx(binding->constant ? OP_SESSION_CONST : OP_SESSION_STORE,
-                   src,
-                   named_literal(emitter, node->name, node->loc));
+        word = ins_abx(binding->constant ? OP_SESSION_CONST : OP_SESSION_STORE,
+                       src,
+                       named_literal(emitter, node->name, node->loc));
     }
     else if (binding->owner != emitter->scope)
     {
-        word = abc(OP_UP_SET, node->capture, src, 0);
+        word = ins_abc(OP_UP_SET, node->capture, src, 0);
     }
-    else if (binding->cell != UINT8_MAX)
+    else if (binding->cell != UINT32_MAX)
     {
-        word = abc(OP_LOCAL_SET, binding->cell, src, 0);
+        word = ins_abc(OP_LOCAL_SET, binding->cell, src, 0);
+    }
+    else if (stored_in_slot(emitter, binding))
+    {
+        word = ins_abx(OP_SLOT_SET, src, binding->reg - emitter->scope->parameter_count);
     }
     else
     {
-        word = abc(OP_MOVE, binding->reg, src, 0);
+        word = ins_abc(OP_MOVE, binding->reg, src, 0);
     }
     emit_word(emitter, word, node->loc);
 }
@@ -152,7 +218,7 @@ unsigned emit_function(Compiler *compiler,
                        const char *name,
                        Node *parameters,
                        Node *body,
-                       uint16_t parent,
+                       uint32_t parent,
                        Location loc)
 {
     if (compiler->status != ATOM_OK)
@@ -160,9 +226,9 @@ unsigned emit_function(Compiler *compiler,
         return 0;
     }
     ProgramData *program = compiler->program;
-    if (program->count >= UINT16_MAX)
+    if (program->count >= UINT32_MAX)
     {
-        compile_error(compiler, loc, "module has too many functions");
+        compile_error(compiler, loc, "prototype count exceeds the bytecode representation");
         return 0;
     }
     Prototype *proto = mem_alloc(sizeof(*proto));
@@ -175,33 +241,84 @@ unsigned emit_function(Compiler *compiler,
         compiler->status = ATOM_NO_MEMORY;
         return 0;
     }
-    uint16_t index = (uint16_t)program->count;
+    uint32_t index = (uint32_t)program->count;
     program->functions[program->count++] = proto;
     proto->name = name ? name : "<function>";
     proto->parent = parent;
     proto->index = index;
-    proto->registers = scope->local_count;
+    if (index || !program->interactive)
+    {
+        if (scope->local_count > COMPACT_LOCALS)
+        {
+            proto->binding_slots = (uint32_t)(scope->local_count - scope->parameter_count);
+            proto->registers = scope->parameter_count;
+        }
+        else
+        {
+            proto->registers = (uint32_t)scope->local_count;
+        }
+    }
     proto->cells = scope->cell_count;
     proto->capture_count = scope->capture_count;
     proto->receiver =
         parameters && !parameters->flag && !parameters->right && !strcmp(parameters->name, "self");
+    if (compiler->vm->debug_step)
+    {
+        if (scope->capture_count > SIZE_MAX - scope->local_count)
+        {
+            compiler->status = ATOM_NO_MEMORY;
+            return 0;
+        }
+        size_t count = scope->local_count + scope->capture_count;
+        if (count)
+        {
+            proto->debug_bindings = mem_array(count, sizeof(*proto->debug_bindings), false);
+            if (!proto->debug_bindings)
+            {
+                compiler->status = ATOM_NO_MEMORY;
+                return 0;
+            }
+            for (unsigned i = 0; i < scope->local_count; ++i)
+            {
+                Binding *binding = scope->locals[i];
+                bool slot = proto->binding_slots && binding->reg >= scope->parameter_count;
+                proto->debug_bindings[i] =
+                    (DebugBinding){ .name = binding->name,
+                                    .slot = binding->cell != UINT32_MAX ? binding->cell
+                                            : slot                      ? binding->reg - scope->parameter_count
+                                                                        : binding->reg,
+                                    .kind = binding->cell != UINT32_MAX ? DEBUG_CELL
+                                            : slot                      ? DEBUG_SLOT
+                                                                        : DEBUG_REGISTER };
+            }
+            for (unsigned i = 0; i < scope->capture_count; ++i)
+            {
+                proto->debug_bindings[scope->local_count + i] = (DebugBinding){
+                    .name = scope->captures[i].binding->name, .slot = i, .kind = DEBUG_CAPTURE
+                };
+            }
+            proto->debug_binding_count = count;
+        }
+    }
     if (scope->capture_count)
     {
-        size_t bytes = scope->capture_count * sizeof(*proto->captures);
-        proto->captures = mem_atomic(bytes);
+        proto->captures = mem_array(scope->capture_count, sizeof(*proto->captures), true);
         if (!proto->captures)
         {
             compiler->status = ATOM_NO_MEMORY;
             return 0;
         }
-        memcpy(proto->captures, scope->captures, bytes);
+        for (size_t i = 0; i < scope->capture_count; ++i)
+        {
+            proto->captures[i] = scope->captures[i].operand;
+        }
     }
     Emitter emitter = {
-        .compiler = compiler, .scope = scope, .proto = proto, .index = index, .next = scope->local_count
+        .compiler = compiler, .scope = scope, .proto = proto, .index = index, .next = proto->registers
     };
     if (parameters)
     {
-        proto->parameter_cells = mem_atomic(scope->local_count);
+        proto->parameter_cells = mem_array(scope->parameter_count, sizeof(*proto->parameter_cells), true);
         if (!proto->parameter_cells)
         {
             compiler->status = ATOM_NO_MEMORY;
@@ -221,7 +338,7 @@ unsigned emit_function(Compiler *compiler,
         }
         else
         {
-            size_t present = emit_word(&emitter, abx(OP_JSET, param->binding->reg, 0), param->loc);
+            size_t present = emit_word(&emitter, ins_abx(OP_JSET, param->binding->reg, 0), param->loc);
             unsigned dst = alloc_regs(&emitter, 1, param->loc);
             emit_expr(&emitter, param->right, dst);
             emit_write(&emitter, param, dst);
@@ -245,18 +362,18 @@ unsigned emit_function(Compiler *compiler,
     if (!index && program->interactive)
     {
         unsigned reg = alloc_regs(&emitter, 1, loc);
-        emit_word(&emitter, abc(OP_NULL, reg, 0, 0), loc);
-        emit_word(&emitter, abc(OP_RETURN, reg, 0, 0), loc);
+        emit_word(&emitter, ins_abc(OP_NULL, reg, 0, 0), loc);
+        emit_word(&emitter, ins_abc(OP_RETURN, reg, 0, 0), loc);
     }
     else if (!index)
     {
-        emit_word(&emitter, abc(OP_RETURN_MODULE, 0, 0, 0), loc);
+        emit_word(&emitter, ins_abc(OP_RETURN_MODULE, 0, 0, 0), loc);
     }
     else
     {
         unsigned ret = alloc_regs(&emitter, 1, loc);
-        emit_word(&emitter, abc(OP_NULL, ret, 0, 0), loc);
-        emit_word(&emitter, abc(OP_RETURN, ret, 0, 0), loc);
+        emit_word(&emitter, ins_abc(OP_NULL, ret, 0, 0), loc);
+        emit_word(&emitter, ins_abc(OP_RETURN, ret, 0, 0), loc);
     }
     return index;
 }
@@ -278,7 +395,7 @@ AtomStatus compile_source(AtomVM *vm, const AtomSource *source, bool interactive
     program->interactive = interactive;
     Compiler compiler = { .vm = vm, .program = program };
     Scope *root = resolve(&compiler, NULL, NULL, body);
-    emit_function(&compiler, root, "<module>", NULL, body, UINT16_MAX, (Location){ 1, 1 });
+    emit_function(&compiler, root, "<module>", NULL, body, UINT32_MAX, (Location){ 1, 1 });
     if (compiler.status != ATOM_OK)
     {
         return compiler.status;

@@ -1,4 +1,5 @@
 #include "ffi_internal.h"
+#include "vm/stack.h"
 #include "common/gc_alloc.h"
 
 _Thread_local ForeignCall *ffi_active_call;
@@ -228,6 +229,11 @@ invoke(AtomVM *vm, NativeBinding *binding, size_t argc, const AtomValue *argv, A
     {
         return atom_error(vm, "wrong number of native call arguments");
     }
+    // Small scalar calls use the stack reserve already checked at VM entry.
+    if (binding->stack_bytes > 512 && !vm_stack_available_for(vm, binding->stack_bytes))
+    {
+        return vm_stack_error(vm);
+    }
 #if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
     enum
     {
@@ -239,9 +245,9 @@ invoke(AtomVM *vm, NativeBinding *binding, size_t argc, const AtomValue *argv, A
     Storage local[inline_count], result = { 0 };
     void *local_args[inline_count];
     Pin local_pins[inline_count];
-    Storage *raw = argc <= INLINE_FFI_ARGS ? local : mem_alloc(argc * sizeof(*raw));
-    void **args = argc <= INLINE_FFI_ARGS ? local_args : mem_alloc(argc * sizeof(*args));
-    Pin *pins = argc <= INLINE_FFI_ARGS ? local_pins : mem_alloc(argc * sizeof(*pins));
+    Storage *raw = argc <= INLINE_FFI_ARGS ? local : mem_array(argc, sizeof(*raw), false);
+    void **args = argc <= INLINE_FFI_ARGS ? local_args : mem_array(argc, sizeof(*args), false);
+    Pin *pins = argc <= INLINE_FFI_ARGS ? local_pins : mem_array(argc, sizeof(*pins), false);
     if (!raw || !args || !pins)
     {
         return ATOM_NO_MEMORY;

@@ -14,6 +14,7 @@ static bool initialize_vm(AtomVM *vm, const AtomConfig *config)
     if (config)
     {
         vm->config = *config;
+        package_index_config(&vm->config);
         if (config->argc && !config->argv)
         {
             return false;
@@ -474,7 +475,7 @@ AtomStatus atom_run_native(AtomVM *vm,
     }
     for (size_t i = 0; i < count; ++i)
     {
-        if (!functions[i])
+        if (!functions[i] || (program->data->functions[i]->wide_code && functions[i] != atom_native_interpret))
         {
             return vm_fail(vm, ATOM_BYTECODE_ERROR, NULL, (Location){ 0 }, "missing native function");
         }
@@ -482,7 +483,7 @@ AtomStatus atom_run_native(AtomVM *vm,
     if (vm->config.share_loaders_with_workers)
     {
         HeapBudget *saved = heap_enter(vm->heap);
-        AtomNativeEntry *entries = mem_alloc(count * sizeof(*entries));
+        AtomNativeEntry *entries = mem_array(count, sizeof(*entries), false);
         heap_enter(saved);
         if (!entries)
         {
@@ -523,7 +524,25 @@ bool atom_set_native_modules(AtomVM *vm, unsigned abi, const AtomNativeModule *m
             }
         }
     }
+    NameIndex index = { 0 };
+    if (count >= 32)
+    {
+        HeapBudget *saved = heap_enter(vm->heap);
+        bool ok = true;
+        for (size_t i = 0; i < count && ok; ++i)
+        {
+            ok = name_index_add(&index, 0, NULL, modules[i].name, &modules[i]);
+        }
+        if (!ok)
+        {
+            name_index_free(&index);
+            heap_enter(saved);
+            return false;
+        }
+        heap_enter(saved);
+    }
     vm->native_modules = modules;
     vm->native_module_count = count;
+    vm->native_module_index = index;
     return true;
 }

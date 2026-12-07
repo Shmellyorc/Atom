@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -11,6 +11,14 @@ import { openRuntime } from "../../website/playground/runtime.mjs";
 const [build, native] = process.argv.slice(2);
 if (!build) throw new Error("Usage: node tests/wasm/conformance.mjs WASM_BUILD [NATIVE_ATOM]");
 const artifact = (name) => pathToFileURL(resolve(build, name));
+const largeModule = Array.from({ length: 5000 }, (_, i) => `export const v${i} = ${i}\n`).join("")
+  + "assert(v4999 == 4999)\nprint(v4999)\n";
+const captureNames = Array.from({ length: 300 }, (_, i) => `v${i}`);
+const wideClosures = "func make():\n"
+  + captureNames.map((name, i) => `    ${name} = ${i}\n`).join("")
+  + "    func read():\n        v299 += 1\n"
+  + `        return [${captureNames.join(", ")}]\n`
+  + "    return read\nreader = make()\nassert(reader()[299] == 300)\nprint(reader()[299])\n";
 
 const { default: createProbe } = await import(artifact("atom_wasm_probe.mjs"));
 const callRoots = async (scanLocals) => {
@@ -28,18 +36,37 @@ console.log("embedding root kept a packed view alive after the originating VM wa
 if (native) {
   const scratch = await mkdtemp(join(tmpdir(), "atom-wasm-"));
   try {
-    const file = fileURLToPath(new URL("portable.atom", import.meta.url));
+    const portable = fileURLToPath(new URL("portable.atom", import.meta.url));
+    const large = join(scratch, "large.atom");
+    await writeFile(large, largeModule);
+    const wide = join(scratch, "wide.atom");
+    await writeFile(wide, wideClosures);
     const output = join(scratch, "portable.atomb");
-    execFileSync(resolve(native), ["compile", file, "-o", output]);
-    const encoded = await readFile(output);
     const probe = await createProbe();
-    const address = probe._malloc(encoded.length);
-    assert.ok(address);
-    probe.HEAPU8.set(encoded, address);
-    assert.equal(await probe.ccall("atom_test_native_bytecode", "number", ["number", "number"],
-      [address, encoded.length], { async: true }), 0);
-    probe._free(address);
-    console.log("native bytecode decoded, re-encoded byte for byte, and executed in WebAssembly");
+    const decode = async (encoded) => {
+      const address = probe._malloc(encoded.length);
+      assert.ok(address);
+      try {
+        probe.HEAPU8.set(encoded, address);
+        return await probe.ccall("atom_test_native_bytecode", "number", ["number", "number"],
+          [address, encoded.length], { async: true });
+      } finally {
+        probe._free(address);
+      }
+    };
+    for (const [file, version] of [[portable, 4], [large, 5], [wide, 6]]) {
+      execFileSync(resolve(native), ["compile", file, "-o", output]);
+      const encoded = await readFile(output);
+      assert.equal(encoded[5], version);
+      assert.equal(await decode(encoded), 0);
+      if (version === 6) {
+        assert.equal(await decode(encoded.subarray(0, encoded.length - 1)), 3, "truncated wide instruction");
+        const badOpcode = Buffer.from(encoded);
+        badOpcode.writeUInt32LE(0xffffffff, badOpcode.length - 24);
+        assert.equal(await decode(badOpcode), 3, "invalid wide opcode");
+      }
+      console.log(`native bytecode v${version} decoded, re-encoded byte for byte, and executed in WebAssembly`);
+    }
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
@@ -48,6 +75,13 @@ if (native) {
 const runtime = await openRuntime(artifact("atom.mjs"));
 const run = (source, limits) => runtime.run(sourceBytes(source), limits);
 assert.equal((await run("use runtime\nprint(runtime.platform, runtime.architecture)")).output, "emscripten wasm32\n");
+const largeResult = await run(largeModule);
+assert.equal(largeResult.status, 0, largeResult.message);
+assert.equal(largeResult.output, "4999\n");
+const wideResult = await run(wideClosures);
+assert.equal(wideResult.status, 0, wideResult.message);
+assert.equal(wideResult.output, "301\n");
+assert.match((await run(wideClosures, { instructions: 600 })).message, /instruction limit exceeded/);
 
 const fixtures = {
   "../language.atom": "language passed\n",
