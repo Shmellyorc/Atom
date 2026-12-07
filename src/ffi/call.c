@@ -229,17 +229,9 @@ invoke(AtomVM *vm, NativeBinding *binding, size_t argc, const AtomValue *argv, A
     {
         return atom_error(vm, "wrong number of native call arguments");
     }
-#if defined(__STDC_NO_VLA__) || defined(_MSC_VER)
-    enum
-    {
-        inline_count = INLINE_FFI_ARGS
-    };
-#else
-    size_t inline_count = argc && argc <= INLINE_FFI_ARGS ? argc : 1;
-#endif
-    Storage local[inline_count], result = { 0 };
-    void *local_args[inline_count];
-    Pin local_pins[inline_count];
+    Storage local[INLINE_FFI_ARGS], result = { 0 };
+    void *local_args[INLINE_FFI_ARGS];
+    Pin local_pins[INLINE_FFI_ARGS];
     Storage *raw = argc <= INLINE_FFI_ARGS ? local : mem_array(argc, sizeof(*raw), false);
     void **args = argc <= INLINE_FFI_ARGS ? local_args : mem_array(argc, sizeof(*args), false);
     Pin *pins = argc <= INLINE_FFI_ARGS ? local_pins : mem_array(argc, sizeof(*pins), false);

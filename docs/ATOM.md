@@ -8060,7 +8060,15 @@ The installed `atom_native.h` API supports generated code, publishing and source
 
 Atom uses compact format 4 when the bytecode fits the v0.3.0 representation and format 5 when it needs independent binding slots within that compact layout. Format 6 supports 32-bit counts and operands and can carry compact and wide prototypes together. Each compact instruction occupies four bytes. Each wide instruction stores an opcode and three 32-bit fields in 16 bytes. The location map uses a logical instruction index in either layout.
 
-MIR and generated-C AOT lower compact prototypes. Wide prototypes use the VM in both modes, including calls originating in native code. Wide functions can spend more time in dispatch when a hot loop would otherwise use native code. Normal instruction limits, interruption, exceptions, and coroutine suspension apply across the transition. The disassembler labels wide prototypes.
+MIR and generated-C AOT continue to lower eligible compact prototypes to native code. Wide prototypes use the VM in both modes, including calls originating in native code. Normal instruction limits, interruption, exceptions, and coroutine suspension apply across the transition. The disassembler labels wide prototypes.
+
+In a paired Linux x86-64 test with GCC 16.2.0, a four-million-iteration loop took 1.11–1.12 times as long in a wide VM prototype as in a compact VM prototype. In an AOT executable the wide prototype took about 12 times as long because the compact loop ran as native code. The wide fixture used unreachable statements to force the wider instruction format. The measured gap applies to that loop.
+
+### Representation and resource limits
+
+Format 6 encodes instruction and prototype counts, constants, registers, binding slots, captures, call operands, branch targets, and text byte lengths in fields up to 32 bits wide. Some fields reserve a sentinel value. Host address space and allocation limits can be reached sooner, especially on wasm32. Native FFI signatures also depend on libffi's argument-count and target ABI constraints and on available native stack space.
+
+The lexer and parser bound indentation, string interpolation, and recursive statement and expression nesting. A flat binary chain uses iterative parsing and compilation. VM hosts can impose independent call, instruction, and managed-memory budgets. The browser has [Playground resource limits](webassembly.md#limits), and AtomLS bounds the size and depth of editor analysis separately.
 
 ### Embedded assets
 
