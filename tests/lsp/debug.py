@@ -103,6 +103,49 @@ def debug_shutdown(executable, directory):
                 process.kill()
 
 
+def debug_diagnostics(executable, directory):
+    entry = directory / "entry file.atom"
+    entry.write_text("pass\nbad = !\n")
+
+    def cli_error():
+        result = subprocess.run([str(executable), "run", str(entry), "--vm"], capture_output=True,
+                                encoding="utf-8", timeout=10)
+        assert result.returncode == 1, result
+        return result.stderr
+
+    entry_summary = cli_error().splitlines()[0]
+    assert entry_summary.endswith(":2:7: error: unexpected character"), entry_summary
+    with Debugger(executable) as d:
+        d.request("initialize")
+        d.request("launch", program=str(entry), error=entry_summary)
+        d.disconnect_after_termination()
+
+    middle = directory / "middle.atom"
+    leaf = directory / "leaf module.atom"
+    entry.write_text("use './middle.atom' as middle\n")
+    middle.write_text("use './leaf module.atom' as leaf\n")
+    leaf.write_text("pass\n    bad = !\n")
+    expected = cli_error()
+    assert expected.splitlines()[0].endswith(":2:11: error: unexpected character"), expected
+    with Debugger(executable) as d:
+        d.launch(entry)
+        diagnostic = d.event("output")
+        assert diagnostic["category"] == "stderr"
+        assert Path(diagnostic["source"]["path"]).resolve() == leaf.resolve(), diagnostic
+        assert (diagnostic["line"], diagnostic["column"]) == (2, 11), diagnostic
+        assert diagnostic["output"] == expected.splitlines(keepends=True)[0]
+        trace = expected.split("\n", 1)[1]
+        if trace:
+            assert d.event("output")["output"] == trace
+        assert d.event("exited")["exitCode"] == 1
+        d.disconnect_after_termination()
+
+    with Debugger(executable) as d:
+        d.request("initialize")
+        d.request("launch", program=str(directory / "missing.atom"), error="Cannot open the Atom source file.")
+        d.disconnect_after_termination()
+
+
 def debug_wide(executable, fixture, directory):
     source = directory / "main.atom"
     imported = directory / "imported.atom"
@@ -163,6 +206,7 @@ if __name__ == "__main__":
     with TemporaryDirectory(prefix="atom-debug-") as root:
         executable = Path(sys.argv[1]).resolve()
         debug_shutdown(executable, Path(root))
+        debug_diagnostics(executable, Path(root))
         if len(sys.argv) > 2:
             debug_wide(executable, Path(sys.argv[2]).resolve(), Path(root))
     print("DAP checks passed.")

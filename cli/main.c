@@ -1,4 +1,5 @@
 #include "files.h"
+#include "diagnostic.h"
 #include "publish.h"
 #include "build.h"
 #include "package.h"
@@ -63,15 +64,16 @@ static bool ends_with(const char *name, const char *suffix)
 static void diagnostic(const AtomVM *vm, const char *path, const char *source, size_t length)
 {
     const AtomDiagnostic *d = atom_diagnostic(vm);
-    if (d->line && d->filename)
+    Buffer summary = { 0 };
+    if (cli_diagnostic_summary(&summary, d))
     {
-        fprintf(stderr, "%s:%u:%u: ", d->filename, d->line, d->column);
+        fprintf(stderr, "%s\n", summary.data);
     }
-    else if (d->filename)
+    else
     {
-        fprintf(stderr, "%s: ", d->filename);
+        fprintf(stderr, "error: %s\n", d->message ? d->message : "operation failed");
     }
-    fprintf(stderr, "error: %s\n", d->message ? d->message : "operation failed");
+    mem_free(summary.data);
     if (d->line && source && d->filename && !strcmp(path, d->filename))
     {
         size_t offset = 0;

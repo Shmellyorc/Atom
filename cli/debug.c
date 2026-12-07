@@ -1,4 +1,5 @@
 #include "files.h"
+#include "diagnostic.h"
 #include "project.h"
 #include "debug_watch.h"
 #include <errno.h>
@@ -151,19 +152,53 @@ static yyjson_mut_doc *event(Debugger *d, const char *name, yyjson_mut_val **bod
     return doc;
 }
 
-static bool output(Debugger *d, const char *category, const char *bytes, size_t length)
+static bool
+output(Debugger *d, const char *category, const char *bytes, size_t length, const AtomDiagnostic *diagnostic)
 {
     yyjson_mut_val *body;
     yyjson_mut_doc *doc = event(d, "output", &body);
     yyjson_mut_obj_add_str(doc, body, "category", category);
     yyjson_mut_obj_add_strn(doc, body, "output", bytes, length);
+    if (diagnostic && diagnostic->filename && *diagnostic->filename)
+    {
+        yyjson_mut_val *source = yyjson_mut_obj_add_obj(doc, body, "source");
+        yyjson_mut_obj_add_str(doc, source, "path", diagnostic->filename);
+        if (diagnostic->line)
+        {
+            yyjson_mut_obj_add_uint(doc, body, "line", diagnostic->line);
+            if (diagnostic->column)
+            {
+                yyjson_mut_obj_add_uint(doc, body, "column", diagnostic->column);
+            }
+        }
+    }
     write_message(d, doc);
     return !d->done;
 }
 
 static bool print_output(void *context, const char *bytes, size_t length)
 {
-    return output(context, "stdout", bytes, length);
+    return output(context, "stdout", bytes, length, NULL);
+}
+
+static void report_diagnostic(Debugger *d, const AtomDiagnostic *diagnostic)
+{
+    Buffer summary = { 0 };
+    if (cli_diagnostic_summary(&summary, diagnostic) && buf_write(&summary, "\n", 1))
+    {
+        output(d, "stderr", summary.data, summary.length, diagnostic);
+    }
+    else
+    {
+        const char *message = diagnostic->message ? diagnostic->message : "Atom execution failed.";
+        output(d, "stderr", message, strlen(message), diagnostic);
+        output(d, "stderr", "\n", 1, NULL);
+    }
+    mem_free(summary.data);
+    if (diagnostic->trace)
+    {
+        output(d, "stderr", diagnostic->trace, strlen(diagnostic->trace), NULL);
+    }
 }
 
 static bool input_ready(void)
@@ -658,7 +693,7 @@ static bool at_instruction(void *context, Frame *frame)
     return !d->done;
 }
 
-static const char *launch(Debugger *d, yyjson_val *args)
+static const char *launch(Debugger *d, yyjson_val *args, Buffer *summary)
 {
     const char *program = string_field(args, "program");
     yyjson_val *arguments = yyjson_obj_get(args, "args"), *module_paths = yyjson_obj_get(args, "modulePaths");
@@ -726,7 +761,12 @@ static const char *launch(Debugger *d, yyjson_val *args)
     AtomStatus status = atom_compile(d->vm, &source, &d->program);
     free(bytes);
     free(file);
-    return status == ATOM_OK ? NULL : atom_diagnostic(d->vm)->message;
+    if (status == ATOM_OK)
+    {
+        return NULL;
+    }
+    const AtomDiagnostic *diagnostic = atom_diagnostic(d->vm);
+    return cli_diagnostic_summary(summary, diagnostic) ? summary->data : diagnostic->message;
 }
 
 static bool handle(Debugger *d)
@@ -762,12 +802,14 @@ static bool handle(Debugger *d)
     else if (!strcmp(command, "launch") && !d->launch)
     {
         d->launch = input;
-        error = launch(d, args);
+        Buffer summary = { 0 };
+        error = launch(d, args, &summary);
         if (!d->program && !error)
         {
             error = "Cannot compile the Atom source file.";
         }
         write_message(d, response(d, request, error, NULL));
+        mem_free(summary.data);
         if (error)
         {
             d->done = true;
@@ -1092,14 +1134,7 @@ int atom_debug(void)
         {
             if (status != ATOM_OK)
             {
-                const AtomDiagnostic *diagnostic = atom_diagnostic(d.vm);
-                const char *message = diagnostic->message ? diagnostic->message : "Atom execution failed.";
-                output(&d, "stderr", message, strlen(message));
-                output(&d, "stderr", "\n", 1);
-                if (diagnostic->trace)
-                {
-                    output(&d, "stderr", diagnostic->trace, strlen(diagnostic->trace));
-                }
+                report_diagnostic(&d, atom_diagnostic(d.vm));
             }
             yyjson_mut_val *body;
             yyjson_mut_doc *doc = event(&d, "exited", &body);

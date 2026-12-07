@@ -249,7 +249,7 @@ if(ATOM_BUILD_SHARED)
 endif()
 
 if(ATOM_BUILD_CLI)
-    add_library(atom_cli OBJECT cli/main.c cli/files.c cli/repl.c cli/project.c cli/package.c)
+    add_library(atom_cli OBJECT cli/main.c cli/diagnostic.c cli/files.c cli/repl.c cli/project.c cli/package.c)
     target_include_directories(atom_cli PRIVATE src)
     target_link_libraries(atom_cli PRIVATE Atom::Static)
     target_compile_definitions(atom_cli PRIVATE $<$<BOOL:${ATOM_WITH_JIT}>:ATOM_WITH_JIT>)
