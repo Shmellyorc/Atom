@@ -1,5 +1,6 @@
 #include "files.h"
 #include "diagnostic.h"
+#include "debug_output.h"
 #include "project.h"
 #include "debug_watch.h"
 #include <errno.h>
@@ -10,6 +11,7 @@
 #include <io.h>
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <unistd.h>
@@ -44,6 +46,8 @@ typedef enum
 typedef struct
 {
     FILE *wire;
+    DebugOutput *native_output;
+    uint64_t next_output_flush;
     AtomVM *vm;
     AtomProgram *program;
     yyjson_doc *launch, *disconnect;
@@ -104,7 +108,8 @@ static yyjson_mut_doc *message(Debugger *d, const char *type, yyjson_mut_val **r
 
 static char *encode_message(yyjson_mut_doc *doc, size_t *length)
 {
-    char *json = yyjson_mut_write_opts(doc, YYJSON_WRITE_ALLOW_INVALID_UNICODE, NULL, length, NULL);
+    char *json = yyjson_mut_write_opts(
+        doc, YYJSON_WRITE_ALLOW_INVALID_UNICODE | YYJSON_WRITE_ESCAPE_UNICODE, NULL, length, NULL);
     yyjson_mut_doc_free(doc);
     return json;
 }
@@ -183,8 +188,8 @@ static uint64_t diagnostic_column(const AtomDiagnostic *diagnostic)
     return line == diagnostic->line && column == diagnostic->column ? utf16 : 0;
 }
 
-static bool
-output(Debugger *d, const char *category, const char *bytes, size_t length, const AtomDiagnostic *diagnostic)
+static yyjson_mut_doc *output_event(
+    Debugger *d, const char *category, const char *bytes, size_t length, const AtomDiagnostic *diagnostic)
 {
     yyjson_mut_val *body;
     yyjson_mut_doc *doc = event(d, "output", &body);
@@ -204,13 +209,84 @@ output(Debugger *d, const char *category, const char *bytes, size_t length, cons
             }
         }
     }
-    write_message(d, doc);
-    return !d->done;
+    return doc;
+}
+
+static bool
+output(Debugger *d, const char *category, const char *bytes, size_t length, const AtomDiagnostic *diagnostic)
+{
+    return write_message(d, output_event(d, category, bytes, length, diagnostic)) && !d->done;
+}
+
+static bool write_shutdown_message(DebugShutdown *shutdown, Debugger *d, yyjson_mut_doc *doc);
+static bool write_native_batch(Debugger *d, const DebugOutputBuffer buffers[DEBUG_OUTPUT_STREAMS]);
+
+static bool forward_output(Debugger *d, DebugShutdown *shutdown, yyjson_mut_doc *doc)
+{
+    return shutdown ? write_shutdown_message(shutdown, d, doc) : write_message(d, doc);
+}
+
+static bool forward_native_output(Debugger *d,
+                                  DebugShutdown *shutdown,
+                                  const DebugOutputBuffer buffers[DEBUG_OUTPUT_STREAMS])
+{
+    static const char *const categories[] = { "stdout", "stderr" };
+    for (size_t i = 0; i < DEBUG_OUTPUT_STREAMS; ++i)
+    {
+        const DebugOutputBuffer *buffer = &buffers[i];
+        if (buffer->length &&
+            !forward_output(d, shutdown, output_event(d, categories[i], buffer->bytes, buffer->length, NULL)))
+        {
+            return false;
+        }
+        if (buffer->dropped)
+        {
+            char message[128];
+            int length = snprintf(message,
+                                  sizeof(message),
+                                  "Atom debugger dropped %zu bytes of native %s output.\n",
+                                  buffer->dropped,
+                                  categories[i]);
+            if (length > 0 &&
+                !forward_output(d, shutdown, output_event(d, "console", message, (size_t)length, NULL)))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static void flush_native_output(Debugger *d)
+{
+    DebugOutputBuffer buffers[DEBUG_OUTPUT_STREAMS];
+    debug_output_take(d->native_output, buffers);
+    if ((buffers[0].length || buffers[0].dropped || buffers[1].length || buffers[1].dropped) &&
+        !write_native_batch(d, buffers))
+    {
+        // A timed-out write may have delivered part of a frame. Stop using this transport.
+        d->output_failed = d->done = true;
+    }
+}
+
+static void check_native_output(Debugger *d)
+{
+    if (debug_output_pending(d->native_output))
+    {
+        uint64_t now = uv_hrtime();
+        if (now >= d->next_output_flush)
+        {
+            d->next_output_flush = now + 16 * 1000 * 1000;
+            flush_native_output(d);
+        }
+    }
 }
 
 static bool print_output(void *context, const char *bytes, size_t length)
 {
-    return output(context, "stdout", bytes, length, NULL);
+    Debugger *d = context;
+    check_native_output(d);
+    return output(d, "stdout", bytes, length, NULL);
 }
 
 static void report_diagnostic(Debugger *d, const AtomDiagnostic *diagnostic)
@@ -620,6 +696,7 @@ static bool handle(Debugger *d);
 
 static void stop(Debugger *d, Frame *frame, const char *reason, size_t breakpoint)
 {
+    check_native_output(d);
     d->stopped = frame;
     d->step = CONTINUE;
     yyjson_mut_val *body;
@@ -667,6 +744,7 @@ static bool at_instruction(void *context, Frame *frame)
     {
         return false;
     }
+    check_native_output(d);
     const ProgramData *program = frame->function->program;
     const Prototype *proto = frame->function->prototype;
     uint32_t line = proto->locations[frame->pc].line;
@@ -1079,7 +1157,50 @@ static bool open_shutdown_pipe(uv_pipe_t *pipe, int fd)
     return false;
 }
 
-static void finish_transport(Debugger *d)
+static bool write_native_batch(Debugger *d, const DebugOutputBuffer buffers[DEBUG_OUTPUT_STREAMS])
+{
+#ifdef _WIN32
+    int fd = _fileno(d->wire);
+#else
+    int fd = fileno(d->wire);
+    int original_flags = fcntl(fd, F_GETFL);
+    if (original_flags < 0)
+    {
+        return false;
+    }
+#endif
+    if (uv_guess_handle(fd) != UV_NAMED_PIPE)
+    {
+        return forward_native_output(d, NULL, buffers);
+    }
+    DebugShutdown transport = { 0 };
+    if (uv_loop_init(&transport.loop))
+    {
+        return false;
+    }
+    uv_pipe_init(&transport.loop, &transport.output, 0);
+    uv_timer_init(&transport.loop, &transport.timer);
+    transport.timer.data = &transport;
+    uv_timer_start(&transport.timer, expire_shutdown, 1000, 0);
+    bool sent = open_shutdown_pipe(&transport.output, fd) && forward_native_output(d, &transport, buffers);
+    uv_close((uv_handle_t *)&transport.timer, NULL);
+    if (!uv_is_closing((uv_handle_t *)&transport.output))
+    {
+        uv_close((uv_handle_t *)&transport.output, NULL);
+    }
+    uv_run(&transport.loop, UV_RUN_DEFAULT);
+    uv_loop_close(&transport.loop);
+#ifndef _WIN32
+    // The duplicate shares descriptor status flags with the synchronous protocol stream.
+    if (fcntl(fd, F_SETFL, original_flags) == -1)
+    {
+        return false;
+    }
+#endif
+    return sent;
+}
+
+static void finish_transport(Debugger *d, int exit_code, const DebugOutputBuffer buffers[DEBUG_OUTPUT_STREAMS])
 {
     if (d->input_closed || d->output_failed)
     {
@@ -1103,7 +1224,15 @@ static void finish_transport(Debugger *d)
 #endif
     // One deadline covers the event, partial requests, and the reply.
     uv_timer_start(&shutdown.timer, expire_shutdown, 1000, 0);
-    bool sent = write_shutdown_message(&shutdown, d, event(d, "terminated", NULL));
+    bool sent = forward_native_output(d, &shutdown, buffers);
+    if (sent && exit_code >= 0)
+    {
+        yyjson_mut_val *body;
+        yyjson_mut_doc *doc = event(d, "exited", &body);
+        yyjson_mut_obj_add_uint(doc, body, "exitCode", (uint64_t)exit_code);
+        sent = write_shutdown_message(&shutdown, d, doc);
+    }
+    sent = sent && write_shutdown_message(&shutdown, d, event(d, "terminated", NULL));
     if (sent && d->disconnect)
     {
         write_shutdown_message(&shutdown, d, response(d, yyjson_doc_get_root(d->disconnect), NULL, NULL));
@@ -1145,21 +1274,25 @@ int atom_debug(void)
     int fd = _dup(_fileno(stdout));
     FILE *wire = fd >= 0 ? _fdopen(fd, "wb") : NULL;
     if (!wire || _setmode(_fileno(stdin), _O_BINARY) == -1 || _setmode(fd, _O_BINARY) == -1 ||
-        _dup2(_fileno(stderr), _fileno(stdout)) == -1)
+        !SetHandleInformation((HANDLE)_get_osfhandle(fd), HANDLE_FLAG_INHERIT, 0) ||
+        _dup2(_fileno(stderr), _fileno(stdout)) == -1 ||
+        !SetStdHandle(STD_OUTPUT_HANDLE, (HANDLE)_get_osfhandle(_fileno(stdout))))
 #else
     int fd = dup(STDOUT_FILENO);
     FILE *wire = fd >= 0 ? fdopen(fd, "w") : NULL;
-    if (!wire || signal(SIGPIPE, SIG_IGN) == SIG_ERR || dup2(STDERR_FILENO, STDOUT_FILENO) == -1)
+    if (!wire || fcntl(fd, F_SETFD, FD_CLOEXEC) == -1 || signal(SIGPIPE, SIG_IGN) == SIG_ERR ||
+        dup2(STDERR_FILENO, STDOUT_FILENO) == -1)
 #endif
     {
         return 1;
     }
     setvbuf(stdin, NULL, _IONBF, 0);
-    Debugger d = { .wire = wire };
+    Debugger d = { .wire = wire, .native_output = debug_output_open() };
     while (!d.configured && !d.done)
     {
         handle(&d);
     }
+    int exit_code = -1;
     if (!d.done)
     {
         d.active = true;
@@ -1170,10 +1303,7 @@ int atom_debug(void)
             {
                 report_diagnostic(&d, atom_diagnostic(d.vm));
             }
-            yyjson_mut_val *body;
-            yyjson_mut_doc *doc = event(&d, "exited", &body);
-            yyjson_mut_obj_add_uint(doc, body, "exitCode", status == ATOM_OK ? 0 : 1);
-            write_message(&d, doc);
+            exit_code = status == ATOM_OK ? 0 : 1;
         }
     }
     atom_program_free(d.program);
@@ -1189,7 +1319,9 @@ int atom_debug(void)
     project_free(&d.paths, d.explicit_paths);
     yyjson_doc_free(d.launch);
     free(d.args);
-    finish_transport(&d);
+    DebugOutputBuffer buffers[DEBUG_OUTPUT_STREAMS];
+    debug_output_finish(d.native_output, buffers);
+    finish_transport(&d, exit_code, buffers);
     yyjson_doc_free(d.disconnect);
     fclose(wire);
     return 0;

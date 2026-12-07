@@ -2,10 +2,13 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #ifdef _WIN32
+#include <windows.h>
 #define FIXTURE_EXPORT __declspec(dllexport)
 #else
+#include <unistd.h>
 #define FIXTURE_EXPORT
 #endif
 
@@ -37,6 +40,42 @@ typedef int64_t (*ManyArgs)(int64_t,
 FIXTURE_EXPORT int64_t zero_args(void)
 {
     return 42;
+}
+
+FIXTURE_EXPORT int64_t debugger_native_output(int64_t burst)
+{
+    static const char error[] = "native stderr \xff\n";
+    static const char raw[] = "native handle stdout\n";
+    fputs("native stdout: Content-Length: 2\r\n\r\n{}\n", stdout);
+#ifdef _WIN32
+    DWORD written;
+    if (!WriteFile(GetStdHandle(STD_ERROR_HANDLE), error, sizeof(error) - 1, &written, NULL) ||
+        written != sizeof(error) - 1 ||
+        !WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), raw, sizeof(raw) - 1, &written, NULL) ||
+        written != sizeof(raw) - 1)
+    {
+        return 0;
+    }
+#else
+    if (write(STDERR_FILENO, error, sizeof(error) - 1) != sizeof(error) - 1 ||
+        write(STDOUT_FILENO, raw, sizeof(raw) - 1) != sizeof(raw) - 1)
+    {
+        return 0;
+    }
+#endif
+    fputs("native Unicode: \xf0\x9f\x98\x80\n", stdout);
+    char bytes[1024];
+    memset(bytes, burst < 0 ? 0 : 'x', sizeof(bytes));
+    while (burst)
+    {
+        if (fwrite(bytes, 1, sizeof(bytes), stdout) != sizeof(bytes))
+        {
+            return 0;
+        }
+        burst += burst < 0 ? 1 : -1;
+    }
+    fflush(stdout);
+    return 1;
 }
 
 FIXTURE_EXPORT int64_t invoke_zero(ZeroArgs callback)

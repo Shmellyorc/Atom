@@ -159,6 +159,56 @@ def debug_diagnostics(executable, directory):
         d.disconnect_after_termination()
 
 
+def debug_native_output(executable, fixture, directory):
+    source = directory / "native-output.atom"
+    for burst, no_debug in ((0, True), (128, False)):
+        source.write_text(
+            "use ffi\nuse os\n"
+            "lib = ffi.load(os.args[0])\n"
+            "log = ffi.bind(lib, 'debugger_native_output', [i64], i64)\n"
+            f"assert(log({burst}) == 1)\n"
+            "print('Atom stdout')\n")
+        with Debugger(executable) as d:
+            d.request("initialize")
+            d.request("launch", program=str(source), args=[str(fixture)], noDebug=no_debug)
+            d.event("initialized")
+            d.request("configurationDone")
+            assert d.event("exited")["exitCode"] == 0, d.messages
+            d.disconnect_after_termination()
+            output = {}
+            for item in d.messages:
+                if item.get("event") == "output":
+                    body = item["body"]
+                    output[body["category"]] = output.get(body["category"], "") + body["output"]
+            assert "Atom stdout\n" in output["stdout"]
+            assert "native stdout: Content-Length: 2\r\n\r\n{}\n" in output["stdout"]
+            assert "native handle stdout\n" in output["stdout"]
+            assert "native Unicode: \U0001f600\n" in output["stdout"]
+            assert "native stderr \ufffd\n" in output["stderr"]
+            if burst:
+                assert output["stdout"].count("x") <= 16 * 1024
+                assert "dropped" in output["console"]
+
+    source.write_text(
+        "use ffi\nuse os\n"
+        "lib = ffi.load(os.args[0])\n"
+        "log = ffi.bind(lib, 'debugger_native_output', [i64], i64)\n"
+        "while true:\n"
+        "    assert(log(-128) == 1)\n")
+    with subprocess.Popen([str(executable), "debug", "--stdio"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+        # Keep stdout open but unread to exercise active native-output backpressure.
+        process.stdin.write(request_frame(1, "initialize", {})
+                            + request_frame(2, "launch", {"program": str(source), "args": [str(fixture)]})
+                            + request_frame(3, "configurationDone", {}))
+        process.stdin.flush()
+        try:
+            assert process.wait(timeout=6) == 0
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
 def debug_wide(executable, fixture, directory):
     source = directory / "main.atom"
     imported = directory / "imported.atom"
@@ -221,5 +271,7 @@ if __name__ == "__main__":
         debug_shutdown(executable, Path(root))
         debug_diagnostics(executable, Path(root))
         if len(sys.argv) > 2:
-            debug_wide(executable, Path(sys.argv[2]).resolve(), Path(root))
+            fixture = Path(sys.argv[2]).resolve()
+            debug_native_output(executable, fixture, Path(root))
+            debug_wide(executable, fixture, Path(root))
     print("DAP checks passed.")
