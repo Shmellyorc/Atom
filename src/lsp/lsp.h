@@ -7,7 +7,7 @@
 #define LSP_MAX_SOURCE (2u * 1024u * 1024u)
 #define LSP_MAX_DOCUMENTS 512
 #define LSP_MAX_ISSUES 100
-#define LSP_INFERENCE_DEPTH 14
+#define LSP_INFERENCE_DEPTH 32
 
 typedef yyjson_val Json;
 typedef yyjson_mut_val Value;
@@ -17,6 +17,7 @@ typedef struct Document Document;
 typedef struct Server Server;
 typedef struct Index Index;
 typedef struct Input Input;
+typedef struct InferenceCall InferenceCall;
 
 typedef struct
 {
@@ -28,11 +29,20 @@ typedef struct
 
 typedef struct
 {
+    const char *name;
+    Node *key, *value;
+    size_t offset;
+} MemberWrite;
+
+typedef struct
+{
     Binding *binding;
     Node *decl, *value, *import, *receiver;
     Document *imported;
     const char *native_type;
     Node *alternatives[3];
+    MemberWrite *writes;
+    size_t write_count, write_capacity;
     unsigned alternative_count;
     uint64_t import_epoch;
     bool exported, parameter, ambiguous, unknown_assignment;
@@ -106,6 +116,7 @@ struct Server
     uint64_t clock, topology;
     unsigned load_depth, inference_count;
     Binding *inference_bindings[LSP_INFERENCE_DEPTH];
+    const InferenceCall *inference_call;
     bool utf8, snippets, versioned_diagnostics, related_diagnostics, hierarchical_symbols;
     bool document_changes, prepare_rename, diagnostic_tags, initialized, ready, shutdown, output_failed;
     bool configure_request, watch_request, custom_tokens;
@@ -133,6 +144,13 @@ typedef struct
     bool enabled;
 } Metadata;
 
+typedef struct
+{
+    Document *doc;
+    Scope *scope;
+    Node *node;
+} Expression;
+
 typedef struct Shape Shape;
 struct Shape
 {
@@ -142,9 +160,13 @@ struct Shape
     Node *node;
     const Metadata *meta;
     const NativeBinding *native;
+    Expression native_parameters, native_result;
     Binding *binding;
+    const Symbol *dictionary;
+    size_t dictionary_offset;
     const char *module;
-    bool receiver;
+    const Shape *return_hint;
+    bool receiver, native_backed;
     unsigned variant_count;
     Shape *variants;
 };
@@ -156,6 +178,7 @@ typedef struct
     Document *doc;
     Node *decl;
     const char *origin;
+    bool constant;
 } Member;
 
 typedef struct
@@ -269,6 +292,7 @@ Node *expression_before(Server *s, Document *doc, size_t before);
 Shape infer(Server *s, Document *doc, Scope *scope, Node *node, unsigned depth);
 Member member(Server *s, Shape shape, const char *name, unsigned depth);
 size_t members(Server *s, Shape shape, Member *out, size_t max, unsigned depth);
+size_t completion_members(Server *s, Shape shape, const char *prefix, size_t length, Member **out, size_t max);
 const Metadata *metadata(const char *module, const char *name);
 const Metadata *metadata_all(size_t *count);
 bool module_known(const char *module);

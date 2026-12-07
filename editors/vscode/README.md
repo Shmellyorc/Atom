@@ -10,4 +10,6 @@ Use the Command Palette to run, check, compile, build, or publish an Atom progra
 
 Atom uses spaces for indentation. Format on save is enabled for Atom files. The diagnostics, warnings, inlay hints, workspace index, and build outputs can be configured under **Settings → Atom**.
 
+**Atom: Open Language Server Logs** shows the selected SDK path, the initialization result, and completion trigger characters. Enable `atom.serverLogging` for completion result counts. To trace protocol traffic, set the **Atom Language Server** output log level to **Trace** and choose the detail level with `atom.trace.server`.
+
 See the [editor documentation](https://github.com/Shmellyorc/Atom/blob/main/docs/editors.md) for installation and configuration details.

@@ -1,5 +1,13 @@
 # Atom release notes
 
+## 0.3.1
+
+- Larger modules and functions use independently indexed bindings and wide bytecode where needed. The compiler continues to emit compact bytecode for programs that fit the earlier format.
+- AtomLS completes members of large modules and dictionaries returned from factories. VS Code and VSCodium show signatures, hover, navigation, and semantic highlighting for native functions exposed through Atom wrappers.
+- The SDK includes an Atom debug adapter. Press **F5** in a saved Atom file to set breakpoints, step through source, and inspect variables and watches in VS Code or VSCodium.
+
+The native ABI remains 7. The SDK reads compact format 4 and supports formats 5 and 6 for independently indexed bindings and wide operands. See the [editor setup guide](docs/editors.md) and [Atom Language Bible](docs/ATOM.md).
+
 ## 0.3.0
 
 This release adds the Atom Playground and integrates runnable examples throughout the Atom website.

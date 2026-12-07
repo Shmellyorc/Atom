@@ -19,7 +19,7 @@ Native SDKs use the CMake `Release` configuration with `-O3 -DNDEBUG`. Atom's C1
 
 `atom build` compiles generated C using C17 and `-O2`. It requests `--gc-sections` on Linux and Windows, `-dead_strip` on macOS, and static compiler runtime linkage on Windows. Release conformance and native build checks use the selected compiler through `ATOM_CC`.
 
-The bundled library versions and source hashes are defined in the release tag's CMake recipes. The build uses those sources, including BDWGC 8.2.12, libuv 1.53.0, libffi 3.8.2, OpenSSL 4.1.1, and curl 8.23.0 for Atom v0.3.0. The dependency inventory lists the rest of the versions. [Dependency inventory](dependencies.md) · [Dependency recipes](../cmake/Dependencies.cmake) · [Transport recipes](../cmake/Transport.cmake) · [libffi recipe](../cmake/Libffi.cmake)
+The bundled library versions and source hashes are defined in the release tag's CMake recipes. The build uses those sources, including BDWGC 8.2.12, libuv 1.53.0, libffi 3.8.2, OpenSSL 4.1.1, and curl 8.23.0 for Atom v0.3.1. The dependency inventory lists the rest of the versions. [Dependency inventory](dependencies.md) · [Dependency recipes](../cmake/Dependencies.cmake) · [Transport recipes](../cmake/Transport.cmake) · [libffi recipe](../cmake/Libffi.cmake)
 
 ## Benchmark a release SDK
 

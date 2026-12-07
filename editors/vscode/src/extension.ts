@@ -23,7 +23,7 @@ export function activate(context: vscode.ExtensionContext): void {
                 void showInstallationProblem(toolchain.problem ?? 'AtomLS could not be started.');
                 return;
             }
-            output.info(toolchain.serverVersion ?? toolchain.server);
+            output.info(`Starting ${toolchain.serverVersion ?? 'AtomLS'} at ${toolchain.server}`);
             const server: ServerOptions = {
                 command: toolchain.server,
                 args: ['--stdio'],
@@ -38,6 +38,11 @@ export function activate(context: vscode.ExtensionContext): void {
             };
             client = new LanguageClient('atom', 'Atom Language Server', server, options);
             await client.start();
+            const initialized = client.initializeResult;
+            const version = initialized?.serverInfo?.version;
+            const triggers = initialized?.capabilities.completionProvider?.triggerCharacters;
+            output.info(`AtomLS${version ? ` ${version}` : ''} initialized over stdio. ` +
+                `Completion triggers: ${triggers?.map(trigger => JSON.stringify(trigger)).join(', ') || 'none'}.`);
         }).catch((error: unknown) => {
             output.error(String(error));
             void vscode.window.showErrorMessage('AtomLS could not be started. Open the Atom Language Server output for details.');

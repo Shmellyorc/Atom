@@ -66,7 +66,7 @@ static void check_call(Server *s, Document *doc, Scope *scope, Node *node)
     }
     if (callee.native)
     {
-        Node *descriptors = callee.native->call->body->next->next;
+        Node *descriptors = callee.native_parameters.node;
         if (!descriptors || descriptors->kind != N_ARRAY)
         {
             return;

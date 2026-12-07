@@ -1,5 +1,43 @@
 #include "lsp.h"
 
+struct InferenceCall
+{
+    const InferenceCall *parent;
+    Scope *callee;
+    Document *doc;
+    Scope *scope;
+    Node *args;
+};
+
+static Expression argument(Server *s, Expression expression)
+{
+    const InferenceCall *frame = s->inference_call;
+    while (expression.node && expression.node->kind == N_NAME && expression.node->binding)
+    {
+        Binding *binding = expression.node->binding;
+        while (frame && frame->callee != binding->owner)
+        {
+            frame = frame->parent;
+        }
+        if (!frame || !frame->callee || binding->reg >= frame->callee->parameter_count)
+        {
+            break;
+        }
+        Node *actual = frame->args;
+        for (unsigned i = 0; actual && actual->kind != N_SPREAD && i < binding->reg; ++i)
+        {
+            actual = actual->next;
+        }
+        if (!actual || actual->kind == N_SPREAD)
+        {
+            break;
+        }
+        expression = (Expression){ frame->doc, frame->scope, actual };
+        frame = frame->parent;
+    }
+    return expression;
+}
+
 static Shape shaped(Document *doc, Node *node, ShapeKind kind, const char *type)
 {
     return (Shape){ .kind = kind, .doc = doc, .node = node, .type = type };
@@ -64,6 +102,11 @@ static Shape binding_value(Server *s, Document *doc, Symbol *sym, unsigned depth
     {
         result.binding = sym->binding;
     }
+    if (result.kind == SH_DICT && result.node == sym->value && sym->write_count)
+    {
+        result.dictionary = sym;
+        result.dictionary_offset = doc->size;
+    }
     return result;
 }
 
@@ -97,6 +140,149 @@ static Shape meta_shape(const Metadata *meta)
                     .meta = meta };
 }
 
+static bool has_return(Node *body);
+
+static bool statement_returns(Node *statement)
+{
+    switch (statement->kind)
+    {
+    case N_RETURN:
+    case N_YIELD:
+        return true;
+    case N_IF:
+        return has_return(statement->body) || has_return(statement->extra);
+    case N_FOR:
+    case N_WHILE:
+        return has_return(statement->body);
+    case N_TRY:
+        return has_return(statement->body) || has_return(statement->right) || has_return(statement->extra);
+    default:
+        return false;
+    }
+}
+
+static bool has_return(Node *body)
+{
+    for (Node *n = body; n; n = n->next)
+    {
+        if (statement_returns(n))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static Shape guarded_packed_return(Server *s, Shape function, unsigned depth)
+{
+    Document *doc = function.doc;
+    Scope *scope = function.node->scope;
+    for (Node *n = function.node->body; n; n = n->next)
+    {
+        if (!statement_returns(n) && n->kind != N_THROW)
+        {
+            continue;
+        }
+        Node *test = n->kind == N_IF ? n->left : NULL;
+        if (!test || test->kind != N_BINARY || test->op != T_NE || !test->right ||
+            test->right->kind != N_VALUE || test->right->value.type != ATOM_NULL)
+        {
+            break;
+        }
+        Expression operand = argument(s, (Expression){ doc, scope, test->left });
+        if (operand.node == test->left)
+        {
+            break;
+        }
+        Shape layout = infer(s, operand.doc, operand.scope, operand.node, depth + 1);
+        if (layout.kind != SH_LAYOUT && layout.kind != SH_DICT)
+        {
+            break;
+        }
+        for (Node *statement = n->body; statement; statement = statement->next)
+        {
+            if (statement->kind == N_RETURN)
+            {
+                return infer(s, doc, scope, statement->left, depth + 1);
+            }
+            if (statement_returns(statement) || statement->kind == N_THROW)
+            {
+                break;
+            }
+        }
+        break;
+    }
+    return (Shape){ 0 };
+}
+
+static Shape native_wrapper(Server *s, Shape function, unsigned depth)
+{
+    Node *last = function.node->body;
+    while (last && last->next)
+    {
+        last = last->next;
+    }
+    Node *call = last && last->kind == N_RETURN ? last->left : NULL;
+    Node *callee = call && call->kind == N_CALL ? call->left : NULL;
+    if (!callee || callee->kind != N_NAME)
+    {
+        return function;
+    }
+    Symbol *symbol = symbol_for(function.doc, callee->binding);
+    if (!symbol || symbol->unknown_assignment)
+    {
+        return function;
+    }
+    Shape native = { 0 };
+    if (!symbol->ambiguous)
+    {
+        native = infer(s, function.doc, symbol->binding->owner, symbol->value, depth + 1);
+    }
+    else if (symbol->value && symbol->value->kind == N_VALUE && symbol->value->value.type == ATOM_NULL)
+    {
+        for (unsigned i = 0; i < symbol->alternative_count; ++i)
+        {
+            Shape choice = infer(s, function.doc, symbol->binding->owner, symbol->alternatives[i], depth + 1);
+            if (!choice.native ||
+                (native.native && (choice.native_parameters.node != native.native_parameters.node ||
+                                   choice.native_result.node != native.native_result.node)))
+            {
+                return function;
+            }
+            native = choice;
+        }
+    }
+    if (!native.native)
+    {
+        return function;
+    }
+    function.native_backed = true;
+    Node *parameter = function.node->left, *actual = call->body;
+    bool other_return = false;
+    for (Node *n = function.node->body; n != last && !other_return; n = n->next)
+    {
+        other_return = statement_returns(n);
+    }
+    if (parameter && parameter->flag && !parameter->next && actual && !actual->next &&
+        actual->kind == N_SPREAD && actual->left && actual->left->kind == N_NAME &&
+        actual->left->binding == parameter->binding && !other_return)
+    {
+        return native;
+    }
+    // A wrapper can allocate the record for a native output parameter itself.
+    Shape returned = guarded_packed_return(s, function, depth);
+    if (returned.kind == SH_PACKED)
+    {
+        Shape *hint = mem_alloc(sizeof(*hint));
+        if (hint)
+        {
+            *hint = returned;
+            function.return_hint = hint;
+        }
+    }
+    return function;
+}
+
 static Shape return_shape(Server *s, Shape fn, unsigned depth)
 {
     if (depth > LSP_INFERENCE_DEPTH)
@@ -105,12 +291,12 @@ static Shape return_shape(Server *s, Shape fn, unsigned depth)
     }
     if (fn.native)
     {
-        Node *arguments = fn.native->call->body->next->next;
-        Node *result = arguments ? arguments->next : NULL;
-        Shape shape = infer(s, fn.doc, fn.native->scope, result, depth + 1);
+        Expression result = fn.native_result;
+        Shape shape = infer(s, result.doc, result.scope, result.node, depth + 1);
         if (shape.kind == SH_DESCRIPTOR)
         {
-            return shaped(fn.doc, result, SH_LITERAL, !strcmp(shape.type, "void") ? "null" : shape.type);
+            return shaped(
+                result.doc, result.node, SH_LITERAL, !strcmp(shape.type, "void") ? "null" : shape.type);
         }
         return (Shape){ 0 };
     }
@@ -118,26 +304,60 @@ static Shape return_shape(Server *s, Shape fn, unsigned depth)
     {
         return shaped(NULL, NULL, SH_LITERAL, fn.meta->result);
     }
+    if (fn.return_hint)
+    {
+        return *fn.return_hint;
+    }
     if (fn.kind != SH_FUNCTION || !fn.node || !fn.doc)
     {
         return (Shape){ 0 };
     }
+    Shape early = { 0 };
     for (Node *statement = fn.node->body; statement; statement = statement->next)
     {
         if (statement->kind == N_RETURN)
         {
-            return statement->left ? infer(s, fn.doc, fn.node->scope, statement->left, depth + 1)
-                                   : shaped(fn.doc, statement, SH_LITERAL, "null");
+            Shape result = statement->left ? infer(s, fn.doc, fn.node->scope, statement->left, depth + 1)
+                                           : shaped(fn.doc, statement, SH_LITERAL, "null");
+            if (result.kind == SH_FUNCTION && result.node && !result.native)
+            {
+                result = native_wrapper(s, result, depth);
+            }
+            if (!early.native ||
+                (result.native && result.native_parameters.node == early.native_parameters.node &&
+                 result.native_result.node == early.native_result.node))
+            {
+                return result;
+            }
+            break;
         }
-        // Branches can return a different value. A local assignment can still
-        // be resolved by the function's own scope.
-        if (statement->kind == N_IF || statement->kind == N_FOR || statement->kind == N_WHILE ||
-            statement->kind == N_TRY)
+        if (statement->kind == N_IF && !statement->extra && statement->body &&
+            statement->body->kind == N_RETURN && !statement->body->next && !early.native)
+        {
+            early = infer(s, fn.doc, fn.node->scope, statement->body->left, depth + 1);
+            if (early.native)
+            {
+                continue;
+            }
+        }
+        if (statement_returns(statement) || statement->kind == N_THROW)
         {
             break;
         }
     }
     return (Shape){ 0 };
+}
+
+static Shape native_function(Server *s, Document *doc, const NativeBinding *native)
+{
+    Node *args = native->call->body->next->next;
+    return (Shape){ .kind = SH_FUNCTION,
+                    .type = "function",
+                    .doc = doc,
+                    .native = native,
+                    .native_parameters = argument(s, (Expression){ doc, native->scope, args }),
+                    .native_result =
+                        argument(s, (Expression){ doc, native->scope, args ? args->next : NULL }) };
 }
 
 static Shape packed_shape(Shape layout, bool array)
@@ -160,7 +380,8 @@ static Shape call_shape(Server *s, Document *doc, Scope *scope, Node *node, unsi
     {
         if (!*meta->module && !strcmp(meta->name, "create"))
         {
-            Shape layout = infer(s, doc, scope, arg, depth + 1);
+            Expression operand = argument(s, (Expression){ doc, scope, arg });
+            Shape layout = infer(s, operand.doc, operand.scope, operand.node, depth + 1);
             if (layout.kind == SH_DESCRIPTOR && !arg->next)
             {
                 return shaped(doc, node, SH_LITERAL, layout.type);
@@ -201,15 +422,17 @@ static Shape call_shape(Server *s, Document *doc, Scope *scope, Node *node, unsi
                 {
                     if (doc->natives[i].call == node)
                     {
-                        return (Shape){
-                            .kind = SH_FUNCTION, .type = "function", .doc = doc, .native = &doc->natives[i]
-                        };
+                        return native_function(s, doc, &doc->natives[i]);
                     }
                 }
             }
         }
     }
-    return return_shape(s, result, depth + 1);
+    InferenceCall call = { s->inference_call, result.node ? result.node->scope : NULL, doc, scope, arg };
+    s->inference_call = &call;
+    Shape returned = return_shape(s, result, depth + 1);
+    s->inference_call = call.parent;
+    return returned;
 }
 
 Shape infer(Server *s, Document *doc, Scope *scope, Node *node, unsigned depth)
@@ -235,7 +458,13 @@ Shape infer(Server *s, Document *doc, Scope *scope, Node *node, unsigned depth)
         Binding *binding = node->binding ? node->binding : resolve_lookup(scope, node->name);
         if (binding)
         {
-            return exported_shape(s, doc, symbol_for(doc, binding), depth + 1);
+            Symbol *symbol = symbol_for(doc, binding);
+            Shape value = exported_shape(s, doc, symbol, depth + 1);
+            if (value.dictionary && value.dictionary == symbol && node->loc.line)
+            {
+                value.dictionary_offset = text_offset(doc, node->loc);
+            }
+            return value;
         }
         if (descriptor(node->name))
         {
@@ -318,13 +547,56 @@ Shape infer(Server *s, Document *doc, Scope *scope, Node *node, unsigned depth)
     return (Shape){ 0 };
 }
 
-static bool name_matches(const char *filter, const char *name)
+typedef struct
 {
-    return name && (!filter || !strcmp(name, filter));
+    const char *text;
+    size_t length;
+} MemberFilter;
+
+static bool name_matches(MemberFilter filter, const char *name)
+{
+    return name && (!filter.text || (filter.length == SIZE_MAX ? !strcmp(name, filter.text)
+                                                               : !strncmp(name, filter.text, filter.length)));
+}
+
+static size_t first_write(const Symbol *symbol, MemberFilter filter)
+{
+    size_t lo = 0, hi = symbol->write_count;
+    while (lo < hi)
+    {
+        size_t mid = lo + (hi - lo) / 2;
+        int order = filter.length == SIZE_MAX ? strcmp(symbol->writes[mid].name, filter.text)
+                                              : strncmp(symbol->writes[mid].name, filter.text, filter.length);
+        if (order < 0)
+        {
+            lo = mid + 1;
+        }
+        else
+        {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+static const MemberWrite *latest_write(Shape shape, size_t *index)
+{
+    const Symbol *symbol = shape.dictionary;
+    const char *name = symbol->writes[*index].name;
+    const MemberWrite *latest = NULL;
+    do
+    {
+        const MemberWrite *write = symbol->writes + (*index)++;
+        if (write->offset <= shape.dictionary_offset)
+        {
+            latest = write;
+        }
+    } while (*index < symbol->write_count && !strcmp(symbol->writes[*index].name, name));
+    return latest;
 }
 
 static size_t
-collect_members(Server *s, Shape shape, const char *filter, Member *out, size_t max, unsigned depth)
+collect_members(Server *s, Shape shape, MemberFilter filter, Member *out, size_t max, unsigned depth)
 {
     if (depth > LSP_INFERENCE_DEPTH || !max)
     {
@@ -371,7 +643,8 @@ collect_members(Server *s, Shape shape, const char *filter, Member *out, size_t 
         {
             if (!strcmp(all[i].module, shape.module) && name_matches(filter, all[i].name))
             {
-                out[count++] = (Member){ all[i].name, meta_shape(all + i), NULL, NULL, shape.module };
+                out[count++] =
+                    (Member){ all[i].name, meta_shape(all + i), NULL, NULL, shape.module, !all[i].parameters };
             }
         }
     }
@@ -384,7 +657,8 @@ collect_members(Server *s, Shape shape, const char *filter, Member *out, size_t 
             if (sym->exported && name_matches(filter, sym->binding->name))
             {
                 out[count++] = (Member){
-                    sym->binding->name, exported_shape(s, doc, sym, depth + 1), doc, sym->decl, doc->path
+                    sym->binding->name,    exported_shape(s, doc, sym, depth + 1), doc, sym->decl, doc->path,
+                    sym->binding->constant
                 };
             }
         }
@@ -398,14 +672,30 @@ collect_members(Server *s, Shape shape, const char *filter, Member *out, size_t 
             if (native->receiver->kind == N_NAME && native->receiver->binding == shape.binding &&
                 name_matches(filter, native->name))
             {
-                Shape fn = { .kind = SH_FUNCTION, .type = "function", .doc = doc, .native = native };
-                out[count++] = (Member){ native->name, fn, doc, native->call->body->next, doc->path };
+                out[count++] = (Member){ native->name, native_function(s, doc, native),
+                                         doc,          native->call->body->next,
+                                         doc->path,    false };
             }
         }
     }
     else if ((shape.kind == SH_DICT || shape.kind == SH_PACKED || shape.kind == SH_LAYOUT) && shape.node)
     {
         Document *doc = shape.doc;
+        const Symbol *dictionary = shape.dictionary;
+        if (dictionary)
+        {
+            size_t i = filter.text ? first_write(dictionary, filter) : 0;
+            while (i < dictionary->write_count && count < max &&
+                   name_matches(filter, dictionary->writes[i].name))
+            {
+                const MemberWrite *write = latest_write(shape, &i);
+                if (write)
+                {
+                    Shape value = infer(s, doc, dictionary->binding->owner, write->value, depth + 1);
+                    out[count++] = (Member){ write->name, value, doc, write->key, NULL, false };
+                }
+            }
+        }
         for (Node *item = shape.node->body; item && count < max; item = item->next)
         {
             if (item->kind != N_ENTRY || !item->left || item->left->kind != N_VALUE)
@@ -416,6 +706,15 @@ collect_members(Server *s, Shape shape, const char *filter, Member *out, size_t 
             if (!name_matches(filter, name))
             {
                 continue;
+            }
+            if (dictionary)
+            {
+                size_t i = first_write(dictionary, (MemberFilter){ name, SIZE_MAX });
+                if (i < dictionary->write_count && !strcmp(dictionary->writes[i].name, name) &&
+                    latest_write(shape, &i))
+                {
+                    continue;
+                }
             }
             Scope *scope = scope_at(doc, text_offset(doc, item->loc));
             Shape value = infer(s, doc, scope, item->right, depth + 1);
@@ -428,7 +727,7 @@ collect_members(Server *s, Shape shape, const char *filter, Member *out, size_t 
             {
                 value.receiver = true;
             }
-            out[count++] = (Member){ name, value, doc, item->left, NULL };
+            out[count++] = (Member){ name, value, doc, item->left, NULL, false };
         }
     }
     return count;
@@ -436,13 +735,56 @@ collect_members(Server *s, Shape shape, const char *filter, Member *out, size_t 
 
 size_t members(Server *s, Shape shape, Member *out, size_t max, unsigned depth)
 {
-    return collect_members(s, shape, NULL, out, max, depth);
+    return collect_members(s, shape, (MemberFilter){ 0 }, out, max, depth);
+}
+
+size_t completion_members(Server *s, Shape shape, const char *prefix, size_t length, Member **out, size_t max)
+{
+    Shape base = shape;
+    while (base.kind == SH_UNION && base.variant_count)
+    {
+        base = base.variants[0];
+    }
+    size_t upper = 0;
+    if (base.kind == SH_MODULE)
+    {
+        if (base.module)
+        {
+            metadata_all(&upper);
+        }
+        else if (base.doc)
+        {
+            upper = base.doc->symbol_count;
+        }
+    }
+    else if (base.kind == SH_NATIVE && base.doc)
+    {
+        upper = base.doc->native_count;
+    }
+    else if ((base.kind == SH_DICT || base.kind == SH_PACKED || base.kind == SH_LAYOUT) && base.node)
+    {
+        upper = base.dictionary ? base.dictionary->write_count : 0;
+        for (Node *entry = base.node->body; entry && upper < max; entry = entry->next)
+        {
+            ++upper;
+        }
+    }
+    if (!upper)
+    {
+        return 0;
+    }
+    size_t capacity = upper < max ? upper : max;
+    *out = mem_alloc(capacity * sizeof(**out));
+    return *out ? collect_members(s, shape, (MemberFilter){ prefix, length }, *out, capacity, 0) : 0;
 }
 
 Member member(Server *s, Shape shape, const char *name, unsigned depth)
 {
     Member result = { 0 };
-    collect_members(s, shape, name, &result, 1, depth);
+    if (name)
+    {
+        collect_members(s, shape, (MemberFilter){ name, SIZE_MAX }, &result, 1, depth);
+    }
     return result;
 }
 
@@ -512,17 +854,22 @@ const char *signature(Shape shape, const char *name, const char **labels, size_t
     }
     else if (shape.native)
     {
-        Node *args = shape.native->call->body->next->next;
+        Expression params = shape.native_parameters;
+        Node *args = params.node;
         if (args && args->kind == N_ARRAY)
         {
             for (Node *p = args->body; p && *count < 254; p = p->next)
             {
-                append_parameter(&text, labels, count, source_token(shape.doc, p));
+                append_parameter(&text, labels, count, source_token(params.doc, p));
             }
         }
-        if (args && args->next)
+        else
         {
-            result = source_token(shape.doc, args->next);
+            append_parameter(&text, labels, count, "...arguments");
+        }
+        if (shape.native_result.node)
+        {
+            result = source_token(shape.native_result.doc, shape.native_result.node);
         }
     }
     else if (shape.node)
@@ -582,6 +929,12 @@ const char *description(Shape shape, const char *name)
         buf_write(&text,
                   "\n\nNative function declared by `ffi.bind`.",
                   sizeof("\n\nNative function declared by `ffi.bind`.") - 1);
+    }
+    else if (shape.native_backed)
+    {
+        buf_write(&text,
+                  "\n\nAtom wrapper around a native function.",
+                  sizeof("\n\nAtom wrapper around a native function.") - 1);
     }
     else if (shape.kind == SH_DESCRIPTOR)
     {

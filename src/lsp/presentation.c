@@ -140,7 +140,7 @@ static int classify(Request *req, Token token, bool interpolation)
             (req->doc->tokens.items[i - 2].kind == T_DOT || req->doc->tokens.items[i - 2].kind == T_OPTIONAL))
         {
             Member m = member_at(req, token);
-            if (m.shape.native)
+            if (m.shape.native || m.shape.native_backed)
             {
                 return SEM_NATIVE;
             }
@@ -148,7 +148,7 @@ static int classify(Request *req, Token token, bool interpolation)
             {
                 return m.shape.receiver ? SEM_METHOD : SEM_FUNCTION;
             }
-            if (m.shape.meta && !m.shape.meta->parameters)
+            if (m.constant)
             {
                 return SEM_CONSTANT;
             }
@@ -187,7 +187,7 @@ static int classify(Request *req, Token token, bool interpolation)
         return SEM_TYPE;
     }
     Shape shape = infer(req->server, req->doc, occ->scope, occ->node, 0);
-    if (shape.native)
+    if (shape.native || shape.native_backed)
     {
         return SEM_NATIVE;
     }

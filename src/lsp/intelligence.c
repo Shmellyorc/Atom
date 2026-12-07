@@ -127,10 +127,6 @@ static void add_completion(Request *req,
                            const char *insert,
                            bool snippet)
 {
-    if (yyjson_mut_arr_size(items) >= 200 || has_label(items, name))
-    {
-        return;
-    }
     Reply *r = req->reply;
     Value *item = object(r);
     string(item, r, "label", name);
@@ -155,6 +151,22 @@ static void add_completion(Request *req,
         integer(item, r, "insertTextFormat", 2);
     }
     push(items, item);
+}
+
+static void add_global_completion(Request *req,
+                                  Value *items,
+                                  const char *name,
+                                  Shape shape,
+                                  const char *origin,
+                                  int kind,
+                                  unsigned rank,
+                                  const char *insert,
+                                  bool snippet)
+{
+    if (yyjson_mut_arr_size(items) < 200 && !has_label(items, name))
+    {
+        add_completion(req, items, name, shape, origin, kind, rank, insert, snippet);
+    }
 }
 
 static Token import_token(Document *doc, size_t at)
@@ -223,28 +235,29 @@ Value *completion(Request *req)
                 if (*all[i].module && module_available(all[i].module) &&
                     prefix_matches(all[i].module, prefix, length))
                 {
-                    add_completion(req,
-                                   items,
-                                   all[i].module,
-                                   (Shape){ .kind = SH_MODULE, .module = all[i].module, .type = "module" },
-                                   NULL,
-                                   9,
-                                   0,
-                                   NULL,
-                                   false);
+                    add_global_completion(
+                        req,
+                        items,
+                        all[i].module,
+                        (Shape){ .kind = SH_MODULE, .module = all[i].module, .type = "module" },
+                        NULL,
+                        9,
+                        0,
+                        NULL,
+                        false);
                 }
             }
             if (req->server->snippets && !length)
             {
-                add_completion(req,
-                               items,
-                               "File import",
-                               (Shape){ 0 },
-                               NULL,
-                               15,
-                               1,
-                               "'./${1:module.atom}' as ${2:module}",
-                               true);
+                add_global_completion(req,
+                                      items,
+                                      "File import",
+                                      (Shape){ 0 },
+                                      NULL,
+                                      15,
+                                      1,
+                                      "'./${1:module.atom}' as ${2:module}",
+                                      true);
             }
         }
         return items;
@@ -259,19 +272,29 @@ Value *completion(Request *req)
     Shape receiver = receiver_before(req, start, &dot);
     if (dot)
     {
-        Member available[200];
-        size_t count = members(req->server, receiver, available, 200, 0);
-        for (size_t i = 0; i < count; ++i)
+        enum
         {
-            if (prefix_matches(available[i].name, prefix, length))
+            member_limit = 1024
+        };
+        Member *available = NULL;
+        size_t count = completion_members(req->server, receiver, prefix, length, &available, member_limit + 1);
+        for (size_t i = 0; i < count && i < member_limit; ++i)
+        {
+            Member m = available[i];
+            if ((!m.shape.meta || metadata_available(m.shape.meta)) &&
+                ((receiver.kind != SH_DICT && receiver.kind != SH_NATIVE) || !has_label(items, m.name)))
             {
-                Member m = available[i];
-                if (!m.shape.meta || metadata_available(m.shape.meta))
-                {
-                    add_completion(
-                        req, items, m.name, m.shape, m.origin, item_kind(m.shape, NULL, true), 0, NULL, false);
-                }
+                int kind = item_kind(m.shape, NULL, true);
+                add_completion(
+                    req, items, m.name, m.shape, m.origin, m.constant && kind == 5 ? 21 : kind, 0, NULL, false);
             }
+        }
+        if (count > member_limit)
+        {
+            Value *list = object(r);
+            put_bool(list, r, "isIncomplete", true);
+            put(list, r, "items", items);
+            return list;
         }
         return items;
     }
@@ -293,7 +316,7 @@ Value *completion(Request *req)
             }
             Node name = { .kind = N_NAME, .name = binding->name, .binding = binding };
             Shape shape = infer(req->server, doc, scope, &name, 0);
-            add_completion(
+            add_global_completion(
                 req, items, binding->name, shape, NULL, item_kind(shape, sym, false), rank, NULL, false);
         }
     }
@@ -301,15 +324,15 @@ Value *completion(Request *req)
     {
         if (descriptor(descriptor_names[i]) && prefix_matches(descriptor_names[i], prefix, length))
         {
-            add_completion(req,
-                           items,
-                           descriptor_names[i],
-                           (Shape){ .kind = SH_DESCRIPTOR },
-                           "Representation descriptor",
-                           25,
-                           41,
-                           NULL,
-                           false);
+            add_global_completion(req,
+                                  items,
+                                  descriptor_names[i],
+                                  (Shape){ .kind = SH_DESCRIPTOR },
+                                  "Representation descriptor",
+                                  25,
+                                  41,
+                                  NULL,
+                                  false);
         }
     }
     size_t n;
@@ -319,7 +342,7 @@ Value *completion(Request *req)
         if (!*all[i].module && metadata_available(all + i) && prefix_matches(all[i].name, prefix, length))
         {
             Shape shape = { .kind = SH_FUNCTION, .meta = all + i };
-            add_completion(req, items, all[i].name, shape, "Core", 3, 40, NULL, false);
+            add_global_completion(req, items, all[i].name, shape, "Core", 3, 40, NULL, false);
         }
     }
     for (size_t i = 0; i < sizeof(keywords) / sizeof(*keywords); ++i)
@@ -328,15 +351,15 @@ Value *completion(Request *req)
         {
             bool snippet = req->server->snippets && !strcmp(keywords[i], "func") &&
                            trim_left(doc, start) == doc->lines[text_line(doc, start)];
-            add_completion(req,
-                           items,
-                           keywords[i],
-                           (Shape){ 0 },
-                           NULL,
-                           14,
-                           42,
-                           snippet ? "func ${1:name}(${2:parameters}):\n\t${0:pass}" : NULL,
-                           snippet);
+            add_global_completion(req,
+                                  items,
+                                  keywords[i],
+                                  (Shape){ 0 },
+                                  NULL,
+                                  14,
+                                  42,
+                                  snippet ? "func ${1:name}(${2:parameters}):\n\t${0:pass}" : NULL,
+                                  snippet);
         }
     }
     return items;

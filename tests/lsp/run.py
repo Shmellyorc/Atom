@@ -15,7 +15,7 @@ FIXTURE = Path(__file__).with_name("fixture.atom").read_text(encoding="utf-8")
 
 
 def labels(result):
-    return {item["label"] for item in result}
+    return {item["label"] for item in (result["items"] if isinstance(result, dict) else result)}
 
 
 def protocol(executable):
@@ -141,6 +141,73 @@ def editor_features(executable, directory):
         c.stop()
 
 
+def imported_factory(executable, directory):
+    module = directory / "factory.atom"
+    exports = "".join(f"export const Value{i:04} = {i}\n" for i in range(1050))
+    writes = "".join(f"    result.field{i:03} = {i}\n" for i in range(250))
+    module.write_text("""use binary
+use ffi
+export const Pixel = binary.layout({ red = u8, blue = u8 })
+func direct(lib, name, parameters, result, eager):
+    if eager:
+        return ffi.bind(lib, name, parameters, result)
+    native = null
+    return func(...arguments):
+        if native == null:
+            native = ffi.bind(lib, name, parameters, result)
+        return native(...arguments)
+func output(lib, parameters, layout):
+    native = ffi.bind(lib, 'Output', parameters, void)
+    return func(...arguments):
+        if layout != null:
+            record = create(layout)
+            native(record, ...arguments)
+            return record
+        return native(...arguments)
+export func load(path, eager):
+    lib = ffi.load(path)
+    result = { initial = 1 }
+    if eager:
+        print('initializing')
+""" + writes + """    result.Start = direct(lib, 'Start', [i32, cstring], bool, eager)
+    result.Output = output(lib, [ptr], Pixel)
+    result.field249 = result.field249
+    return result
+""" + exports, encoding="utf-8")
+    uri = (directory / "use_factory.atom").as_uri()
+    source = ("use './factory.atom' as factory\nobj = factory.load('unused', false)\n"
+              "obj.Start(1, 'sample')\nimage = obj.Output()\nprint(obj.field249)\n")
+    with Client(executable, {"serverLogging": True}) as c:
+        capabilities = c.start(directory)["capabilities"]
+        assert "." in capabilities["completionProvider"]["triggerCharacters"]
+        c.open(uri, source)
+        assert not c.diagnostics(uri, 1)
+        start = find(source, "Start", offset=1)
+        hover = c.document("hover", uri, start)
+        assert "Start(i32, cstring) -> bool" in hover["contents"]["value"], hover
+        assert c.document("definition", uri, start)["uri"] == module.as_uri()
+        field = c.document("hover", uri, find(source, "field249", offset=1))
+        assert "`i64`" in field["contents"]["value"], field
+        assert c.document("signatureHelp", uri, find(source, "Start(", offset=6))["signatures"][0]["label"] == (
+            "Start(i32, cstring) -> bool")
+        for version, (tail, names) in enumerate([
+            ("obj.", {"initial", "Start", "Output", "field249"}),
+            ("image.", {"red", "blue"}),
+            ("factory.", set()),
+            ("factory.Pix", {"Pixel"}),
+            ("factory.Value1049", {"Value1049"}),
+        ], 2):
+            edited = source + tail + "\n"
+            c.change(uri, version, {"text": edited})
+            result = c.document("completion", uri, find(edited, tail + "\n", offset=len(tail)),
+                                context={"triggerKind": 2, "triggerCharacter": "."})
+            assert names <= labels(result), tail
+            if tail == "factory.":
+                assert result["isIncomplete"] and len(result["items"]) == 1024, result.keys()
+            c.wait(lambda m: m.get("method") == "window/logMessage" and m["params"]["type"] == 3)
+        c.stop()
+
+
 def edits_and_diagnostics(executable, directory, encoding):
     uri = (directory / "edits.atom").as_uri()
     source = "print('🎮', name)\n"
@@ -249,6 +316,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="atom lsp ") as tmp:
         directory = Path(tmp).resolve()
         editor_features(options.atomls, directory)
+        imported_factory(options.atomls, directory)
         for encoding in ("utf-16", "utf-8"):
             edits_and_diagnostics(options.atomls, directory, encoding)
         workspace(options.atomls, directory)

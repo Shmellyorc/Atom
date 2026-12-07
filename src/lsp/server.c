@@ -207,6 +207,21 @@ static void register_watcher(Server *s)
     yyjson_mut_doc_free(r);
 }
 
+static void log_count(Server *s, const char *format, size_t count)
+{
+    Reply *r = yyjson_mut_doc_new(NULL);
+    if (r)
+    {
+        char message[96];
+        snprintf(message, sizeof(message), format, count);
+        Value *params = object(r);
+        integer(params, r, "type", 3); // LSP MessageType.Info
+        string(params, r, "message", message);
+        notify(s, "window/logMessage", r, params);
+        yyjson_mut_doc_free(r);
+    }
+}
+
 static void receive_notification(Server *s, const char *method, Json *params)
 {
     if (!strcmp(method, "initialized") && s->initialized && !s->shutdown && !s->ready)
@@ -383,7 +398,13 @@ static Value *dispatch(Request *req, const char *method)
     }
     if (!strcmp(feature, "completion"))
     {
-        return completion(req);
+        Value *result = completion(req);
+        if (s->settings.logging)
+        {
+            Value *items = yyjson_mut_is_obj(result) ? yyjson_mut_obj_get(result, "items") : result;
+            log_count(s, "AtomLS completion returned %zu items.", yyjson_mut_arr_size(items));
+        }
+        return result;
     }
     if (!strcmp(feature, "hover"))
     {
@@ -567,10 +588,6 @@ static int atomls_main(int argc, char **argv)
         {
             break;
         }
-    }
-    if (s.settings.logging)
-    {
-        fprintf(stderr, "atomls: stopping with %zu cached documents\n", s.doc_count);
     }
     workspace_free(&s);
     input_stop(&s);

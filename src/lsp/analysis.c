@@ -288,6 +288,58 @@ static int compare_occurrences(const void *left, const void *right)
     return (a > b) - (a < b);
 }
 
+static int compare_member_writes(const void *left, const void *right)
+{
+    const MemberWrite *a = left, *b = right;
+    int name = strcmp(a->name, b->name);
+    return name ? name : (a->offset > b->offset) - (a->offset < b->offset);
+}
+
+static void collect_member_writes(Document *doc)
+{
+    for (size_t i = 0; i < doc->region_count; ++i)
+    {
+        Region *region = doc->regions + i;
+        Node *body = region->function ? region->function->body : doc->tree;
+        for (Node *n = body; n; n = n->next)
+        {
+            Node *access = n->left;
+            if (n->kind != N_ASSIGN || !access || (access->kind != N_MEMBER && access->kind != N_INDEX) ||
+                !access->left || access->left->kind != N_NAME || !access->right ||
+                access->right->kind != N_VALUE)
+            {
+                continue;
+            }
+            Symbol *sym = symbol_for(doc, access->left->binding);
+            const char *name = atom_text(access->right->value);
+            if (!sym || sym->binding->owner != region->scope || sym->ambiguous || !sym->value ||
+                sym->value->kind != N_DICT || !name)
+            {
+                continue;
+            }
+            if (mem_grow((void **)&sym->writes,
+                         &sym->write_capacity,
+                         sym->write_count + 1,
+                         sizeof(MemberWrite),
+                         false))
+            {
+                // A read in the assignment's right-hand side still sees the old member.
+                size_t after = n->next ? text_offset(doc, n->next->loc) : region->end - 1;
+                sym->writes[sym->write_count++] =
+                    (MemberWrite){ name, access->right, n->op == T_ASSIGN ? n->right : NULL, after };
+            }
+        }
+    }
+    for (size_t i = 0; i < doc->symbol_count; ++i)
+    {
+        Symbol *sym = doc->symbols + i;
+        if (sym->write_count > 1)
+        {
+            qsort(sym->writes, sym->write_count, sizeof(MemberWrite), compare_member_writes);
+        }
+    }
+}
+
 Occurrence *occurrence_at(Document *doc, size_t offset)
 {
     size_t lo = 0, hi = doc->occurrence_count;
@@ -330,11 +382,10 @@ static void collect_bindings(Server *s, Document *doc, Node *nodes, unsigned dep
             Node *first = n->body, *second = first ? first->next : NULL;
             if (method && module && !strcmp(module, "ffi") && second)
             {
-                if (!strcmp(method, "bind") && second->kind == N_VALUE)
+                if (!strcmp(method, "bind"))
                 {
-                    const char *name = atom_text(second->value);
-                    if (name && *name &&
-                        mem_grow((void **)&doc->natives,
+                    const char *name = second->kind == N_VALUE ? atom_text(second->value) : NULL;
+                    if (mem_grow((void **)&doc->natives,
                                  &doc->native_capacity,
                                  doc->native_count + 1,
                                  sizeof(NativeBinding),
@@ -434,6 +485,7 @@ void analyze(Server *s, Document *doc)
             qsort(doc->symbols, doc->symbol_count, sizeof(Symbol), compare_bindings);
         }
         index_nodes(doc, doc->scope, doc->tree, 0, false);
+        collect_member_writes(doc);
         if (doc->occurrence_count)
         {
             qsort(doc->occurrences, doc->occurrence_count, sizeof(Occurrence), compare_occurrences);

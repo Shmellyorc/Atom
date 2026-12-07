@@ -8108,7 +8108,7 @@ Run **Atom: Run Project** to execute `main.atom` by default. `atom.projectEntry`
 mkdir -p dist
 cd editors/vscode
 npm ci --ignore-scripts
-npm run package -- --out ../../dist/Atom-v0.3.0-vscode.vsix
+npm run package -- --out ../../dist/Atom-v0.3.1-vscode.vsix
 ~~~
 
 ### Neovim and Vim
@@ -8134,7 +8134,7 @@ A Vim LSP client can launch `atomls --stdio` for the `atom` filetype. In the ava
 
 ### Diagnostics and debugging
 
-`atom check FILE` performs compiler diagnostics, `atom fmt FILE` formats source, and `atom disassemble FILE.atomb` inspects bytecode. Runtime errors report source locations and stack traces. There is no Atom debugger adapter in this toolchain. Use `atom build FILE -o EXE --debug` to inspect generated C and native code with a platform debugger.
+`atom check FILE` performs compiler diagnostics, `atom fmt FILE` formats source, and `atom disassemble FILE.atomb` inspects bytecode. Runtime errors report source locations and stack traces. Press **F5** in a saved Atom file to debug source in VS Code or VSCodium using the installed SDK. Set breakpoints, step through functions, and inspect variables and watches. The extension starts the adapter with `atom debug --stdio`. Use `atom build FILE -o EXE --debug` to inspect generated C and native code with a platform debugger.
 
 ## Complete application examples
 

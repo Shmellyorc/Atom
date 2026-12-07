@@ -273,8 +273,8 @@
         },
         "atom.trace.server": {
           "type": "string",
-          "default": "off",
-          "description": "Language server protocol tracing.",
+          "default": "messages",
+          "description": "Protocol trace detail when the Atom Language Server output log level is set to Trace.",
           "enum": [
             "off",
             "messages",
