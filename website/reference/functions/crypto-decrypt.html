@@ -66,8 +66,8 @@
 <p>Authentication failure, bad key/nonce/tag length or missing/invalid byte fields.</p>
 <h2 id="example">Example</h2>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+crypto%0Ause+binary%0Ak+%3D+crypto.random%2832%29%0Asealed+%3D+crypto.encrypt%28k%2C+%27Atom%27%2C+%27record-v1%27%29%0Aassert%28binary.text%28crypto.decrypt%28k%2C+sealed%2C+%27record-v1%27%29%29+%3D%3D+%27Atom%27%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">crypto</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">crypto</span>
 <span class="k">use</span> <span class="n">binary</span>
 <span class="n">k</span> <span class="o">=</span> <span class="n">crypto</span><span class="p">.</span><span class="n">random</span><span class="p">(</span><span class="m">32</span><span class="p">)</span>
 <span class="n">sealed</span> <span class="o">=</span> <span class="n">crypto</span><span class="p">.</span><span class="n">encrypt</span><span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="s">&#39;Atom&#39;</span><span class="p">,</span> <span class="s">&#39;record-v1&#39;</span><span class="p">)</span>

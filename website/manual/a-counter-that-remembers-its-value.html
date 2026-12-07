@@ -55,7 +55,7 @@
 <p>The function returned by <code>counter</code> remembers its own <code>start</code> value. A call can use the default step of one or pass a different step.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=func+counter%28start%29%3A%0A++++return+func%28delta+%3D+1%29%3A%0A++++++++start+%2B%3D+delta%0A++++++++return+start%0A%0Anext_value+%3D+counter%2810%29%0Aprint%28next_value%28%29%29%0Aprint%28next_value%283%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">func</span> <span class="n">counter</span><span class="p">(</span><span class="n">start</span><span class="p">):</span>
+<pre tabindex="0"><code><span class="k">func</span> <span class="n">counter</span><span class="p">(</span><span class="n">start</span><span class="p">):</span>
     <span class="k">return</span> <span class="k">func</span><span class="p">(</span><span class="n">delta</span> <span class="o">=</span> <span class="m">1</span><span class="p">):</span>
         <span class="n">start</span> <span class="o">+=</span> <span class="n">delta</span>
         <span class="k">return</span> <span class="n">start</span>

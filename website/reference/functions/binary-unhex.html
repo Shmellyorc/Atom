@@ -67,7 +67,7 @@
 <h2 id="example">Example</h2>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span><small class="code-note">No console output</small></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+binary%0Aassert%28binary.text%28binary.unhex%28%2741%27%29%29+%3D%3D+%27A%27%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">binary</span>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
 <span class="nb">assert</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">text</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">unhex</span><span class="p">(</span><span class="s">&#39;41&#39;</span><span class="p">))</span> <span class="o">==</span> <span class="s">&#39;A&#39;</span><span class="p">)</span>
 </code></pre>
 </figure>
@@ -75,7 +75,7 @@
 <p>Give unhex hexadecimal text when you need the underlying bytes.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+binary%0Aprint%28binary.text%28binary.unhex%28%2741%27%29%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">binary</span>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">text</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">unhex</span><span class="p">(</span><span class="s">&#39;41&#39;</span><span class="p">)))</span>
 </code></pre>
 </figure>
@@ -89,7 +89,7 @@
 <p>Use a byte buffer when the hexadecimal digits came from binary input.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+binary%0Atext_bytes+%3D+binary.utf8%28%2741%27%29%0Aprint%28binary.text%28binary.unhex%28text_bytes%29%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">binary</span>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
 <span class="n">text_bytes</span> <span class="o">=</span> <span class="n">binary</span><span class="p">.</span><span class="n">utf8</span><span class="p">(</span><span class="s">&#39;41&#39;</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">text</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">unhex</span><span class="p">(</span><span class="n">text_bytes</span><span class="p">)))</span>
 </code></pre>

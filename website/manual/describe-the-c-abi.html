@@ -54,8 +54,8 @@
       <div class="doc-prose"><h2 id="bind-and-call-one-c-function-on-linux">Bind and call one C function on Linux</h2>
 <p>The ABI is the set of rules about how a program calls native code. Match the C argument and result types when creating a binding. This example uses glibc and its C abs function.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=use+ffi%0Alib+%3D+ffi.load%28%27libc.so.6%27%29%0Atry%3A%0A++++absolute+%3D+ffi.bind%28lib%2C+%27abs%27%2C+%5Bi32%5D%2C+i32%29%0A++++print%28absolute%28-7%29%29%0Afinally%3A%0A++++ffi.close%28lib%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">ffi</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">ffi</span>
 <span class="n">lib</span> <span class="o">=</span> <span class="n">ffi</span><span class="p">.</span><span class="n">load</span><span class="p">(</span><span class="s">&#39;libc.so.6&#39;</span><span class="p">)</span>
 <span class="k">try</span><span class="p">:</span>
     <span class="n">absolute</span> <span class="o">=</span> <span class="n">ffi</span><span class="p">.</span><span class="n">bind</span><span class="p">(</span><span class="n">lib</span><span class="p">,</span> <span class="s">&#39;abs&#39;</span><span class="p">,</span> <span class="p">[</span><span class="kt">i32</span><span class="p">],</span> <span class="kt">i32</span><span class="p">)</span>

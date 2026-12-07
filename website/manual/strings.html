@@ -54,7 +54,7 @@
       <div class="doc-prose"><p>Strings hold text. Use an expression in braces to insert a value. Integer indices count Unicode scalars, and a range index returns a slice.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=name+%3D+%27Ada%27%0Agreeting+%3D+%27Hello%2C+%7Bname%7D%21%27%0Aprint%28greeting%5B0..5%5D%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="n">name</span> <span class="o">=</span> <span class="s">&#39;Ada&#39;</span>
+<pre tabindex="0"><code><span class="n">name</span> <span class="o">=</span> <span class="s">&#39;Ada&#39;</span>
 <span class="n">greeting</span> <span class="o">=</span> <span class="s">&#39;Hello, {name}!&#39;</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">greeting</span><span class="p">[</span><span class="m">0</span><span class="p">..</span><span class="m">5</span><span class="p">])</span>
 </code></pre>
@@ -144,7 +144,7 @@
 <p>A plain single-quoted literal occupies one line. Triple single quotes preserve whitespace including a leading or trailing newline. Both support escapes and interpolation. Interpolation formats each expression as Atom display text and concatenates the parts. Text is immutable. Indexing or slicing operates on scalar values rather than grapheme clusters. Emoji sequences and a base letter with a combining mark can have several indices. Use <code>text.normalize</code> when canonically equivalent sequences should compare equal. Use <code>binary.utf8</code> when byte lengths or byte offsets matter.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=use+binary%0Ause+text%0A%0Aa+%3D+%27A%27%0Ab+%3D+%27Atom%27%0Ac+%3D+%27%27%0Aassert%28type%28a%29+%3D%3D+char+and+type%28b%29+%3D%3D+string+and+type%28c%29+%3D%3D+string%29%0Acaption+%3D+%27%C3%A9%F0%9F%90%88%27%0Aassert%28caption%5B1%5D+%3D%3D+%27%5Cu%7B1F408%7D%27%29%0Aassert%28caption%5B0..1%5D+%3D%3D+%27%C3%A9%27%29%0Aassert%28count%28caption%29+%3D%3D+2+and+binary.size%28binary.utf8%28caption%29%29+%3D%3D+6%29%0Aassert%28type%28convert%28string%2C+a%29%29+%3D%3D+string+and+a+%3D%3D+convert%28string%2C+a%29%29%0Aassert%28text.normalize%28%27e%5Cu%7B301%7D%27%29+%3D%3D+caption%5B0%5D%29%0Anote+%3D+%27%27%27First+line%0A++++indented+second+line%27%27%27%0Aprint%28%27%7Bnote%7D+%28%7Bcount%28note%29%7D+scalars%29%27%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">binary</span>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">binary</span>
 <span class="k">use</span> <span class="n">text</span>
 
 <span class="n">a</span> <span class="o">=</span> <span class="s">&#39;A&#39;</span>

@@ -55,8 +55,8 @@
 <p>Import it with 'use ffi'.</p>
 <p>This example uses glibc on Linux. Use an appropriate shared library for your target.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+ffi%0Alib+%3D+ffi.load%28%27libc.so.6%27%29%0Atry%3A%0A++++abs+%3D+ffi.bind%28lib%2C+%27abs%27%2C+%5Bi32%5D%2C+i32%29%0A++++print%28abs%28-7%29%29%0Afinally%3A%0A++++ffi.close%28lib%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">ffi</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">ffi</span>
 <span class="n">lib</span> <span class="o">=</span> <span class="n">ffi</span><span class="p">.</span><span class="n">load</span><span class="p">(</span><span class="s">&#39;libc.so.6&#39;</span><span class="p">)</span>
 <span class="k">try</span><span class="p">:</span>
     <span class="n">abs</span> <span class="o">=</span> <span class="n">ffi</span><span class="p">.</span><span class="n">bind</span><span class="p">(</span><span class="n">lib</span><span class="p">,</span> <span class="s">&#39;abs&#39;</span><span class="p">,</span> <span class="p">[</span><span class="kt">i32</span><span class="p">],</span> <span class="kt">i32</span><span class="p">)</span>

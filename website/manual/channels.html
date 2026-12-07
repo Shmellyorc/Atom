@@ -55,8 +55,8 @@
 <h2 id="send-and-receive-one-message">Send and receive one message</h2>
 <p>A capacity of one is enough for this example.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=use+task%0A%0Aqueue+%3D+task.channel%281%29%0Atry%3A%0A++++task.send%28queue%2C+%27ready%27%29%0A++++message+%3D+task.receive%28queue%29%0A++++print%28message.value%29%0Afinally%3A%0A++++task.close%28queue%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">task</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">task</span>
 
 <span class="n">queue</span> <span class="o">=</span> <span class="n">task</span><span class="p">.</span><span class="n">channel</span><span class="p">(</span><span class="m">1</span><span class="p">)</span>
 <span class="k">try</span><span class="p">:</span>

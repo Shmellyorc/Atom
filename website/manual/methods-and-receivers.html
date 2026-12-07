@@ -55,7 +55,7 @@
 <p>A method is a function stored in a collection. The receiver is the collection the method works on. Dot access supplies that receiver when the function has self as its first required parameter.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=func+describe%28self%29%3A%0A++++return+%27Hello%2C+%7Bself.name%7D%21%27%0A%0Aplayer+%3D+%7Bname+%3D+%27Ada%27%2C+greet+%3D+describe%7D%0Aprint%28player.greet%28%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">func</span> <span class="n">describe</span><span class="p">(</span><span class="n">self</span><span class="p">):</span>
+<pre tabindex="0"><code><span class="k">func</span> <span class="n">describe</span><span class="p">(</span><span class="n">self</span><span class="p">):</span>
     <span class="k">return</span> <span class="s">&#39;Hello, {self.name}!&#39;</span>
 
 <span class="n">player</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span> <span class="o">=</span> <span class="s">&#39;Ada&#39;</span><span class="p">,</span> <span class="n">greet</span> <span class="o">=</span> <span class="n">describe</span><span class="p">}</span>
@@ -72,7 +72,7 @@
 <p>Saving the value reached through a dot keeps its receiver. This is useful when another part of the program will call it later.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=func+describe%28self%29%3A%0A++++return+self.name%0A%0Aplayer+%3D+%7Bname+%3D+%27Ada%27%2C+describe+%3D+describe%7D%0Aannounce+%3D+player.describe%0Aprint%28announce%28%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">func</span> <span class="n">describe</span><span class="p">(</span><span class="n">self</span><span class="p">):</span>
+<pre tabindex="0"><code><span class="k">func</span> <span class="n">describe</span><span class="p">(</span><span class="n">self</span><span class="p">):</span>
     <span class="k">return</span> <span class="n">self</span><span class="p">.</span><span class="n">name</span>
 
 <span class="n">player</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span> <span class="o">=</span> <span class="s">&#39;Ada&#39;</span><span class="p">,</span> <span class="n">describe</span> <span class="o">=</span> <span class="n">describe</span><span class="p">}</span>

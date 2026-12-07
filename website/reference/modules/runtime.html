@@ -55,7 +55,7 @@
 <p>Import it with 'use runtime'.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+runtime%0Aprint%28type%28runtime.version%29+%3D%3D+string%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">runtime</span>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">runtime</span>
 <span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">runtime</span><span class="p">.</span><span class="n">version</span><span class="p">)</span> <span class="o">==</span> <span class="kt">string</span><span class="p">)</span>
 </code></pre>
 </figure>
@@ -68,7 +68,7 @@
 <p>The read-only string constants are <code>version</code> (runtime release), <code>platform</code> (linux, windows, macos or unknown) and <code>architecture</code> (x86_64, arm64 or unknown).</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+runtime%0Aprint%28runtime.version%2C+runtime.platform%2C+runtime.architecture%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">runtime</span>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">runtime</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">runtime</span><span class="p">.</span><span class="n">version</span><span class="p">,</span> <span class="n">runtime</span><span class="p">.</span><span class="n">platform</span><span class="p">,</span> <span class="n">runtime</span><span class="p">.</span><span class="n">architecture</span><span class="p">)</span>
 </code></pre>
 </figure>

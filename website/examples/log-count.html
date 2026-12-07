@@ -65,8 +65,8 @@ ERROR Write failed
 <h2 id="the-atom-script">The Atom script</h2>
 <p>Save this as <code>log-count.atom</code>. The first loop reads the level at the start of each line and adds one to its count. The second prints each level in the same order every time.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">log-count.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=use+os%0Ause+text%0A%0Acounts+%3D+%7B%7D%0A%0Afor+line+in+text.split%28read%28os.args%5B0%5D%29%2C+%27%5Cn%27%29%3A%0A++++if+line%3A%0A++++++++level+%3D+text.split%28line%2C+%27+%27%29%5B0%5D%0A++++++++counts%5Blevel%5D+%3D+get%28counts%2C+level%2C+0%29+%2B+1%0A%0Afor+level+in+%5B%27INFO%27%2C+%27WARN%27%2C+%27ERROR%27%5D%3A%0A++++print%28%27%7Blevel%7D+%7Bget%28counts%2C+level%2C+0%29%7D%27%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">os</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">log-count.atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">os</span>
 <span class="k">use</span> <span class="n">text</span>
 
 <span class="n">counts</span> <span class="o">=</span> <span class="p">{}</span>

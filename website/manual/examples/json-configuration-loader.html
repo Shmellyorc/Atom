@@ -54,8 +54,8 @@
       <div class="doc-prose">
 <p>Save as <code>load-config.atom</code>. It reads two settings from JSON and checks that the volume is between 0 and 100. Use a build with the JSON and filesystem modules.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">load-config.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+json%0Ause+os%0A%0Afunc+load_settings%28source%29%3A%0A++++record+%3D+json.decode%28source%29%0A++++assert%28type%28record%29+%3D%3D+dict%2C+%27settings+must+be+an+object%27%29%0A%0A++++volume+%3D+convert%28i64%2C+get%28record%2C+%27volume%27%2C+70%29%29%0A++++assert%28volume+%3E%3D+0+and+volume+%3C%3D+100%2C+%27volume+outside+0+to+100%27%29%0A%0A++++return+%7Btheme+%3D+record.theme+%3F%3F+%27light%27%2C+volume+%3D+volume%7D%0A%0Apayload+%3D+%27%5C%7B%22theme%22%3A%22dark%22%2C%22volume%22%3A55%7D%27%0A%0Aif+count%28os.args%29+%3E+0%3A%0A++++payload+%3D+read%28os.args%5B0%5D%29%0A%0Aconfig+%3D+load_settings%28payload%29%0A%0Aprint%28json.encode%28config%2C+true%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">json</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">load-config.atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">json</span>
 <span class="k">use</span> <span class="n">os</span>
 
 <span class="k">func</span> <span class="n">load_settings</span><span class="p">(</span><span class="n">source</span><span class="p">):</span>

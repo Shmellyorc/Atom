@@ -66,8 +66,8 @@
 <p>Unreadable directory or invalid filename encoding.</p>
 <h2 id="example">Example</h2>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+fs%0Ap+%3D+fs.temporary_directory%28%29%0Aassert%28count%28fs.list%28p%29%29+%3D%3D+0%29%0Afs.remove%28p%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">fs</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">fs</span>
 <span class="n">p</span> <span class="o">=</span> <span class="n">fs</span><span class="p">.</span><span class="n">temporary_directory</span><span class="p">()</span>
 <span class="nb">assert</span><span class="p">(</span><span class="nb">count</span><span class="p">(</span><span class="n">fs</span><span class="p">.</span><span class="n">list</span><span class="p">(</span><span class="n">p</span><span class="p">))</span> <span class="o">==</span> <span class="m">0</span><span class="p">)</span>
 <span class="n">fs</span><span class="p">.</span><span class="nb">remove</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>

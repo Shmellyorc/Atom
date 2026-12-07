@@ -67,8 +67,8 @@
 <h2 id="example">Example</h2>
 <p>Start the <a href="../../manual/examples/http-server.html#http-server">HTTP server</a> on its default loopback port before running this program.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+http%0Aresponse+%3D+http.request%28%7Burl+%3D+%27http%3A%2F%2F127.0.0.1%3A18080%2Fgreet%27%2C+timeout+%3D+5%7D%29%0Aassert%28response.status+%3D%3D+200%29%0Aprint%28response.body%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">http</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">http</span>
 <span class="n">response</span> <span class="o">=</span> <span class="n">http</span><span class="p">.</span><span class="n">request</span><span class="p">({</span><span class="n">url</span> <span class="o">=</span> <span class="s">&#39;http://127.0.0.1:18080/greet&#39;</span><span class="p">,</span> <span class="n">timeout</span> <span class="o">=</span> <span class="m">5</span><span class="p">})</span>
 <span class="nb">assert</span><span class="p">(</span><span class="n">response</span><span class="p">.</span><span class="n">status</span> <span class="o">==</span> <span class="m">200</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">response</span><span class="p">.</span><span class="n">body</span><span class="p">)</span>

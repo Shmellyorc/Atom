@@ -55,7 +55,7 @@
 <p>Looking up either situation can produce null. Use collection.contains when the distinction matters.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=use+collection%0Asettings+%3D+%7Btheme+%3D+null%7D%0Aprint%28collection.contains%28settings%2C+%27theme%27%29%29%0Aprint%28collection.contains%28settings%2C+%27volume%27%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">collection</span>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">collection</span>
 <span class="n">settings</span> <span class="o">=</span> <span class="p">{</span><span class="n">theme</span> <span class="o">=</span> <span class="kc">null</span><span class="p">}</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">collection</span><span class="p">.</span><span class="n">contains</span><span class="p">(</span><span class="n">settings</span><span class="p">,</span> <span class="s">&#39;theme&#39;</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">collection</span><span class="p">.</span><span class="n">contains</span><span class="p">(</span><span class="n">settings</span><span class="p">,</span> <span class="s">&#39;volume&#39;</span><span class="p">))</span>

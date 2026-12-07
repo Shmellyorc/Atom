@@ -66,8 +66,8 @@
 <p>Invalid handle or OS failure.</p>
 <h2 id="example">Example</h2>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+os%0Aif+os.platform+%21%3D+%27windows%27%3A%0A++++p+%3D+os.spawn%28%5B%27sleep%27%2C+%2720%27%5D%29%0A++++os.kill%28p%2C+true%29%0A++++os.close%28p%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">os</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">os</span>
 <span class="k">if</span> <span class="n">os</span><span class="p">.</span><span class="n">platform</span> <span class="o">!=</span> <span class="s">&#39;windows&#39;</span><span class="p">:</span>
     <span class="n">p</span> <span class="o">=</span> <span class="n">os</span><span class="p">.</span><span class="n">spawn</span><span class="p">([</span><span class="s">&#39;sleep&#39;</span><span class="p">,</span> <span class="s">&#39;20&#39;</span><span class="p">])</span>
     <span class="n">os</span><span class="p">.</span><span class="n">kill</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="kc">true</span><span class="p">)</span>

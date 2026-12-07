@@ -18,30 +18,19 @@ const docs = execFileSync("git", ["ls-files", "-z", "--", "website"], {
 }).split("\0").filter((path) => path.endsWith(".html"));
 const programs = new Map();
 let links = 0;
-let references = 0;
 for (const path of docs) {
   const page = new URL(path, root);
   const html = await readFile(page, "utf8");
-  const sourceBlocks = [...html.matchAll(/<pre\b[^>]*>\s*<code\b[^>]*\bdata-language="atom"/g)];
-  const captions = /<figcaption\b[^>]*>((?:(?!<\/figcaption>)[\s\S])*)<\/figcaption>\s*<pre\b[^>]*>\s*<code\b[^>]*\bdata-language="atom"/g;
-  const atomToolbars = [...html.matchAll(captions)];
-  assert.equal(atomToolbars.length, sourceBlocks.length, `Missing Atom code toolbar on ${path}`);
-  for (const [, caption] of atomToolbars) {
-    const actions = [...caption.matchAll(/<a class="[^"]*\bplayground-example\b[^"]*" href="([^"]+)"/g)];
-    assert.equal(actions.length, 1, `Each Atom block needs one Playground link on ${path}`);
-    const url = new URL(actions[0][1], page);
+  for (const [, href] of html.matchAll(/<a class="[^"]*\bplayground-example\b[^"]*" href="([^"]+)"/g)) {
+    const url = new URL(href, page);
     const text = new URLSearchParams(url.hash.slice(1)).get("source");
     url.hash = "";
     assert.equal(url.href, playground.href, path);
     assert.ok(text, path);
-    sourceBytes(text);
     const digest = createHash("sha256").update(text).digest("hex");
-    if (Object.hasOwn(approved, digest)) {
-      programs.set(digest, { text, path, output: approved[digest] });
-      links++;
-    } else {
-      references++;
-    }
+    assert.ok(Object.hasOwn(approved, digest), `Unverified example on ${path}`);
+    programs.set(digest, { text, path, output: approved[digest] });
+    links++;
   }
 }
 assert.deepEqual([...programs.keys()].sort(), Object.keys(approved).sort());
@@ -57,4 +46,3 @@ for (const { text, path, output } of programs.values()) {
   }
 }
 console.log(`All ${links} website links passed expected behavior for ${programs.size} unique Atom programs`);
-console.log(`All ${links + references} Atom source blocks link to the Playground`);

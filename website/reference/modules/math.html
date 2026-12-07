@@ -55,7 +55,7 @@
 <p>Import it with 'use math'.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+math%0Aprint%28math.abs%28-3%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">math</span>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">math</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="n">abs</span><span class="p">(</span><span class="o">-</span><span class="m">3</span><span class="p">))</span>
 </code></pre>
 </figure>
@@ -68,7 +68,7 @@
 <p>Numbers accept signed, unsigned and floating representations. Transcendental functions use binary64 and angles are in radians. The read-only <code>f64</code> constants are <code>pi</code> (π), <code>tau</code> (2π), <code>e</code> (Euler's number), <code>inf</code> (positive infinity) and <code>nan</code> (quiet NaN). Use <code>-math.inf</code> for negative infinity and <code>math.isnan</code> to detect NaN.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span><small class="code-note">No console output</small></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+math%0Aassert%28math.tau+%3D%3D+2+%2A+math.pi+and+math.abs%28math.e+-+math.exp%281%29%29+%3C+0.000001%29%0Aassert%28math.isinf%28math.inf%29+and+math.isnan%28math.nan%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">math</span>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">math</span>
 <span class="nb">assert</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="n">tau</span> <span class="o">==</span> <span class="m">2</span> <span class="o">*</span> <span class="n">math</span><span class="p">.</span><span class="n">pi</span> <span class="ow">and</span> <span class="n">math</span><span class="p">.</span><span class="n">abs</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="n">e</span> <span class="o">-</span> <span class="n">math</span><span class="p">.</span><span class="n">exp</span><span class="p">(</span><span class="m">1</span><span class="p">))</span> <span class="o">&lt;</span> <span class="m">0.000001</span><span class="p">)</span>
 <span class="nb">assert</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="n">isinf</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="n">inf</span><span class="p">)</span> <span class="ow">and</span> <span class="n">math</span><span class="p">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">math</span><span class="p">.</span><span class="n">nan</span><span class="p">))</span>
 </code></pre>

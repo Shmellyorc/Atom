@@ -55,7 +55,7 @@
 <p>Copy an array before changing one top-level slot.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=original+%3D+%5B4%5D%0Aduplicate+%3D+copy%28original%29%0Aduplicate%5B0%5D+%3D+9%0Aprint%28original%5B0%5D%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="n">original</span> <span class="o">=</span> <span class="p">[</span><span class="m">4</span><span class="p">]</span>
+<pre tabindex="0"><code><span class="n">original</span> <span class="o">=</span> <span class="p">[</span><span class="m">4</span><span class="p">]</span>
 <span class="n">duplicate</span> <span class="o">=</span> <span class="nb">copy</span><span class="p">(</span><span class="n">original</span><span class="p">)</span>
 <span class="n">duplicate</span><span class="p">[</span><span class="m">0</span><span class="p">]</span> <span class="o">=</span> <span class="m">9</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">original</span><span class="p">[</span><span class="m">0</span><span class="p">])</span>
@@ -71,7 +71,7 @@
 <p>Pass true to recursively copy the nested collections.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=original+%3D+%7Bplayer+%3D+%7Bscore+%3D+4%7D%7D%0Aduplicate+%3D+copy%28original%2C+true%29%0Aduplicate.player.score+%3D+9%0Aprint%28original.player.score%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="n">original</span> <span class="o">=</span> <span class="p">{</span><span class="n">player</span> <span class="o">=</span> <span class="p">{</span><span class="n">score</span> <span class="o">=</span> <span class="m">4</span><span class="p">}}</span>
+<pre tabindex="0"><code><span class="n">original</span> <span class="o">=</span> <span class="p">{</span><span class="n">player</span> <span class="o">=</span> <span class="p">{</span><span class="n">score</span> <span class="o">=</span> <span class="m">4</span><span class="p">}}</span>
 <span class="n">duplicate</span> <span class="o">=</span> <span class="nb">copy</span><span class="p">(</span><span class="n">original</span><span class="p">,</span> <span class="kc">true</span><span class="p">)</span>
 <span class="n">duplicate</span><span class="p">.</span><span class="n">player</span><span class="p">.</span><span class="n">score</span> <span class="o">=</span> <span class="m">9</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">original</span><span class="p">.</span><span class="n">player</span><span class="p">.</span><span class="n">score</span><span class="p">)</span>
@@ -99,7 +99,7 @@
 <h2 id="example">Example</h2>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span><small class="code-note">No console output</small></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=a+%3D+%7B%7D%0Aa.link+%3D+a%0Ab+%3D+copy%28a%2C+true%29%0Aassert%28b+%21%3D+a+and+b.link+%3D%3D+b%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="n">a</span> <span class="o">=</span> <span class="p">{}</span>
+<pre tabindex="0"><code><span class="n">a</span> <span class="o">=</span> <span class="p">{}</span>
 <span class="n">a</span><span class="p">.</span><span class="n">link</span> <span class="o">=</span> <span class="n">a</span>
 <span class="n">b</span> <span class="o">=</span> <span class="nb">copy</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="kc">true</span><span class="p">)</span>
 <span class="nb">assert</span><span class="p">(</span><span class="n">b</span> <span class="o">!=</span> <span class="n">a</span> <span class="ow">and</span> <span class="n">b</span><span class="p">.</span><span class="n">link</span> <span class="o">==</span> <span class="n">b</span><span class="p">)</span>

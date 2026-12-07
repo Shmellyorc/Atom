@@ -54,8 +54,8 @@
       <div class="doc-prose">
 <p>Save as <code>catalog.atom</code>. This file exports a receipt function and keeps the price calculation private.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">catalog.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=const+shop+%3D+%27North+Market%27%0A%0Afunc+cents%28quantity%2C+unit_price%29%3A%0A++++return+quantity+%2A+unit_price%0A%0Aexport+func+receipt%28user%2C+quantity%2C+unit_price+%3D+250%29%3A%0A++++amount+%3D+cents%28quantity%2C+unit_price%29%0A++++return+%27%7Bshop%7D%3A+%7Buser%7D+owes+%7Bamount%7D+cents%27%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">const</span> <span class="n">shop</span> <span class="o">=</span> <span class="s">&#39;North Market&#39;</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">catalog.atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">const</span> <span class="n">shop</span> <span class="o">=</span> <span class="s">&#39;North Market&#39;</span>
 
 <span class="k">func</span> <span class="n">cents</span><span class="p">(</span><span class="n">quantity</span><span class="p">,</span> <span class="n">unit_price</span><span class="p">):</span>
     <span class="k">return</span> <span class="n">quantity</span> <span class="o">*</span> <span class="n">unit_price</span>
@@ -67,8 +67,8 @@
 </figure>
 <p>Save as <code>shop.atom</code> in the same directory. It imports the receipt function and supplies the customer's name.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">shop.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+os%0Ause+%27.%2Fcatalog.atom%27+as+catalog%0A%0Acustomer+%3D+get%28os.args%2C+0%2C+%27Guest%27%29%0A%0Aprint%28catalog.receipt%28customer%2C+3%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">os</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">shop.atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">os</span>
 <span class="k">use</span> <span class="s">&#39;./catalog.atom&#39;</span> <span class="k">as</span> <span class="n">catalog</span>
 
 <span class="n">customer</span> <span class="o">=</span> <span class="nb">get</span><span class="p">(</span><span class="n">os</span><span class="p">.</span><span class="n">args</span><span class="p">,</span> <span class="m">0</span><span class="p">,</span> <span class="s">&#39;Guest&#39;</span><span class="p">)</span>

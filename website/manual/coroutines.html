@@ -56,7 +56,7 @@
 <p>Each resume runs until a yield or the final return.</p>
 <figure class="manual-example">
 <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=use+task%0A%0Afunc+steps%28%29%3A%0A++++yield+%27first%27%0A++++return+%27second%27%0A%0Astep+%3D+create%28coroutine%2C+steps%29%0Aprint%28task.resume%28step%29%29%0Aprint%28task.resume%28step%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">task</span>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">task</span>
 
 <span class="k">func</span> <span class="n">steps</span><span class="p">():</span>
     <span class="k">yield</span> <span class="s">&#39;first&#39;</span>

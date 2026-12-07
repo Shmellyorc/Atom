@@ -54,8 +54,8 @@
       <div class="doc-prose"><p>Compress data and create, inspect, or extract ZIP archives.</p>
 <p>Import it with 'use archive'.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+archive%0Ause+binary%0Abytes+%3D+archive.compress%28%27Atom%27%29%0Aprint%28binary.text%28archive.decompress%28bytes%29%29%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">archive</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">archive</span>
 <span class="k">use</span> <span class="n">binary</span>
 <span class="n">bytes</span> <span class="o">=</span> <span class="n">archive</span><span class="p">.</span><span class="n">compress</span><span class="p">(</span><span class="s">&#39;Atom&#39;</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">text</span><span class="p">(</span><span class="n">archive</span><span class="p">.</span><span class="n">decompress</span><span class="p">(</span><span class="n">bytes</span><span class="p">)))</span>

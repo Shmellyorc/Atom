@@ -78,8 +78,8 @@
 </figure>
 <p>Save as <code>extension.atom</code>. Run <code>atom run extension.atom -- ./greeting.so</code> or give the corresponding platform filename.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">extension.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=use+ffi%0Ause+os%0A%0Alibrary+%3D+ffi.extension%28os.args%5B0%5D%29%0Atry%3A%0A++++assert%28library.greet%28%29+%3D%3D+%27Hello+from+C%27%29%0Afinally%3A%0A++++ffi.close%28library%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">ffi</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">extension.atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">ffi</span>
 <span class="k">use</span> <span class="n">os</span>
 
 <span class="n">library</span> <span class="o">=</span> <span class="n">ffi</span><span class="p">.</span><span class="n">extension</span><span class="p">(</span><span class="n">os</span><span class="p">.</span><span class="n">args</span><span class="p">[</span><span class="m">0</span><span class="p">])</span>

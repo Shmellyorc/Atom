@@ -54,8 +54,8 @@
       <div class="doc-prose">
 <p>Save as <code>notes.atom</code>. It adds a note to an in-memory database and reads it back. This example requires SQLite support.</p>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">notes.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+os%0Ause+sqlite%0A%0Afunc+seed%28connection%29%3A%0A++++sqlite.exec%28connection%2C+%27create+table+if+not+exists+notes+%28id+integer+primary+key%2C+text+text%29%27%29%0A%0A++++return+sqlite.exec%28connection%2C+%27insert+into+notes+%28text%29+values+%28%3F%29%27%2C+%5B%27Pack+test+supplies%27%5D%29%0A%0Aconnection+%3D+sqlite.open%28get%28os.args%2C+0%2C+%27%3Amemory%3A%27%29%29%0Atry%3A%0A++++sqlite.transaction%28connection%2C+seed%29%0A%0A++++rows+%3D+sqlite.query%28connection%2C+%27select+id%2C+text+from+notes+order+by+id%27%29%0A%0A++++for+note+in+rows%3A%0A++++++++print%28%27%7Bnote.id%7D.+%7Bnote.text%7D%27%29%0Afinally%3A%0A++++sqlite.close%28connection%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">os</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">notes.atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">os</span>
 <span class="k">use</span> <span class="n">sqlite</span>
 
 <span class="k">func</span> <span class="n">seed</span><span class="p">(</span><span class="n">connection</span><span class="p">):</span>

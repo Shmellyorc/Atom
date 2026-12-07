@@ -66,8 +66,8 @@
 <p>Malformed, truncated or trailing data, or output over limit.</p>
 <h2 id="example">Example</h2>
 <figure class="manual-example">
-<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="../../playground/index.html#source=use+archive%0Ause+binary%0Aassert%28binary.text%28archive.decompress%28archive.compress%28%27abc%27%29%2C+3%29%29+%3D%3D+%27abc%27%29%0A">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
-<pre tabindex="0"><code data-language="atom"><span class="k">use</span> <span class="n">archive</span>
+<figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Atom</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+<pre tabindex="0"><code><span class="k">use</span> <span class="n">archive</span>
 <span class="k">use</span> <span class="n">binary</span>
 <span class="nb">assert</span><span class="p">(</span><span class="n">binary</span><span class="p">.</span><span class="n">text</span><span class="p">(</span><span class="n">archive</span><span class="p">.</span><span class="n">decompress</span><span class="p">(</span><span class="n">archive</span><span class="p">.</span><span class="n">compress</span><span class="p">(</span><span class="s">&#39;abc&#39;</span><span class="p">),</span> <span class="m">3</span><span class="p">))</span> <span class="o">==</span> <span class="s">&#39;abc&#39;</span><span class="p">)</span>
 </code></pre>
