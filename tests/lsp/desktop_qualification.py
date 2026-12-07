@@ -73,7 +73,7 @@ def main():
     env.pop("ATOM_HOME", None)
     if WINDOWS:
         env["LOCALAPPDATA"] = str(out / "local-appdata")
-        system = Path(env["SystemRoot"])
+        system = Path(os.environ["SystemRoot"])
         env["PATH"] = os.pathsep.join((str(system / "System32"), str(system)))
         install = Path(env["LOCALAPPDATA"]) / "Programs/Atom"
         code_platform, codium_platform = "win32-x64-archive", "win32-x64"
