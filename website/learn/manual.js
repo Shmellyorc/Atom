@@ -1,23 +1,3 @@
-if (navigator.clipboard) {
-  const resetTimers = new WeakMap();
-  for (const button of document.querySelectorAll("[data-copy-code]")) {
-    button.hidden = false;
-    const code = button.closest("figure").querySelector("code");
-    button.addEventListener("click", async () => {
-      clearTimeout(resetTimers.get(button));
-      try {
-        await navigator.clipboard.writeText(code.textContent);
-        button.textContent = "Copied";
-      } catch {
-        button.textContent = "Select the code to copy";
-      }
-      resetTimers.set(button, setTimeout(() => {
-        button.textContent = "Copy code";
-      }, 1800));
-    });
-  }
-}
-
 const libraryJumpTargets = document.getElementById("library-jump-targets");
 const movedLibraryLinks = new Map(libraryJumpTargets ? Object.entries(JSON.parse(libraryJumpTargets.textContent)) : []);
 

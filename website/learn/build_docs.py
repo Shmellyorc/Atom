@@ -12,7 +12,7 @@ from markdown_it import MarkdownIt
 
 from lessons import LESSONS, LIBRARY_LESSONS, TOPICS
 from manual_examples import highlight_source, prepare_examples, render_example
-from playground_links import PLAYGROUND, add_playground_links
+from playground_links import PLAYGROUND, add_code_toolbars
 from seo import add_search_metadata
 from topics import MODULE_EXAMPLES, MODULE_PURPOSE, MODULE_SETUP, NOTES, OVERVIEWS
 
@@ -542,7 +542,7 @@ def render_page(page, pages, all_groups, library_groups, routes):
     if related:
         bottom = '<nav class="doc-related" aria-label="Related documentation"><h2>Related documentation</h2>' + related + "</nav>" + bottom
 
-    body = add_playground_links(source, rewrite_body(page, routes))
+    body = rewrite_body(page, routes)
     assets = relative(source, "assets/site.css")
     docs_css = relative(source, "assets/docs.css")
     manual_css = relative(source, "learn/manual.css")
@@ -556,7 +556,7 @@ def render_page(page, pages, all_groups, library_groups, routes):
     if len(summary) > 176:
         summary = summary[:176].rsplit(" ", 1)[0].rstrip(",;:") + "…"
     description = escape(summary or f"{page.title} in the Atom documentation.", quote=True)
-    return f'''<!doctype html>
+    return add_code_toolbars(source, f'''<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -589,7 +589,7 @@ def render_page(page, pages, all_groups, library_groups, routes):
 {footer(source)}
 </body>
 </html>
-'''
+''')
 
 
 def home_body(page, group_entries, pages):
@@ -654,7 +654,7 @@ def refresh_site_links():
     for file in site_html_files():
         original = file.read_text(encoding="utf-8")
         path = file.relative_to(SITE).as_posix()
-        text = add_playground_links(path, replace_masthead(path, original))
+        text = add_code_toolbars(path, replace_masthead(path, original))
         if text != original:
             file.write_text(text, encoding="utf-8")
 
@@ -671,7 +671,7 @@ def update_static_pages(generated):
             replace_masthead(path, original),
             flags=re.S,
         )
-        text = add_playground_links(path, text)
+        text = add_code_toolbars(path, text)
         for attributes in re.findall(r'<pre\b[^>]*>\s*<code\b([^>]*)>', text):
             if 'class="syntax-highlight"' not in attributes and 'data-language="text"' not in attributes:
                 raise ValueError(f"Add a language and the syntax-highlight class to the code block in {path}")

@@ -138,7 +138,12 @@ for (const name of engines.length ? engines : ["chromium", "firefox", "webkit"])
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.goto(new URL("reference/functions/math-abs.html", base).href);
-    await page.getByRole("link", { name: "Open in Playground", exact: true }).click();
+    const codeBlock = page.locator("figure").filter({ hasText: "print(math.abs(-4))" });
+    const example = codeBlock.getByRole("link", { name: "Run in Playground", exact: true });
+    const clipboard = codeBlock.getByRole("button", { name: "Copy code", exact: true });
+    assert.equal(await clipboard.count(), 1);
+    assert.equal(await example.evaluate((el) => getComputedStyle(el).textDecorationLine), "none");
+    await example.press("Enter");
     await page.locator("#run:enabled").waitFor();
     const editor = page.getByRole("textbox", { name: "Atom source code" });
     assert.ok((await editor.textContent()).includes("print(math.abs(-4))"));

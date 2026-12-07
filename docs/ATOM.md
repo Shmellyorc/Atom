@@ -8226,21 +8226,31 @@ func inventory(owner):
         assert(amount > 0, 'amount must be positive')
         remaining = get(self.items, name, 0) - amount
         assert(remaining >= 0, 'insufficient stock')
+
         if remaining == 0:
             remove(self.items, name)
         else:
             self.items[name] = remaining
+
         return remaining
 
     return {owner = owner, items = {}, deposit = deposit, withdraw = withdraw}
 
 player = inventory('Rae')
 deposit = player.deposit
+
 deposit('torch', 3)
 deposit('rope')
+
 assert(player.withdraw('torch') == 2)
+
 for name in collection.sort(collection.keys(player.items)):
     print('{player.owner}: {name} × {player.items[name]}')
+~~~
+
+~~~text
+Rae: rope × 1
+Rae: torch × 2
 ~~~
 
 ### Multi-file application
@@ -8523,16 +8533,25 @@ func patrol(entity):
         for frame in 0..10:
             entity.x += entity.speed
             yield entity.x
+
         return entity.x
     finally:
         entity.active = false
 
 enemy = {x = 0, speed = 2, active = true}
 behavior = create(coroutine, patrol, enemy)
+
 for frame in 0..3:
     print('frame {frame}, x = {task.resume(behavior)}')
+
 task.cancel(behavior)
 assert(not enemy.active and task.status(behavior) == 'cancelled')
+~~~
+
+~~~text
+frame 0, x = 2
+frame 1, x = 4
+frame 2, x = 6
 ~~~
 
 ### Multithreaded worker application
@@ -8585,6 +8604,7 @@ use binary
 
 vector = binary.layout({x = f32, y = f32})
 particle = binary.layout({position = vector, velocity = vector, life = f32})
+
 particles = create(particle, 256)
 
 for index, p in particles:
@@ -8595,6 +8615,7 @@ for index, p in particles:
     p.life = 1.0
 
 dt = 1.0 / 60.0
+
 for frame in 0..60:
     for p in particles:
         p.position.x += dt * p.velocity.x
@@ -8603,6 +8624,10 @@ for frame in 0..60:
 
 assert(particles[0].position.x > 0.99 and particles[0].position.x < 1.01)
 print(count(particles), binary.stride(particle), binary.size(particles))
+~~~
+
+~~~text
+256 20 5120
 ~~~
 
 ### Native C library binding

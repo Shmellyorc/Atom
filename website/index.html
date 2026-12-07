@@ -22,6 +22,8 @@
   <meta name="twitter:card" content="summary_large_image">
   <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "Atom Programming Language", "alternateName": "Atom", "url": "https://atom-lang.com/"}</script>
   <!-- End Atom search metadata -->
+  <link rel="stylesheet" href="assets/code-toolbar.css">
+  <script src="assets/code-toolbar.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -59,10 +61,13 @@
     <section class="ink-band" aria-labelledby="packed-title">
       <div class="frame band-grid">
         <h2 id="packed-title">Packed data<br> in four lines</h2>
-        <pre class="band-code" tabindex="0"><code class="syntax-highlight" data-language="atom"><span class="n">layout</span> <span class="o">=</span> <span class="p">{</span><span class="n">x</span> <span class="o">=</span> <span class="kt">f32</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="kt">f32</span><span class="p">}</span>
+        <figure class="band-example">
+          <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">packed.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="playground/index.html#source=layout+%3D+%7Bx+%3D+f32%2C+y+%3D+f32%7D%0Apoints+%3D+create%28layout%2C+8%29%0Apoints%5B0%5D.x+%3D+12.5%0Aprint%28points%5B0%5D.x%29">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
+          <pre class="band-code" tabindex="0"><code class="syntax-highlight" data-language="atom"><span class="n">layout</span> <span class="o">=</span> <span class="p">{</span><span class="n">x</span> <span class="o">=</span> <span class="kt">f32</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="kt">f32</span><span class="p">}</span>
 <span class="n">points</span> <span class="o">=</span> <span class="nb">create</span><span class="p">(</span><span class="n">layout</span><span class="p">,</span> <span class="m">8</span><span class="p">)</span>
 <span class="n">points</span><span class="p">[</span><span class="m">0</span><span class="p">].</span><span class="n">x</span> <span class="o">=</span> <span class="m">12.5</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">points</span><span class="p">[</span><span class="m">0</span><span class="p">].</span><span class="n">x</span><span class="p">)</span></code></pre>
+        </figure>
       </div>
     </section>
 
@@ -72,7 +77,7 @@
         <p>Write small scripts with arrays, dictionaries, and automatic memory management. Run them as bytecode, use JIT on supported builds, or compile a native executable.</p>
       </div>
       <div>
-        <figure class="code-sample"><figcaption>hello.atom</figcaption><pre><code class="syntax-highlight" data-language="atom"><span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="s">&#39;Ada&#39;</span><span class="p">,</span> <span class="s">&#39;Lin&#39;</span><span class="p">]</span>
+        <figure class="code-sample"><figcaption class="code-toolbar"><span class="code-title"><span class="code-label">hello.atom</span></span><span class="code-actions"><a class="button code-action playground-example" href="playground/index.html#source=names+%3D+%5B%27Ada%27%2C+%27Lin%27%5D%0Afor+name+in+names%3A%0A++++print%28%27Hello%2C+%7Bname%7D%21%27%29">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption><pre><code class="syntax-highlight" data-language="atom"><span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="s">&#39;Ada&#39;</span><span class="p">,</span> <span class="s">&#39;Lin&#39;</span><span class="p">]</span>
 <span class="k">for</span> <span class="n">name</span> <span class="k">in</span> <span class="n">names</span><span class="p">:</span>
     <span class="nb">print</span><span class="p">(</span><span class="s">&#39;Hello, {name}!&#39;</span><span class="p">)</span></code></pre></figure>
         <p>Use the standard library for common tasks, or call a native library when you need to work with existing C code. Atom supports Linux, macOS, and Windows.</p>

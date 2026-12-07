@@ -67,25 +67,6 @@ function markCurrentTopic() {
 window.addEventListener("hashchange", markCurrentTopic);
 markCurrentTopic();
 
-if (navigator.clipboard) {
-  const reset = new WeakMap();
-  for (const button of document.querySelectorAll("[data-copy-code]")) {
-    if (button.closest("figure").querySelector("figcaption > span")?.textContent === "Output") continue;
-    button.hidden = false;
-    const code = button.closest("figure").querySelector("code");
-    button.addEventListener("click", async () => {
-      clearTimeout(reset.get(button));
-      try {
-        await navigator.clipboard.writeText(code.textContent);
-        button.textContent = "Copied";
-      } catch {
-        button.textContent = "Select the code to copy";
-      }
-      reset.set(button, setTimeout(() => { button.textContent = "Copy code"; }, 1800));
-    });
-  }
-}
-
 const legacy = document.getElementById("doc-legacy-links");
 if (legacy && location.hash) {
   const target = JSON.parse(legacy.textContent)[location.hash.slice(1)];

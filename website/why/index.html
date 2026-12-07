@@ -31,6 +31,8 @@
   <meta property="og:image:alt" content="An illustration of contiguous point records in Atom packed storage">
   <meta name="twitter:card" content="summary_large_image">
   <!-- End Atom search metadata -->
+  <link rel="stylesheet" href="../assets/code-toolbar.css">
+  <script src="../assets/code-toolbar.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -50,7 +52,7 @@
         <p>A quick script might end up reading a binary file or becoming something you share with a coworker. Atom exists so you can keep working in the language you started with.</p>
       </div>
       <figure class="code-sample why-code">
-        <figcaption>Counting log entries by level</figcaption>
+        <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Counting log entries by level</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=levels+%3D+%5B%27info%27%2C+%27warn%27%2C+%27info%27%5D%0Atotals+%3D+%7B%7D%0A%0Afor+level+in+levels%3A%0A++++seen+%3D+get%28totals%2C+level%2C+0%29%0A++++totals%5Blevel%5D+%3D+seen+%2B+1%0A%0Aprint%28totals.info%29++%2F%2F+2">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
         <pre tabindex="0"><code class="syntax-highlight" data-language="atom"><span class="n">levels</span> <span class="o">=</span> <span class="p">[</span><span class="s">&#39;info&#39;</span><span class="p">,</span> <span class="s">&#39;warn&#39;</span><span class="p">,</span> <span class="s">&#39;info&#39;</span><span class="p">]</span>
 <span class="n">totals</span> <span class="o">=</span> <span class="p">{}</span>
 
@@ -68,7 +70,7 @@
         <div class="reason-copy">
           <p>If you’re holding audio samples or passing a buffer to C, the size and order of each value matter. A packed array stores fixed-width values side by side. That can keep a large buffer compact and gives native code a layout it can work with.</p>
           <figure class="code-sample">
-            <figcaption>A buffer of 16-bit audio samples</figcaption>
+            <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">A buffer of 16-bit audio samples</span></span><span class="code-actions"><a class="button code-action playground-example" href="../playground/index.html#source=samples+%3D+create%28i16%2C+480%29%0Asamples%5B0%5D+%3D+1200%0Aprint%28samples%5B0%5D%29++%2F%2F+1200">Run in Playground</a><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
             <pre tabindex="0"><code class="syntax-highlight" data-language="atom"><span class="n">samples</span> <span class="o">=</span> <span class="nb">create</span><span class="p">(</span><span class="kt">i16</span><span class="p">,</span> <span class="m">480</span><span class="p">)</span>
 <span class="n">samples</span><span class="p">[</span><span class="m">0</span><span class="p">]</span> <span class="o">=</span> <span class="m">1200</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">samples</span><span class="p">[</span><span class="m">0</span><span class="p">])</span>  <span class="c1">// 1200</span></code></pre>
@@ -80,7 +82,7 @@
         <div class="reason-copy">
           <p>Run the source as you work. With a C toolchain installed, you can build the same program into a native executable to share. Native compilation can also help with code that spends a lot of time in a tight loop. The gain depends on what the program does.</p>
           <figure class="code-sample">
-            <figcaption>Run it locally, then build it</figcaption>
+            <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Run it locally, then build it</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
             <pre tabindex="0"><code class="syntax-highlight" data-language="sh"><span class="nb">atom</span><span class="w"> </span>run<span class="w"> </span>app.atom
 <span class="nb">atom</span><span class="w"> </span>build<span class="w"> </span>app.atom<span class="w"> </span>-o<span class="w"> </span>app</code></pre>
           </figure>
@@ -91,7 +93,7 @@
         <div class="reason-copy">
           <p>If a C library already does the job, call it from Atom. You can pass it a packed buffer, like the audio samples above, when it expects data laid out a certain way.</p>
           <figure class="code-sample">
-            <figcaption>Calling the C library’s abs function on Linux with glibc</figcaption>
+            <figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Calling the C library’s abs function on Linux with glibc</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption>
             <pre tabindex="0"><code class="syntax-highlight" data-language="atom"><span class="k">use</span> <span class="n">ffi</span>
 <span class="n">lib</span> <span class="o">=</span> <span class="n">ffi</span><span class="p">.</span><span class="n">load</span><span class="p">(</span><span class="s">&#39;libc.so.6&#39;</span><span class="p">)</span>
 <span class="k">try</span><span class="p">:</span>

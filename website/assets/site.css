@@ -326,6 +326,14 @@ pre code {
   font: inherit;
 }
 
+.band-example {
+  min-width: 0;
+}
+
+.band-example pre {
+  padding-top: .75rem;
+}
+
 .band-code {
   font-size: clamp(.97rem, 2.05vw, 1.75rem);
 }
@@ -655,7 +663,12 @@ pre code {
   color: var(--cream);
 }
 
-.install-check .command {
+.code-sample.install-command pre {
+  padding: .63rem .8rem;
+  font-size: 1rem;
+}
+
+.install-check .install-command {
   margin-block: .8rem 1.1rem;
 }
 

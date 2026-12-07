@@ -21,7 +21,7 @@ let links = 0;
 for (const path of docs) {
   const page = new URL(path, root);
   const html = await readFile(page, "utf8");
-  for (const [, href] of html.matchAll(/<a class="playground-example" href="([^"]+)"/g)) {
+  for (const [, href] of html.matchAll(/<a class="[^"]*\bplayground-example\b[^"]*" href="([^"]+)"/g)) {
     const url = new URL(href, page);
     const text = new URLSearchParams(url.hash.slice(1)).get("source");
     url.hash = "";
@@ -29,16 +29,20 @@ for (const path of docs) {
     assert.ok(text, path);
     const digest = createHash("sha256").update(text).digest("hex");
     assert.ok(Object.hasOwn(approved, digest), `Unverified example on ${path}`);
-    programs.set(digest, { text, path });
+    programs.set(digest, { text, path, output: approved[digest] });
     links++;
   }
 }
 assert.deepEqual([...programs.keys()].sort(), Object.keys(approved).sort());
 
 const runtime = await openRuntime(pathToFileURL(resolve(build, "atom.mjs")));
-for (const { text, path } of programs.values()) {
+for (const { text, path, output } of programs.values()) {
   const result = await runtime.run(sourceBytes(text));
   assert.equal(result.status, 0, `${path}: ${result.message}`);
-  assert.ok(result.output.trim(), `No visible output on ${path}`);
+  if (output === null) {
+    assert.ok(result.output.trim(), `No visible output on ${path}`);
+  } else {
+    assert.equal(result.output, output, `Unexpected output on ${path}`);
+  }
 }
-console.log(`All ${links} documentation links opened ${programs.size} unique Atom programs with visible output`);
+console.log(`All ${links} website links passed expected behavior for ${programs.size} unique Atom programs`);

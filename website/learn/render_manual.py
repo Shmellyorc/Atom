@@ -13,7 +13,7 @@ from build_docs import build, refresh_site_links
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--site-url", default="https://atom-lang.com", help="public base URL for search metadata")
-parser.add_argument("--links-only", action="store_true", help="refresh navigation and playground links without rebuilding articles")
+parser.add_argument("--links-only", action="store_true", help="refresh navigation and code toolbars without rebuilding articles")
 options = parser.parse_args()
 if options.links_only:
     refresh_site_links()

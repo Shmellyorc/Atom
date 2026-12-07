@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from html import escape
 import re
 
+from playground_links import add_code_toolbars
+
 
 GENERATED = "<!-- Generated from docs/ATOM.md by render_manual.py. -->"
 FUNCTION_HEADING = re.compile(
@@ -128,7 +130,8 @@ def write_function_pages(directory, functions, library_ids, manual_ids, masthead
 </body>
 </html>
 '''
-        (directory / function.filename).write_text(document, encoding="utf-8")
+        path = f"reference/functions/{function.filename}"
+        (directory / function.filename).write_text(add_code_toolbars(path, document), encoding="utf-8")
 
     filenames = {function.filename for function in functions}
     for page in directory.glob("*.html"):

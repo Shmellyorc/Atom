@@ -22,6 +22,8 @@
   <meta property="og:image:alt" content="An illustration of contiguous point records in Atom packed storage">
   <meta name="twitter:card" content="summary_large_image">
   <!-- End Atom search metadata -->
+  <link rel="stylesheet" href="../assets/code-toolbar.css">
+  <script src="../assets/code-toolbar.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -73,7 +75,7 @@
           <div class="install-check">
             <h2>Check your install</h2>
             <p>Unpack the SDK and add its <code>bin</code> directory to <code>PATH</code>.</p>
-            <pre class="command" tabindex="0"><code class="syntax-highlight"><span class="prompt" id="shell-prompt" aria-hidden="true">$ </span><span class="nb" id="version-command">atom --version</span></code></pre>
+            <figure class="code-sample install-command"><figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Terminal</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption><pre class="command" tabindex="0"><code class="syntax-highlight"><span class="prompt" id="shell-prompt" aria-hidden="true">$ </span><span class="nb" id="version-command">atom --version</span></code></pre></figure>
             <a class="text-link" href="../manual/run-your-first-program.html">Run your first program</a>
           </div>
         </div>
@@ -91,9 +93,9 @@
     <section class="build-instructions frame" id="build-instructions" aria-labelledby="build-title">
       <h2 id="build-title">Build and install the SDK</h2>
       <p>Unpack the source archive, then run these commands from its root. The full build also uses GNU Make, a POSIX shell, and Perl.</p>
-      <pre class="command" tabindex="0"><code class="syntax-highlight" data-language="sh"><span class="nb">cmake</span><span class="w"> </span>-S<span class="w"> </span>.<span class="w"> </span>-B<span class="w"> </span>build<span class="w"> </span>-DCMAKE_BUILD_TYPE<span class="o">=</span>Release
+      <figure class="code-sample install-command"><figcaption class="code-toolbar"><span class="code-title"><span class="code-label">Terminal</span></span><span class="code-actions"><button class="button code-action" type="button" data-copy-code hidden>Copy code</button></span></figcaption><pre class="command" tabindex="0"><code class="syntax-highlight" data-language="sh"><span class="nb">cmake</span><span class="w"> </span>-S<span class="w"> </span>.<span class="w"> </span>-B<span class="w"> </span>build<span class="w"> </span>-DCMAKE_BUILD_TYPE<span class="o">=</span>Release
 <span class="nb">cmake</span><span class="w"> </span>--build<span class="w"> </span>build<span class="w"> </span>--parallel
-<span class="nb">cmake</span><span class="w"> </span>--install<span class="w"> </span>build<span class="w"> </span>--prefix<span class="w"> </span>atom-sdk</code></pre>
+<span class="nb">cmake</span><span class="w"> </span>--install<span class="w"> </span>build<span class="w"> </span>--prefix<span class="w"> </span>atom-sdk</code></pre></figure>
       <p>Add <code>atom-sdk/bin</code> to <code>PATH</code>. On Windows, use the matching MinGW-w64 toolchain for the full build.</p>
       <div class="link-list">
         <a class="text-link" href="https://github.com/Shmellyorc/Atom/releases/download/v0.1.0/Atom-v0.1.0-source.tar.gz">Download source archive</a>
