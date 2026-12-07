@@ -21,7 +21,13 @@ def launch_arguments(archive, folder, product):
         with ZipFile(archive) as files:
             files.extractall(folder)
         exe = next(folder.rglob("Code.exe" if product == "code" else "VSCodium.exe"))
-        cli = exe.parent / "resources/app/out/cli.js"
+        # Recent VS Code archives ship versioned resources alongside the launcher.
+        relative = Path("resources/app/out/cli.js")
+        cli = exe.parent / relative
+        if not cli.is_file():
+            paths = list(exe.parent.glob(f"*/{relative.as_posix()}"))
+            assert len(paths) == 1, paths
+            cli = paths[0]
     else:
         run(["ditto", "-x", "-k", archive, folder], check=True)
         app = next(folder.glob("*.app")) / "Contents"
