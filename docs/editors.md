@@ -1,10 +1,10 @@
 # Editor integration
 
-The Atom SDK installs `atomls` alongside `atom` and `atomc`. Put the SDK's `bin` directory on your PATH. AtomLS runs over standard input and output and uses the lexer, parser, lexical resolver, and formatter from the toolchain. Editor requests use source analysis. The server links the analysis and transport components and their support libraries. Confirm the installation with `atomls --version`.
+The Atom SDK installs `atomls` alongside `atom` and `atomc`. Put the SDK's `bin` directory on your PATH. AtomLS runs over standard input and output and uses the lexer, parser, lexical resolver, and formatter from the toolchain. Editor requests use source analysis. The server links the analysis and transport components and their support libraries. Confirm the installation with `atomls --version`. When upgrading, update any explicit SDK or language-server path to point to the new installation.
 
 ## VS Code and VSCodium
 
-Install the VSIX from the Extensions view with **Install from VSIX**, or pass `--install-extension path/to/Atom-v0.3.0-vscode.vsix` to `code` or `codium`. Both editors use the same package. Develop or repackage from the repository with Node.js 22 or later.
+Download the Atom v0.3.0 VSIX from the [v0.3.0 release assets](https://github.com/Shmellyorc/Atom/releases/tag/v0.3.0#assets). Install it from the Extensions view with **Install from VSIX**, or pass `--install-extension path/to/Atom-v0.3.0-vscode.vsix` to `code` or `codium`. Both editors use the same package. Develop or repackage from the repository with Node.js 22 or later.
 
 ```sh
 cd editors/vscode

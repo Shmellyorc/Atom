@@ -2,6 +2,16 @@
 
 Atom is an indentation-based, dynamically typed language with a C17 runtime. It supports scripting and native embedding, with contiguous packed storage for data that needs a predictable memory layout.
 
+## Install
+
+Download the Atom 0.3.0 SDK for your operating system and architecture. Verify the archive against the published SHA-256 manifest, extract it, and put its `bin` directory on `PATH`. Run `atom --version` to confirm `Atom 0.3.0`. When upgrading, install in a new directory and update `PATH` and any explicit editor toolchain settings. [Install Atom](https://atom-lang.com/install/) · [Downloads](https://atom-lang.com/download/)
+
+To download the latest published Linux x86-64 package with GitHub CLI, run the command below in an empty directory. Change the package suffix for your operating system and architecture. Add `v0.3.0` after `download` to pin this version.
+
+~~~sh
+gh release download --repo Shmellyorc/Atom --pattern 'Atom-v*-linux-x86_64.tar.gz' --pattern SHA256SUMS
+~~~
+
 ## Build
 
 Use CMake 3.25 or newer and a C17 compiler. The bundled native libraries use GNU Make, a POSIX shell, and Perl. On Windows use a MinGW-w64 toolchain for the full configuration. CMake downloads and verifies pinned source archives during configuration and build.

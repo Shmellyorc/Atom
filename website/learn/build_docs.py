@@ -160,7 +160,7 @@ def masthead(source):
         active = "Examples"
     nav = "".join(anchor(source, path, label, active == label) for label, path in links)
     install = relative(source, "install/index.html")
-    installed = ' aria-current="page"' if route == "install" else ""
+    installed = ' aria-current="page"' if route in {"install", "download"} else ""
     return f'''<header class="masthead frame">
   <a class="wordmark" href="{relative(source, 'index.html')}" aria-label="Atom home"><span class="mark" aria-hidden="true"></span>Atom</a>
   <nav class="primary-nav" aria-label="Main navigation">{nav}
