@@ -8,4 +8,4 @@ Use the Command Palette to run, check, compile, build, or publish an Atom progra
 
 Atom uses spaces for indentation. Format on save is enabled for Atom files. The diagnostics, warnings, inlay hints, workspace index, and build outputs can be configured under **Settings → Atom**.
 
-See the [editor documentation](https://github.com/Shmellyorc/Atom/blob/v0.2.0/docs/editors.md) for installation and configuration details.
+See the [editor documentation](https://github.com/Shmellyorc/Atom/blob/main/docs/editors.md) for installation and configuration details.

@@ -2,7 +2,7 @@
   "name": "atom-language",
   "displayName": "Atom Language",
   "description": "Language support for Atom",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "shmellyorc",
   "license": "MIT",
   "icon": "icon.png",

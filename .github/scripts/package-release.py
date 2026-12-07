@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, test, and archive the SDK from a release tag checkout."""
+"""Build, test, and archive the SDK from an exact release candidate commit."""
 
 import hashlib
 import json
@@ -39,7 +39,7 @@ def package_release(tools):
     git = os.environ.get("ATOM_RELEASE_GIT") or shutil.which("git")
     revision = os.environ["ATOM_RELEASE_CHECKOUT"]
     if not re.fullmatch(r"v\d+\.\d+\.\d+", tag) or not re.fullmatch(r"[0-9a-f]{40}", commit) or commit != revision:
-        raise SystemExit(f"Release tag and checked-out commit do not match the requested release ({revision})")
+        raise SystemExit(f"Invalid release version or a mismatch in the requested release commit ({revision})")
     if git is None:
         raise SystemExit("Git is unavailable for enumerating release sources")
     if subprocess.check_output([git, "rev-parse", "HEAD"], text=True).strip() != commit:

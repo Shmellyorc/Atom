@@ -5,13 +5,18 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag (for example, v0.2.0)
+        description: Release version (for example, v0.3.0)
         type: string
         required: true
       commit:
-        description: Full commit SHA that the release tag must resolve to
+        description: Full commit SHA to package
         type: string
         required: true
+
+      candidate:
+        description: Qualify a commit before its release tag exists
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -51,7 +56,7 @@ jobs:
         id: release-source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ inputs.candidate && inputs.commit || format('refs/tags/{0}', inputs.tag) }}
           path: source
           persist-credentials: false
 

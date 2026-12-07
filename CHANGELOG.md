@@ -1,5 +1,16 @@
 # Atom release notes
 
+## 0.3.0
+
+This release adds the Atom Playground and integrates runnable examples throughout the Atom website.
+
+- The Playground compiles Atom source to bytecode and runs it in a dedicated Web Worker. It uses Emscripten 6.0.13 and limits source size, output, instructions, memory, and execution time.
+- Browser-compatible examples in the documentation open in the Playground with their source loaded. The native SDK continues to provide filesystem access, networking, FFI, worker threads, archives, and SQLite.
+- The website shares its navigation across the Playground, Examples, Manual, and Standard Library. Code examples use the same toolbar across the site.
+- Native distribution includes six SDK archives, the VS Code and VSCodium extension, and tagged source. The release also includes the matching WebAssembly binary and JavaScript module.
+
+The native ABI is 7 and the bytecode format is 4. Install the SDK in a new directory and point your PATH and editor at that installation. See the [installation guide](https://atom-lang.com/install/) and [editor setup](docs/editors.md).
+
 ## 0.2.0
 
 This development prerelease adds editor tooling and the complete Atom Language Bible.

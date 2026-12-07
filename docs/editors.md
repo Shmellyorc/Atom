@@ -4,13 +4,13 @@ The Atom SDK installs `atomls` alongside `atom` and `atomc`. Put the SDK's `bin`
 
 ## VS Code and VSCodium
 
-Install the VSIX from the Extensions view with **Install from VSIX**, or pass `--install-extension path/to/Atom-v0.2.0-vscode.vsix` to `code` or `codium`. Both editors use the same package. Develop or repackage from the repository with Node.js 22 or later.
+Install the VSIX from the Extensions view with **Install from VSIX**, or pass `--install-extension path/to/Atom-v0.3.0-vscode.vsix` to `code` or `codium`. Both editors use the same package. Develop or repackage from the repository with Node.js 22 or later.
 
 ```sh
 cd editors/vscode
 npm ci --ignore-scripts
 mkdir -p ../../dist
-npm run package -- --out ../../dist/Atom-v0.2.0-vscode.vsix
+npm run package -- --out ../../dist/Atom-v0.3.0-vscode.vsix
 ```
 
 Use a directory on PATH, `ATOM_HOME`, or `atom.toolchainPath` to select the installation. `atom.languageServerPath` and `atom.runtimePath` can override individual executables. Relative toolchain paths are resolved against the selected workspace folder. Use **Atom: Show Toolchain Information** to confirm discovery and **Atom: Open Language Server Logs** to inspect server and client messages.

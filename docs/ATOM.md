@@ -8096,7 +8096,7 @@ Run **Atom: Run Project** to execute `main.atom` by default. `atom.projectEntry`
 mkdir -p dist
 cd editors/vscode
 npm ci --ignore-scripts
-npm run package -- --out ../../dist/atom-language-0.2.0.vsix
+npm run package -- --out ../../dist/Atom-v0.3.0-vscode.vsix
 ~~~
 
 ### Neovim and Vim
