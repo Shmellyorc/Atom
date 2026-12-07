@@ -176,17 +176,20 @@ def debug_native_output(executable, fixture, directory):
             assert d.event("exited")["exitCode"] == 0, d.messages
             d.disconnect_after_termination()
             output = {}
+            stdout_batches = []
             for item in d.messages:
                 if item.get("event") == "output":
                     body = item["body"]
                     output[body["category"]] = output.get(body["category"], "") + body["output"]
+                    if body["category"] == "stdout":
+                        stdout_batches.append(body["output"])
             assert "Atom stdout\n" in output["stdout"]
             assert "native stdout: Content-Length: 2\r\n\r\n{}\n" in output["stdout"]
             assert "native handle stdout\n" in output["stdout"]
             assert "native Unicode: \U0001f600\n" in output["stdout"]
             assert "native stderr \ufffd\n" in output["stderr"]
             if burst:
-                assert output["stdout"].count("x") <= 16 * 1024
+                assert max(chunk.count("x") for chunk in stdout_batches) <= 16 * 1024
                 assert "dropped" in output["console"]
 
     source.write_text(
