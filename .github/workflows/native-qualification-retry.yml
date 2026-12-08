@@ -1,4 +1,4 @@
-name: Atom Intel macOS qualification
+name: Atom Intel macOS debugger diagnosis
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   conformance:
-    name: macOS Intel / native conformance and debugger diagnostics
+    name: macOS Intel / deep debugger snapshot diagnosis
     runs-on: macos-15-intel
     timeout-minutes: 25
     env:
@@ -28,20 +28,20 @@ jobs:
           ref: dbddeb630d72be706759c89a75eb0b7f0b51cc89
           persist-credentials: false
 
-      - name: Repeat the native suite
-        id: native
-        shell: bash
-        run: bash .github/scripts/conformance.sh
-
-      - name: Diagnose a deep debugger snapshot failure
-        if: failure() && steps.native.outcome == 'failure'
+      - name: Build the exact Atom candidate with the conformance settings
         shell: bash
         run: |
-          atom=$(find build-ci -type f -path '*/sdk/bin/atom' -print -quit)
-          test -x "$atom"
-          python3 - "$atom" <<'PY'
+          cmake -S . -B build-ci -G Ninja -DCMAKE_BUILD_TYPE="$ATOM_CI_CONFIG" -DCMAKE_C_COMPILER="$ATOM_CI_CC" \
+            -DATOM_BUILD_LSP=ON -DATOM_WITH_JIT="$ATOM_CI_JIT" -DATOM_WITH_SQLITE=ON
+          cmake --build build-ci --target atom --parallel 4
+
+      - name: Diagnose the deep debugger snapshot
+        shell: bash
+        run: |
+          python3 - build-ci/atom <<'PY'
           import json
           from pathlib import Path
+          import re
           import subprocess
           import sys
           from tempfile import TemporaryDirectory
@@ -62,7 +62,14 @@ jobs:
                           subprocess.run(('/usr/bin/sample', str(self.process.pid), '2', '10', '-file', report),
                                          timeout=10, check=False)
                           if report.is_file():
-                              print('\n'.join(report.read_text(errors='replace').splitlines()[:140]), flush=True)
+                              stacks = report.read_text(errors='replace').split('Binary Images:', 1)[0]
+                              if 'Sort by top of stack' in stacks:
+                                  print('Sort by top of stack' + stacks.split('Sort by top of stack', 1)[1], flush=True)
+                              graph = stacks.split('Call graph:', 1)[-1].split('Total number in stack', 1)[0]
+                              frames = [line for line in graph.splitlines() if re.match(r'^[ +|]+\d+ ', line)]
+                              deepest = sorted(frames, key=lambda line: len(re.match(r'^[ +|]+', line)[0]))[-40:]
+                              print('Deepest sampled frames', flush=True)
+                              print('\n'.join(deepest), flush=True)
                       raise
 
           atom = Path(sys.argv[1]).resolve()
