@@ -1,4 +1,4 @@
-name: Atom Intel macOS debugger diagnosis
+name: Atom Intel macOS conformance coverage
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   conformance:
-    name: macOS Intel / deep debugger snapshot diagnosis
+    name: macOS Intel / remaining native conformance
     runs-on: macos-15-intel
     timeout-minutes: 25
     env:
@@ -33,56 +33,35 @@ jobs:
         run: |
           cmake -S . -B build-ci -G Ninja -DCMAKE_BUILD_TYPE="$ATOM_CI_CONFIG" -DCMAKE_C_COMPILER="$ATOM_CI_CC" \
             -DATOM_BUILD_LSP=ON -DATOM_WITH_JIT="$ATOM_CI_JIT" -DATOM_WITH_SQLITE=ON
-          cmake --build build-ci --target atom --parallel 4
+          cmake --build build-ci --parallel 4
 
-      - name: Diagnose the deep debugger snapshot
+      - name: Report the known debugger failure and continue the other native checks
         shell: bash
         run: |
-          python3 - build-ci/atom <<'PY'
-          import json
+          python3 - build-ci --arch "$ATOM_CI_ARCH" <<'PY'
+          import importlib.util
           from pathlib import Path
-          import re
-          import subprocess
-          import sys
-          from tempfile import TemporaryDirectory
-          from time import monotonic
 
-          sys.path.insert(0, str(Path('tests/lsp').resolve()))
-          import debug
+          spec = importlib.util.spec_from_file_location('atom_conformance', Path('tests/run.py'))
+          suite = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(suite)
+          original = suite.command
+          known_failures = []
 
-          class SnapshotDebugger(debug.Debugger):
-              def wait(self, predicate, timeout=8):
-                  try:
-                      return super().wait(predicate, timeout)
-                  except Exception:
-                      print(f'Adapter status: {self.process.poll()}', flush=True)
-                      print('Pending messages:', json.dumps(self.messages)[-9000:], flush=True)
-                      if self.process.poll() is None:
-                          report = directory / 'atom-debugger-stack.txt'
-                          subprocess.run(('/usr/bin/sample', str(self.process.pid), '2', '10', '-file', report),
-                                         timeout=10, check=False)
-                          if report.is_file():
-                              stacks = report.read_text(errors='replace').split('Binary Images:', 1)[0]
-                              if 'Sort by top of stack' in stacks:
-                                  print('Sort by top of stack' + stacks.split('Sort by top of stack', 1)[1], flush=True)
-                              graph = stacks.split('Call graph:', 1)[-1].split('Total number in stack', 1)[0]
-                              frames = [line for line in graph.splitlines() if re.match(r'^[ +|]+\d+ ', line)]
-                              deepest = sorted(frames, key=lambda line: len(re.match(r'^[ +|]+', line)[0]))[-40:]
-                              print('Deepest sampled frames', flush=True)
-                              print('\n'.join(deepest), flush=True)
-                      raise
-
-          atom = Path(sys.argv[1]).resolve()
-          debug.Debugger = SnapshotDebugger
-          with TemporaryDirectory(prefix='atom-snapshot-check-') as root:
-              directory = Path(root)
-              start = monotonic()
+          def record_snapshot_failure(*args, **options):
               try:
-                  debug.debug_snapshot_limit(atom, directory)
-              finally:
-                  print(f'Debugger snapshot check elapsed: {monotonic() - start:.3f} s', flush=True)
-                  source = directory / 'deep-snapshot.atom'
-                  result = subprocess.run((atom, 'run', source, '--vm'), text=True, capture_output=True, timeout=12)
-                  print('Direct VM exit:', result.returncode, flush=True)
-                  print(result.stdout, result.stderr[:1000], flush=True)
+                  return original(*args, **options)
+              except AssertionError as error:
+                  path = suite.TESTS / 'lsp/debug.py'
+                  details = str(error)
+                  if path not in args or 'debug_snapshot_limit' not in details or '_queue.Empty' not in details:
+                      raise
+                  print(details, flush=True)
+                  known_failures.append(details)
+                  return 'Deep debugger snapshot failed. Continuing the remaining conformance checks.', ''
+
+          suite.command = record_snapshot_failure
+          suite.main()
+          if known_failures:
+              raise SystemExit('Downstream native conformance passed. The deep debugger snapshot remains a failure.')
           PY
