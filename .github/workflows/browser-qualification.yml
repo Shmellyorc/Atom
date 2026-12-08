@@ -1,0 +1,120 @@
+name: Atom browser qualification
+
+on:
+  push:
+    branches: [atom/hosted-qualification]
+    paths:
+      - .github/workflows/browser-qualification.yml
+
+permissions:
+  contents: read
+
+env:
+  ATOM_CANDIDATE: dbddeb630d72be706759c89a75eb0b7f0b51cc89
+
+jobs:
+  browser-conformance:
+    name: Linux / Chromium, Firefox, and WebKit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.ATOM_CANDIDATE }}
+          persist-credentials: false
+
+      - name: Install the pinned Emscripten SDK
+        shell: bash
+        run: |
+          version=$(cat cmake/emscripten-version.txt)
+          git clone --depth 1 --branch "$version" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$version"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$version"
+
+      - name: Check WebAssembly conformance and stage a temporary playground
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          wasm="$RUNNER_TEMP/atom-browser-wasm"
+          site="$RUNNER_TEMP/atom-browser-site"
+          test "$(git rev-parse HEAD)" = "$ATOM_CANDIDATE"
+          bash scripts/build-wasm.sh "$wasm"
+          cmake --build "$wasm" --target atom_wasm_probe --parallel
+          timeout 180s node tests/wasm/conformance.mjs "$wasm"
+          timeout 90s node tests/wasm/documentation-examples.mjs "$wasm"
+          mkdir "$site"
+          git archive HEAD website tests/wasm LICENSE licenses | tar -x -C "$site"
+          npm --prefix "$site/website/playground" ci --ignore-scripts
+          npm --prefix "$site/website/playground" run stage -- "$wasm"
+          if diff -qr website/playground/assets "$site/website/playground/assets"; then
+            echo 'The generated playground assets match the packaged assets.'
+          else
+            result=$?
+            test "$result" -eq 1
+            echo '::warning::Generated playground assets differ from the tracked website assets. Browser checks use the generated candidate assets.'
+          fi
+          test -z "$(git status --porcelain=v1 --untracked-files=all -- website)"
+
+      - name: Transfer the candidate playground assets to Safari
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: atom-candidate-playground-assets
+          path: ${{ runner.temp }}/atom-browser-site/website/playground/assets/
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Install the Playwright browsers and their dependencies
+        working-directory: ${{ runner.temp }}/atom-browser-site/website/playground
+        shell: bash
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Test the generated candidate in Chromium, Firefox, and WebKit
+        shell: bash
+        run: |
+          site="$RUNNER_TEMP/atom-browser-site"
+          python3 -m http.server 8016 --bind 127.0.0.1 --directory "$site/website" >"$RUNNER_TEMP/atom-browser-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8016/ --output /dev/null
+          timeout 150s npm --prefix "$site/website/playground" run test:browser
+
+  safari-conformance:
+    name: macOS / Apple Safari
+    runs-on: macos-26
+    needs: browser-conformance
+    if: ${{ !cancelled() }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out the exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.ATOM_CANDIDATE }}
+          persist-credentials: false
+
+      - name: Prepare a temporary playground
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$ATOM_CANDIDATE"
+          site="$RUNNER_TEMP/atom-browser-site"
+          mkdir "$site"
+          git archive HEAD website | tar -x -C "$site"
+
+      - name: Download the candidate playground assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: atom-candidate-playground-assets
+          path: ${{ runner.temp }}/atom-browser-site/website/playground/assets/
+
+      - name: Exercise the generated candidate in Apple Safari
+        shell: bash
+        run: |
+          sudo -n /usr/bin/safaridriver --enable
+          /usr/bin/safaridriver --port 4444 >"$RUNNER_TEMP/atom-safari-driver.log" 2>&1 &
+          driver=$!
+          python3 -m http.server 8016 --bind 127.0.0.1 --directory "$RUNNER_TEMP/atom-browser-site/website" >"$RUNNER_TEMP/atom-browser-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$driver" "$server"' EXIT
+          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:4444/status --output /dev/null
+          curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8016/ --output /dev/null
+          node tests/wasm/safari.mjs
