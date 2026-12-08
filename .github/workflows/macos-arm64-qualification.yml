@@ -1,0 +1,33 @@
+name: Atom Apple Silicon qualification
+
+on:
+  push:
+    branches: [atom/hosted-qualification]
+    paths:
+      - .github/workflows/macos-arm64-qualification.yml
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    name: macOS arm64 / native conformance
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      ATOM_CI_ARCH: arm64
+      ATOM_CI_CONFIG: Release
+      ATOM_CI_CC: clang
+      ATOM_CI_JIT: 'OFF'
+      ATOM_CI_SANITIZERS: 'false'
+      GC_MARKERS: '1'
+    steps:
+      - name: Check out the exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dbddeb630d72be706759c89a75eb0b7f0b51cc89
+          persist-credentials: false
+
+      - name: Build, install, and test Atom on Apple Silicon
+        shell: bash
+        run: bash .github/scripts/conformance.sh
