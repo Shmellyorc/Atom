@@ -1,0 +1,186 @@
+diff --git a/cli/debug.c b/cli/debug.c
+index 891735b..5ed09aa 100644
+--- a/cli/debug.c
++++ b/cli/debug.c
+@@ -48,6 +48,9 @@ typedef struct
+     DebugInput input;
+     DebugOutput *native_output;
+     uint64_t next_output_flush;
++#if ATOM_DEBUG_POLL_INTERVAL > 1
++    unsigned input_poll_remaining;
++#endif
+     AtomVM *vm;
+     AtomProgram *program;
+     yyjson_doc *launch, *disconnect;
+@@ -638,6 +641,9 @@ static void stop(Debugger *d, Frame *frame, const char *reason, size_t breakpoin
+     {
+         handle(d, true);
+     }
++#if ATOM_DEBUG_POLL_INTERVAL > 1
++    d->input_poll_remaining = 0;
++#endif
+     mem_free(d->references);
+     d->references = NULL;
+     d->reference_count = d->reference_capacity = 0;
+@@ -657,10 +663,30 @@ static void at_error(void *context, Frame *frame, const AtomDiagnostic *diagnost
+ static bool at_instruction(void *context, Frame *frame)
+ {
+     Debugger *d = context;
++#if ATOM_DEBUG_POLL_INTERVAL > 1
++    if (d->done)
++    {
++        return false;
++    }
++    // Service decoded input and stepping promptly. Only idle transport polling is batched.
++    if (d->input_poll_remaining == 0 || d->step != CONTINUE || d->input.offset < d->input.available)
++    {
++        d->input_poll_remaining = ATOM_DEBUG_POLL_INTERVAL - 1;
++        if (!handle(d, false))
++        {
++            return false;
++        }
++    }
++    else
++    {
++        --d->input_poll_remaining;
++    }
++#else
+     if (d->done || !handle(d, false))
+     {
+         return false;
+     }
++#endif
+     check_native_output(d);
+     const ProgramData *program = frame->function->program;
+     const Prototype *proto = frame->function->prototype;
+diff --git a/cli/debug_input.c b/cli/debug_input.c
+index 1adb968..51f3320 100644
+--- a/cli/debug_input.c
++++ b/cli/debug_input.c
+@@ -9,6 +9,69 @@
+ #include <unistd.h>
+ #endif
+
++#if ATOM_DEBUG_POLL_MEASURE
++#include <stdatomic.h>
++#include <stdint.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++
++typedef struct
++{
++    _Atomic uint64_t started, completed, elapsed_ns, longest_ns, slow_polls, ready_polls;
++} DebugPollMetrics;
++
++static void open_poll_metrics(DebugInput *input)
++{
++    const char *path = getenv("ATOM_DEBUG_POLL_METRICS_PATH");
++    if (!path)
++    {
++        return;
++    }
++    int fd = open(path, O_RDWR | O_CLOEXEC);
++    if (fd < 0)
++    {
++        return;
++    }
++    struct stat status;
++    if (fstat(fd, &status) == 0 && status.st_size == (off_t)sizeof(DebugPollMetrics))
++    {
++        void *mapping = mmap(NULL, sizeof(DebugPollMetrics), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++        if (mapping != MAP_FAILED)
++        {
++            input->poll_metrics = mapping;
++        }
++    }
++    close(fd);
++}
++
++static void measure_poll(DebugInput *input)
++{
++    DebugPollMetrics *metrics = input->poll_metrics;
++    uint64_t next = atomic_load_explicit(&metrics->completed, memory_order_relaxed) + 1;
++    uint64_t start = uv_hrtime();
++    atomic_store_explicit(&metrics->started, next, memory_order_release);
++    uv_run(&input->loop, UV_RUN_NOWAIT);
++    uint64_t elapsed = uv_hrtime() - start;
++    uint64_t total = atomic_load_explicit(&metrics->elapsed_ns, memory_order_relaxed);
++    atomic_store_explicit(&metrics->elapsed_ns, total + elapsed, memory_order_relaxed);
++    if (elapsed > atomic_load_explicit(&metrics->longest_ns, memory_order_relaxed))
++    {
++        atomic_store_explicit(&metrics->longest_ns, elapsed, memory_order_relaxed);
++    }
++    if (elapsed >= 1000000)
++    {
++        uint64_t slow = atomic_load_explicit(&metrics->slow_polls, memory_order_relaxed);
++        atomic_store_explicit(&metrics->slow_polls, slow + 1, memory_order_relaxed);
++    }
++    if (input->available)
++    {
++        uint64_t ready = atomic_load_explicit(&metrics->ready_polls, memory_order_relaxed);
++        atomic_store_explicit(&metrics->ready_polls, ready + 1, memory_order_relaxed);
++    }
++    atomic_store_explicit(&metrics->completed, next, memory_order_release);
++}
++#endif
++
+ enum
+ {
+     FRAME_LIMIT = 16 * 1024 * 1024
+@@ -86,6 +149,9 @@ bool debug_input_open(DebugInput *input)
+         input->pipe.data = input;
+         if (uv_pipe_open(&input->pipe, fd) == 0)
+         {
++#if ATOM_DEBUG_POLL_MEASURE
++            open_poll_metrics(input);
++#endif
+             return true;
+         }
+         uv_close((uv_handle_t *)&input->pipe, NULL);
+@@ -135,6 +201,13 @@ static bool read_chunk(DebugInput *input, bool wait, const bool *expired)
+         }
+         input->reading = true;
+     }
++#if ATOM_DEBUG_POLL_MEASURE
++    if (!wait && input->poll_metrics)
++    {
++        measure_poll(input);
++        return input->available && !(expired && *expired);
++    }
++#endif
+     do
+     {
+         uv_run(&input->loop, wait ? UV_RUN_ONCE : UV_RUN_NOWAIT);
+@@ -246,4 +319,10 @@ void debug_input_close(DebugInput *input)
+     }
+     uv_run(&input->loop, UV_RUN_DEFAULT);
+     uv_loop_close(&input->loop);
++#if ATOM_DEBUG_POLL_MEASURE
++    if (input->poll_metrics)
++    {
++        munmap(input->poll_metrics, sizeof(DebugPollMetrics));
++    }
++#endif
+ }
+diff --git a/cli/debug_input.h b/cli/debug_input.h
+index 6bc7cf3..e7d5479 100644
+--- a/cli/debug_input.h
++++ b/cli/debug_input.h
+@@ -1,6 +1,7 @@
+ #ifndef ATOM_CLI_DEBUG_INPUT_H
+ #define ATOM_CLI_DEBUG_INPUT_H
+
++#include "debug_poll_config.h"
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <uv.h>
+@@ -14,6 +15,9 @@ typedef struct
+     char chunk[4096], header[4096], *body;
+     size_t offset, available, header_size, line_start, body_size, body_used;
+     bool reading, closed;
++#if ATOM_DEBUG_POLL_MEASURE
++    void *poll_metrics;
++#endif
+ } DebugInput;
+
+ bool debug_input_open(DebugInput *input);

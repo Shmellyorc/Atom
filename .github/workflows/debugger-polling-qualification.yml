@@ -1,0 +1,67 @@
+name: Atom debugger polling measurements
+
+on:
+  push:
+    branches: [atom/hosted-qualification]
+    paths:
+      - .github/workflows/debugger-polling-qualification.yml
+      - .github/scripts/debugger-polling/**
+
+permissions:
+  contents: read
+
+jobs:
+  polling:
+    name: macOS Intel / debugger polling and responsiveness
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    env:
+      GC_MARKERS: '1'
+      ATOM_CANDIDATE: dbddeb630d72be706759c89a75eb0b7f0b51cc89
+    steps:
+      - name: Check out Atom qualification tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: qualification
+
+      - name: Check out the exact Atom candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.ATOM_CANDIDATE }}
+          persist-credentials: false
+          path: candidate
+
+      - name: Record the allocated host and verify the source tree
+        shell: bash
+        run: |
+          test "$(git -C candidate rev-parse HEAD^{tree})" = 981b20976938c561fc3d7cfbbd74679ece1831c9
+          mkdir "$RUNNER_TEMP/atom-polling"
+          {
+            sw_vers
+            uname -m
+            sysctl machdep.cpu.brand_string hw.physicalcpu hw.logicalcpu
+            cc --version
+          } | tee "$RUNNER_TEMP/atom-polling/host.txt"
+
+      - name: Build the baseline and isolated debugger variants
+        shell: bash
+        run: bash qualification/.github/scripts/debugger-polling/build.sh "$PWD/candidate" "$RUNNER_TEMP/atom-polling"
+
+      - name: Measure runtime, input polling, and response latency
+        shell: bash
+        run: |
+          python3 qualification/.github/scripts/debugger-polling/measure.py "$PWD/candidate" \
+            "$RUNNER_TEMP/atom-polling" "$RUNNER_TEMP/atom-polling/results"
+
+      - name: Retain debugger measurement evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: atom-macos-intel-debugger-polling
+          path: |
+            ${{ runner.temp }}/atom-polling/*.txt
+            ${{ runner.temp }}/atom-polling/results/*.json
+            ${{ runner.temp }}/atom-polling/results/*.log
+          retention-days: 3
+          if-no-files-found: error
