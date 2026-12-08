@@ -1,0 +1,81 @@
+name: Atom Intel macOS qualification
+
+on:
+  push:
+    branches: [atom/hosted-qualification]
+    paths:
+      - .github/workflows/native-qualification-retry.yml
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    name: macOS Intel / native conformance and debugger diagnostics
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    env:
+      ATOM_CI_ARCH: x86_64
+      ATOM_CI_CONFIG: Release
+      ATOM_CI_CC: clang
+      ATOM_CI_JIT: 'OFF'
+      ATOM_CI_SANITIZERS: 'false'
+      GC_MARKERS: '1'
+    steps:
+      - name: Check out the exact candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dbddeb630d72be706759c89a75eb0b7f0b51cc89
+          persist-credentials: false
+
+      - name: Repeat the native suite
+        id: native
+        shell: bash
+        run: bash .github/scripts/conformance.sh
+
+      - name: Diagnose a deep debugger snapshot failure
+        if: failure() && steps.native.outcome == 'failure'
+        shell: bash
+        run: |
+          atom=$(find build-ci -type f -path '*/sdk/bin/atom' -print -quit)
+          test -x "$atom"
+          python3 - "$atom" <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+          import sys
+          from tempfile import TemporaryDirectory
+          from time import monotonic
+
+          sys.path.insert(0, str(Path('tests/lsp').resolve()))
+          import debug
+
+          class SnapshotDebugger(debug.Debugger):
+              def wait(self, predicate, timeout=8):
+                  try:
+                      return super().wait(predicate, timeout)
+                  except Exception:
+                      print(f'Adapter status: {self.process.poll()}', flush=True)
+                      print('Pending messages:', json.dumps(self.messages)[-9000:], flush=True)
+                      if self.process.poll() is None:
+                          report = directory / 'atom-debugger-stack.txt'
+                          subprocess.run(('/usr/bin/sample', str(self.process.pid), '2', '10', '-file', report),
+                                         timeout=10, check=False)
+                          if report.is_file():
+                              print('\n'.join(report.read_text(errors='replace').splitlines()[:140]), flush=True)
+                      raise
+
+          atom = Path(sys.argv[1]).resolve()
+          debug.Debugger = SnapshotDebugger
+          with TemporaryDirectory(prefix='atom-snapshot-check-') as root:
+              directory = Path(root)
+              start = monotonic()
+              try:
+                  debug.debug_snapshot_limit(atom, directory)
+              finally:
+                  print(f'Debugger snapshot check elapsed: {monotonic() - start:.3f} s', flush=True)
+                  source = directory / 'deep-snapshot.atom'
+                  result = subprocess.run((atom, 'run', source, '--vm'), text=True, capture_output=True, timeout=12)
+                  print('Direct VM exit:', result.returncode, flush=True)
+                  print(result.stdout, result.stderr[:1000], flush=True)
+          PY
