@@ -1,0 +1,66 @@
+name: Atom Darwin input syscall measurements
+
+on:
+  push:
+    branches: [atom/hosted-qualification]
+    paths:
+      - .github/workflows/debugger-kevent-qualification.yml
+      - .github/scripts/debugger-kevent/**
+
+permissions:
+  contents: read
+
+jobs:
+  kevent:
+    name: macOS Intel / kevent and allocation-workload pause latency
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      GC_MARKERS: '1'
+      ATOM_CANDIDATE: dbddeb630d72be706759c89a75eb0b7f0b51cc89
+    steps:
+      - name: Check out Atom qualification tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: qualification
+
+      - name: Check out the exact Atom candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.ATOM_CANDIDATE }}
+          persist-credentials: false
+          path: candidate
+
+      - name: Verify the source tree and record the runner
+        shell: bash
+        run: |
+          test "$(git -C candidate rev-parse HEAD^{tree})" = 981b20976938c561fc3d7cfbbd74679ece1831c9
+          mkdir "$RUNNER_TEMP/atom-kevent"
+          {
+            sw_vers
+            uname -m
+            sysctl machdep.cpu.brand_string hw.physicalcpu hw.logicalcpu
+            cc --version
+          } | tee "$RUNNER_TEMP/atom-kevent/host.txt"
+
+      - name: Build Atom with isolated kevent probes
+        shell: bash
+        run: bash qualification/.github/scripts/debugger-kevent/build.sh "$PWD/candidate" "$RUNNER_TEMP/atom-kevent"
+
+      - name: Measure actual kevent calls and pause during allocation work
+        shell: bash
+        run: |
+          python3 qualification/.github/scripts/debugger-kevent/measure.py "$PWD/candidate" \
+            "$RUNNER_TEMP/atom-kevent" "$RUNNER_TEMP/atom-kevent/results"
+
+      - name: Retain the syscall and pause measurements
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: atom-macos-intel-kevent
+          path: |
+            ${{ runner.temp }}/atom-kevent/host.txt
+            ${{ runner.temp }}/atom-kevent/results/*.json
+          retention-days: 3
+          if-no-files-found: error
