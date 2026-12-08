@@ -12,7 +12,7 @@ permissions:
 jobs:
   conformance:
     name: macOS arm64 / native conformance
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       ATOM_CI_ARCH: arm64
