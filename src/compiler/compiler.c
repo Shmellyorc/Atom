@@ -378,6 +378,64 @@ unsigned emit_function(Compiler *compiler,
     return index;
 }
 
+static void capture_debug_columns(ProgramData *program, const AtomSource *source)
+{
+    // Only supplementary characters change the column's width in UTF-16.
+    const size_t limit = (1024 * 1024 - sizeof(DebugColumns)) / sizeof(Location);
+    const unsigned char *bytes = (const unsigned char *)source->source;
+    size_t count = 0;
+    for (size_t i = 0; i < source->length && count <= limit; ++i)
+    {
+        count += bytes[i] >= 0xf0 && bytes[i] <= 0xf4;
+    }
+    if (!count)
+    {
+        return;
+    }
+    bool truncated = count > limit;
+    count -= truncated;
+    DebugColumns *columns = mem_atomic(sizeof(*columns) + count * sizeof(Location));
+    if (!columns)
+    {
+        program->debug_columns_unavailable = true;
+        return;
+    }
+    columns->count = count;
+    columns->truncated = (Location){ 0 };
+    Location loc = { 1, 1 };
+    size_t saved = 0;
+    for (size_t i = 0; i < source->length; ++i)
+    {
+        unsigned char byte = bytes[i];
+        if (byte >= 0xf0 && byte <= 0xf4)
+        {
+            if (saved < count)
+            {
+                columns->supplementary[saved++] = loc;
+                if (saved == count && !truncated)
+                {
+                    break;
+                }
+            }
+            else
+            {
+                columns->truncated = loc;
+                break;
+            }
+        }
+        if (byte == '\n')
+        {
+            ++loc.line;
+            loc.column = 1;
+        }
+        else if ((byte & 0xc0) != 0x80)
+        {
+            ++loc.column;
+        }
+    }
+    program->debug_columns = columns;
+}
+
 AtomStatus compile_source(AtomVM *vm, const AtomSource *source, bool interactive, ProgramData **out)
 {
     Node *body;
@@ -403,6 +461,10 @@ AtomStatus compile_source(AtomVM *vm, const AtomSource *source, bool interactive
     status = bytecode_validate(vm, program);
     if (status == ATOM_OK)
     {
+        if (vm->debug_step)
+        {
+            capture_debug_columns(program, source);
+        }
         *out = program;
     }
     return status;

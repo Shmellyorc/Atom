@@ -57,7 +57,11 @@
         "extensions": [
           ".atom"
         ],
-        "configuration": "./language-configuration.json"
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/atom-light.svg",
+          "dark": "./icons/atom-dark.svg"
+        }
       }
     ],
     "grammars": [

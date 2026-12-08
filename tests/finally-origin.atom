@@ -1,0 +1,4 @@
+try:
+    assert(false)
+finally:
+    print('cleanup')

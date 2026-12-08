@@ -1,0 +1,5 @@
+func fail():
+    marker = 'throw site'
+    throw marker
+
+fail()

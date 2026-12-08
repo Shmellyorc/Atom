@@ -177,13 +177,21 @@ static inline bool reuse_array_pair_at(const Prototype *function, size_t pc)
     return function->instruction_plan && (function->instruction_plan[pc] & PLAN_REUSE_ARRAY_PAIR);
 }
 
+typedef struct
+{
+    size_t count;
+    Location truncated;
+    Location supplementary[];
+} DebugColumns;
+
 struct ProgramData
 {
     const char *filename;
-    bool interactive;
+    bool interactive, debug_columns_unavailable;
     Prototype **functions;
     size_t count, capacity;
     const AtomNativeEntry *native_entries;
+    const DebugColumns *debug_columns;
 };
 
 struct AtomProgram

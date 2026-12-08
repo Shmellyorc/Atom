@@ -76,7 +76,11 @@ The `atom` settings object controls diagnostics, `warnings`, `inlayHints`, `inde
 
 Open a saved Atom source file in a trusted workspace, click its gutter to set a breakpoint, and press **F5**. The extension uses the installed SDK's debugger and can launch the active file without `launch.json`. Continue, step in, step over, step out, pause, and stop use the normal editor debug controls. The Call Stack and Variables views show live Atom frames and their named bindings. Console output appears in the Debug Console.
 
-Debug sessions run source on the interpreter and pause at Atom instruction boundaries. A pause or stop requested during a blocking native call takes effect when that call returns. Native stdout and stderr appear in the Debug Console as execution returns to Atom and when the session ends. The console reports dropped bytes if a burst fills a native output buffer. Worker threads run outside the debugger. Enable **Uncaught runtime errors** in the Breakpoints view to inspect the failing frame before it is unwound.
+Debug sessions run source on the interpreter and pause at Atom instruction boundaries. A pause or stop requested during a blocking native call takes effect when that call returns. Native stdout and stderr appear in the Debug Console as execution returns to Atom and when the session ends. The console reports dropped bytes if a burst fills a native output buffer. Worker threads run outside the debugger. Enable **Uncaught runtime errors** in the Breakpoints view to inspect the original failing frames when a runtime error escapes, including after a `finally` block runs.
+
+The debugged program and its child processes read EOF from standard input. Stack frame coordinates refer to the source compiled for the running session.
+
+At a deferred exception stop, the debugger shows bindings saved at the throw site. Shared collections show their current contents, including mutations made during cleanup. Atom budgets 1 MiB per debugger snapshot and prioritizes source frames over variable values. The exception details include the full text trace.
 
 Watch expressions use the selected frame. They support binding names, literals, arithmetic, comparisons, and indexed or named collection reads. Each expression is limited to 4 KiB of source, 128 syntax nodes, and 1 MiB of temporary managed allocations. Calls, assignments, and slices are rejected. Strings in the Variables and Watch views are previewed up to 4 KiB.
 

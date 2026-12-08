@@ -304,7 +304,7 @@ AtomStatus vm_accept_error(AtomVM *vm, Frame *frame, AtomStatus status)
         while (frame->handler_count)
         {
             FrameHandler handler = frame->handlers[--frame->handler_count];
-            if (!handler.cancellation)
+            if (!handler.cleanup)
             {
                 continue;
             }
@@ -317,7 +317,17 @@ AtomStatus vm_accept_error(AtomVM *vm, Frame *frame, AtomStatus status)
     }
     if (status == ATOM_RUNTIME_ERROR && frame->handler_count)
     {
-        if (vm->has_raised)
+        FrameHandler handler = frame->handlers[frame->handler_count - 1];
+        if (handler.cleanup)
+        {
+            // Finally receives the exception itself. Catch receives only the script-visible value.
+            AtomStatus saved = vm_save_exception(vm, &frame->pending);
+            if (saved != ATOM_OK)
+            {
+                return saved;
+            }
+        }
+        else if (vm->has_raised)
         {
             frame->pending = vm->raised;
         }
@@ -332,7 +342,8 @@ AtomStatus vm_accept_error(AtomVM *vm, Frame *frame, AtomStatus status)
         }
         frame->has_pending = true;
         vm_clear(vm);
-        frame->pc = frame->handlers[--frame->handler_count].target;
+        --frame->handler_count;
+        frame->pc = handler.target;
         return ATOM_OK;
     }
     if (vm->diagnostic.status == ATOM_OK)

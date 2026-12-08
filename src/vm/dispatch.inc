@@ -475,9 +475,12 @@ VM_CASE(THROW)
     status = vm_raise(vm, r[A]);
     VM_NEXT();
 VM_CASE(RETHROW)
-    REQUIRE(A);
-    status = r[A].type == VALUE_CANCELLED ? ATOM_CANCELLED : vm_raise(vm, r[A]);
+{
+    AtomValue saved = r[A];
+    r[A] = atom_null();
+    status = saved.type == VALUE_CANCELLED ? ATOM_CANCELLED : vm_restore_exception(vm, saved);
     VM_NEXT();
+}
 VM_CASE(YIELD)
     REQUIRE(A);
     status = coroutine_suspend(vm, frame, r[A]);

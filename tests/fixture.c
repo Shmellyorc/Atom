@@ -2,6 +2,7 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -77,6 +78,25 @@ FIXTURE_EXPORT int64_t debugger_native_output(int64_t burst)
     }
     fflush(stdout);
     return 1;
+}
+
+FIXTURE_EXPORT int64_t debugger_native_stdin(void)
+{
+    if (getchar() != EOF || ferror(stdin))
+    {
+        return 0;
+    }
+    char byte;
+#ifdef _WIN32
+    DWORD count;
+    if (!ReadFile(GetStdHandle(STD_INPUT_HANDLE), &byte, 1, &count, NULL) || count != 0)
+    {
+        return 0;
+    }
+    return system("set /p atom_test_input= & if errorlevel 1 (exit /b 0) else (exit /b 1)") == 0;
+#else
+    return read(STDIN_FILENO, &byte, 1) == 0 && system("! IFS= read -r input") == 0;
+#endif
 }
 
 FIXTURE_EXPORT int64_t invoke_zero(ZeroArgs callback)

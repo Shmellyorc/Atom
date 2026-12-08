@@ -10,22 +10,6 @@ enum
     PREVIEW_LIMIT = 4096
 };
 
-AtomValue debug_binding_value(const Frame *frame, DebugBinding binding)
-{
-    switch (binding.kind)
-    {
-    case DEBUG_REGISTER:
-        return frame->regs[binding.slot];
-    case DEBUG_CELL:
-        return frame->cells[binding.slot].value;
-    case DEBUG_CAPTURE:
-        return frame->function->captures[binding.slot]->value;
-    case DEBUG_SLOT:
-        return frame->binding_slots ? frame->binding_slots[binding.slot] : value_unset();
-    }
-    return value_unset();
-}
-
 AtomStatus debug_preview(AtomValue value, Buffer *out)
 {
     if (value.type == VALUE_UNSET)
@@ -118,7 +102,11 @@ static AtomStatus lookup_binding(AtomVM *vm, const Frame *frame, const char *nam
         DebugBinding binding = proto->debug_bindings[i];
         if (!strcmp(binding.name, name))
         {
-            *out = debug_binding_value(frame, binding);
+            if (i >= vm_debug_binding_count(frame))
+            {
+                return atom_error(vm, "binding unavailable at this exception stop");
+            }
+            *out = vm_debug_binding_value(frame, i);
             return out->type == VALUE_UNSET ? atom_error(vm, "binding has no value yet") : ATOM_OK;
         }
     }

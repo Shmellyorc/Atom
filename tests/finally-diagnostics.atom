@@ -1,0 +1,108 @@
+use os
+
+func fail():
+    1 / 0
+
+func nested():
+    try:
+        try:
+            fail()
+        finally:
+            try:
+                throw 'handled during cleanup'
+            catch error:
+                print(error)
+    finally:
+        print('outer cleanup')
+
+case = os.args[0]
+if case == 'nested':
+    nested()
+if case == 'import':
+    try:
+        use './fixtures/finally-module.atom' as failing
+    finally:
+        print('import cleanup')
+if case == 'rethrow':
+    try:
+        try:
+            throw 'first'
+        catch error:
+            throw error
+    finally:
+        print('rethrow cleanup')
+if case == 'replacement':
+    try:
+        try:
+            fail()
+        finally:
+            throw 'cleanup failed'
+    finally:
+        print('replacement cleanup')
+if case == 'normal':
+    try:
+        print('normal body')
+    finally:
+        print('normal cleanup')
+    value = {}
+    try:
+        try:
+            throw value
+        finally:
+            print('value cleanup')
+    catch error:
+        assert(error == value)
+    try:
+        try:
+            fail()
+        finally:
+            print('error cleanup')
+    catch error:
+        assert(error == 'division by zero')
+    func recover():
+        try:
+            fail()
+        finally:
+            return 42
+    assert(recover() == 42)
+    for i in 0..3:
+        try:
+            throw null
+        finally:
+            if i == 0:
+                continue
+            break
+    print('recovered')
+if case == 'coroutine' or case == 'coroutine-caught':
+    use task
+    func suspend_cleanup():
+        try:
+            throw 'before suspension'
+        finally:
+            yield 'paused'
+    suspended = create(coroutine, suspend_cleanup)
+    print(task.resume(suspended))
+    if case == 'coroutine':
+        task.resume(suspended)
+    else:
+        try:
+            task.resume(suspended)
+        catch error:
+            assert(error == 'before suspension')
+            print('caught outside')
+if case == 'pending':
+    try:
+        throw 'original'
+    finally:
+        try:
+            try:
+                throw null
+            finally:
+                print('inner cleanup')
+        catch error:
+            assert(error == null)
+if case == 'cleanup-runtime':
+    try:
+        throw 'discarded'
+    finally:
+        assert(false)
