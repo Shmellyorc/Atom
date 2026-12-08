@@ -44,7 +44,8 @@ jobs:
           timeout 180s node tests/wasm/conformance.mjs "$wasm"
           timeout 90s node tests/wasm/documentation-examples.mjs "$wasm"
           mkdir "$site"
-          git archive HEAD website tests/wasm LICENSE licenses | tar -x -C "$site"
+          git archive HEAD website tests/wasm LICENSE licenses editors/vscode/syntaxes/atom.tmLanguage.json |
+            tar -x -C "$site"
           npm --prefix "$site/website/playground" ci --ignore-scripts
           npm --prefix "$site/website/playground" run stage -- "$wasm"
           if diff -qr website/playground/assets "$site/website/playground/assets"; then
