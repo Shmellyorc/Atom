@@ -1,0 +1,113 @@
+name: Atom v0.3.2 benchmark replay
+
+on:
+  push:
+    branches: [atom/v0.3.2-benchmark]
+    paths: [.github/workflows/benchmark-replay.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Linux x86-64 / candidate benchmark replay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      ATOM_CANDIDATE: ad51aa91e5ca7fd7e6352d4a416bd47462b05a15
+      ATOM_REFERENCE: 450732c3923cdb9707e5d2db0c642ce6dbd755dc
+      LC_ALL: C
+    steps:
+      - name: Check out qualification branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify source revisions and record runner details
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD^)" = "$ATOM_CANDIDATE"
+          test "$(git rev-parse "refs/tags/v0.3.1^{commit}")" = "$ATOM_REFERENCE"
+          test "$(git diff --name-only "$ATOM_CANDIDATE" HEAD)" = ".github/workflows/benchmark-replay.yml"
+          git worktree add --detach "$RUNNER_TEMP/atom-candidate" "$ATOM_CANDIDATE"
+          git worktree add --detach "$RUNNER_TEMP/atom-reference" "$ATOM_REFERENCE"
+          results="$RUNNER_TEMP/atom-benchmark-results"
+          mkdir -p "$results"
+          {
+            printf 'Candidate %s\nReference %s\n' "$ATOM_CANDIDATE" "$ATOM_REFERENCE"
+            uname -sr
+            lscpu
+            grep '^Cpus_allowed_list:' /proc/self/status
+            gcc --version
+            cmake --version
+            getconf GNU_LIBC_VERSION
+            printf 'Runner image %s %s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+          } | tee "$results/environment.txt"
+          if command -v perf >/dev/null; then
+            perf stat -e cycles:u,instructions:u,branches:u,branch-misses:u -- true \
+              >"$results/hardware-counter-access.txt" 2>&1 || true
+          else
+            printf '%s\n' 'perf is unavailable on this runner.' >"$results/hardware-counter-access.txt"
+          fi
+
+      - name: Build both Atom SDKs with the same toolchain
+        shell: bash
+        run: |
+          for target in reference candidate; do
+            source_dir="$RUNNER_TEMP/atom-$target"
+            build_dir="$RUNNER_TEMP/atom-$target-build"
+            sdk_dir="$RUNNER_TEMP/atom-$target-sdk"
+            cmake -S "$source_dir" -B "$build_dir" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DATOM_WITH_JIT=ON
+            cmake --build "$build_dir" --parallel 4
+            cmake --install "$build_dir" --prefix "$sdk_dir"
+            git -C "$source_dir" diff --exit-code
+            sha256sum "$sdk_dir/bin/atom" "$sdk_dir/lib/libatom.a"
+          done
+
+      - name: Run paired cases on two cores and two seeds
+        shell: bash
+        run: |
+          results="$RUNNER_TEMP/atom-benchmark-results"
+          cd "$RUNNER_TEMP/atom-candidate"
+          python3 - <<'PY' >"$results/cpus.txt"
+          import os
+          from pathlib import Path
+
+          cores = {}
+          for cpu in sorted(os.sched_getaffinity(0)):
+              topology = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology")
+              package = (topology / "physical_package_id").read_text().strip()
+              core = (topology / "core_id").read_text().strip()
+              cores.setdefault((package, core), cpu)
+          selected = list(cores.values())[:2]
+          if len(selected) != 2:
+              raise SystemExit("Two distinct runner cores are required")
+          print(*selected, sep="\n")
+          PY
+          while read -r cpu; do
+            for seed in 37 61; do
+              python3 benchmarks/run.py \
+                --atom "$RUNNER_TEMP/atom-candidate-sdk/bin/atom" \
+                --baseline "Reference=$RUNNER_TEMP/atom-reference-sdk/bin/atom" \
+                --cc gcc --aot-cc gcc --cpu "$cpu" --seed "$seed" --size 4096 \
+                --samples 15 --compile-samples 1 --warmup-runs 12 --target-ms 75 \
+                --workload direct --workload indirect --workload ffi_scalar --workload coroutine_switch \
+                --output "$results/cpu-$cpu-seed-$seed"
+            done
+          done <"$results/cpus.txt"
+
+      - name: Upload benchmark timings and build provenance
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: atom-v0.3.2-benchmark-results
+          path: |
+            ${{ runner.temp }}/atom-benchmark-results/environment.txt
+            ${{ runner.temp }}/atom-benchmark-results/hardware-counter-access.txt
+            ${{ runner.temp }}/atom-benchmark-results/cpus.txt
+            ${{ runner.temp }}/atom-benchmark-results/cpu-*/results.json
+            ${{ runner.temp }}/atom-benchmark-results/cpu-*/results.md
+          if-no-files-found: error
+          retention-days: 14
