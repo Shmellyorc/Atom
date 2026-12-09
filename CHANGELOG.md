@@ -1,5 +1,13 @@
 # Atom release notes
 
+## 0.3.2
+
+- The debugger handles fragmented and buffered requests, protects debugger input from the program, and forwards bounded native stdout and stderr to the Debug Console. During execution, it polls for idle input every 16 instructions and checks breakpoints on every instruction.
+- Exception diagnostics preserve the original fault location through `finally`. Debugger launch diagnostics and stack locations use the editor protocol's source coordinates.
+- VS Code and VSCodium show Atom-specific file icons in light and dark themes. The WebAssembly archive includes the rebuilt Atom 0.3.2 runtime.
+
+The native ABI remains 7. The SDK continues to read compact bytecode format 4 and supports formats 5 and 6.
+
 ## 0.3.1
 
 - Larger modules and functions use independently indexed bindings and wide bytecode where needed. The compiler continues to emit compact bytecode for programs that fit the earlier format.

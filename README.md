@@ -4,9 +4,9 @@ Atom is an indentation-based, dynamically typed language with a C17 runtime. It 
 
 ## Install
 
-Download the Atom 0.3.1 SDK for your operating system and architecture. Verify the archive against the published SHA-256 manifest, extract it, and put its `bin` directory on `PATH`. Run `atom --version` to confirm `Atom 0.3.1`. When upgrading, install in a new directory and update `PATH` and any explicit editor toolchain settings. [Install Atom](https://atom-lang.com/install/) · [Downloads](https://atom-lang.com/download/)
+Download the Atom SDK for your operating system and architecture. Verify the archive against the published SHA-256 manifest, extract it, and put its `bin` directory on `PATH`. Run `atom --version` to confirm the version you installed. When upgrading, install in a new directory and update `PATH` and any explicit editor toolchain settings. [Install Atom](https://atom-lang.com/install/) · [Downloads](https://atom-lang.com/download/)
 
-To download the latest published Linux x86-64 package with GitHub CLI, run the command below in an empty directory. Change the package suffix for your operating system and architecture. Add `v0.3.1` after `download` to pin this version.
+To download the latest published Linux x86-64 package with GitHub CLI, run the command below in an empty directory. Change the package suffix for your operating system and architecture. Add the desired release tag after `download` to pin a version.
 
 ~~~sh
 gh release download --repo Shmellyorc/Atom --pattern 'Atom-v*-linux-x86_64.tar.gz' --pattern SHA256SUMS

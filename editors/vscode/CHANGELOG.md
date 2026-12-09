@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Added Atom file icons for light and dark themes.
+- Updated the extension for the Atom 0.3.2 SDK, which improves debugger input, native output forwarding, and exception locations.
+
 ## 0.3.1
 
 - Added F5 debugging with the Atom SDK, including breakpoints, stepping, variables, and watches.

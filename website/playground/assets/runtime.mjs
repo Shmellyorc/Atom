@@ -1,1 +1,1 @@
-export default new URL("./runtime-f148a63158b071f2e83e240f9dad39fdc411c7d9f1faacfef532d8cb6a28af93/atom.mjs", import.meta.url);
+export default new URL("./runtime-bd51730633f885403db71053786143f1df02f8f4552ae149296aa70e26bc0c7a/atom.mjs", import.meta.url);
