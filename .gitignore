@@ -1,21 +1,15 @@
-# Private development material
+# Local development files
 /.local/Development.md
 /.local/
 /.private/
 /AGENTS.md
 /AGENTS.local.md
-/CLAUDE.md
-/GEMINI.md
 /DEVELOPMENT_NOTES.md
 /DEV_NOTES.md
 /INTERNAL_NOTES.md
 /LOCAL_INSTRUCTIONS.md
 /LOCAL_PLAN.md
 /Pasted text.txt
-/.codex/
-/.claude/
-/.cursor/
-/.github/copilot-instructions.md
 
 # Builds, tool caches, and machine-local settings
 /build/
