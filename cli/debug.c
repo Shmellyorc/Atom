@@ -48,6 +48,7 @@ typedef struct
     DebugInput input;
     DebugOutput *native_output;
     uint64_t next_output_flush;
+    unsigned input_poll_remaining;
     AtomVM *vm;
     AtomProgram *program;
     yyjson_doc *launch, *disconnect;
@@ -82,7 +83,8 @@ enum
 {
     CAPTURE_REFERENCES = 1 << 20,
     COLLECTION_REFERENCES = 2 << 20,
-    MAX_DEBUG_REFERENCES = 10000
+    MAX_DEBUG_REFERENCES = 10000,
+    INPUT_POLL_INTERVAL = 16
 };
 
 static const char *string_field(yyjson_val *obj, const char *key)
@@ -638,6 +640,7 @@ static void stop(Debugger *d, Frame *frame, const char *reason, size_t breakpoin
     {
         handle(d, true);
     }
+    d->input_poll_remaining = 0;
     mem_free(d->references);
     d->references = NULL;
     d->reference_count = d->reference_capacity = 0;
@@ -657,9 +660,22 @@ static void at_error(void *context, Frame *frame, const AtomDiagnostic *diagnost
 static bool at_instruction(void *context, Frame *frame)
 {
     Debugger *d = context;
-    if (d->done || !handle(d, false))
+    if (d->done)
     {
         return false;
+    }
+    // Batch idle input polls while continuing, and serve buffered input and stepping at each instruction.
+    if (d->input_poll_remaining == 0 || d->step != CONTINUE || d->input.offset < d->input.available)
+    {
+        d->input_poll_remaining = INPUT_POLL_INTERVAL - 1;
+        if (!handle(d, false))
+        {
+            return false;
+        }
+    }
+    else
+    {
+        --d->input_poll_remaining;
     }
     check_native_output(d);
     const ProgramData *program = frame->function->program;
