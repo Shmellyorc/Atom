@@ -148,6 +148,66 @@ def debug_fragmented_input(executable, directory):
             assert d.process.wait(timeout=3) == 0
 
 
+def debug_buffered_input(executable, directory):
+    source = directory / "buffered-input.atom"
+    source.write_text("value = 1\nvalue += 1\nvalue += 1\nprint(value)\n")
+    with Debugger(executable) as d:
+        d.request("initialize")
+        d.request("launch", program=str(source), stopOnEntry=True)
+        d.event("initialized")
+        d.request("configurationDone")
+        assert d.event("stopped")["reason"] == "entry"
+
+        # The extra query makes pause the second buffered request after resuming a short program.
+        commands = ("continue", "threads", "pause")
+        sequences = range(d.serial + 1, d.serial + len(commands) + 1)
+        d.raw(b"".join(request_frame(seq, command, {"threadId": 1}) for seq, command in zip(sequences, commands)))
+        d.serial += len(commands)
+        for seq in sequences:
+            assert d.wait(lambda message: message.get("request_seq") == seq)["success"]
+        assert d.event("stopped")["reason"] == "pause"
+        assert not any(message.get("event") == "output" for message in d.messages)
+        d.request("continue", threadId=1)
+        assert d.event("output")["output"] == "3\n"
+        assert d.event("exited")["exitCode"] == 0
+        d.disconnect_after_termination()
+
+
+def debug_stepping(executable, directory):
+    source = directory / "stepping.atom"
+    source.write_text("func inner(value):\n"
+                      "    doubled = value + value\n"
+                      "    return doubled\n"
+                      "func outer():\n"
+                      "    first = inner(7)\n"
+                      "    result = first + 1\n"
+                      "    return result\n"
+                      "print(outer())\n")
+    with Debugger(executable) as d:
+        d.request("initialize")
+        d.request("launch", program=str(source))
+        d.event("initialized")
+        breakpoint = d.request("setBreakpoints", source={"path": str(source)},
+                               breakpoints=[{"line": 5}])["breakpoints"][0]
+        assert breakpoint["verified"] and breakpoint["line"] == 5, breakpoint
+        d.request("configurationDone")
+        stopped = d.event("stopped")
+        assert stopped["reason"] == "breakpoint" and stopped["hitBreakpointIds"] == [breakpoint["id"]]
+        frame = d.request("stackTrace", threadId=1, levels=1)["stackFrames"][0]
+        assert (frame["name"], frame["line"]) == ("outer", 5), frame
+
+        for command, name, lines in (("stepIn", "inner", (2,)), ("next", "inner", (3,)),
+                                     ("stepOut", "outer", (5, 6))):
+            d.request(command, threadId=1)
+            assert d.event("stopped")["reason"] == "step"
+            frame = d.request("stackTrace", threadId=1, levels=1)["stackFrames"][0]
+            assert frame["name"] == name and frame["line"] in lines, frame
+        d.request("continue", threadId=1)
+        assert d.event("output")["output"] == "15\n"
+        assert d.event("exited")["exitCode"] == 0
+        d.disconnect_after_termination()
+
+
 def debug_native_input(executable, fixture, directory):
     source = directory / "native-input.atom"
     source.write_text("use ffi\nuse os\n"
@@ -513,6 +573,8 @@ if __name__ == "__main__":
         directory = Path(root)
         debug_shutdown(executable, directory)
         debug_fragmented_input(executable, directory)
+        debug_buffered_input(executable, directory)
+        debug_stepping(executable, directory)
         debug_stack_coordinates(executable, directory)
         debug_diagnostics(executable, directory)
         if len(sys.argv) > 2:
