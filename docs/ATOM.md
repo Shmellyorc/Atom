@@ -7937,9 +7937,18 @@ On Linux, macOS, and Windows, Atom also checks the remaining native stack when t
 
 ### Managed allocation limits
 
-`AtomConfig.heap_limit` caps the managed allocation charges for one VM. `atom_vm_heap_bytes` reports the current charge, including Atom's accounting headers. Workers inherit the configured limit and account for their allocations separately. Native allocations, collector metadata, and other process memory are outside this budget. `atom_set_heap_limit` controls process-wide collector heap growth.
+A C app can give each Atom VM a memory budget for things like strings, collections, and packed buffers. Atom also counts its bookkeeping for those allocations. Memory allocated directly by C libraries, the garbage collector's own bookkeeping, and other process memory are outside this budget.
 
-Per-VM accounting depends on the host using the public embedding API and following managed-object lifetime rules. Use `AtomRoot` to keep managed values reachable when retaining them across host calls or in native heap storage. A host-installed BDWGC finalizer can make an Atom-managed object reachable again after Atom's accounting finalizer has released its charge. Direct manipulation of Atom-managed objects through external BDWGC finalizers or resurrection mechanisms is unsupported unless explicitly integrated with Atom's accounting.
+Set `heap_limit` in bytes before creating the VM. This gives it 16 MiB.
+
+~~~c
+AtomConfig config = {.heap_limit = 16 * 1024 * 1024};
+AtomVM *vm = atom_vm_new(&config);
+~~~
+
+A value of zero leaves the VM's budget off. Workers get the same limit and each tracks its own usage. Use `atom_vm_heap_bytes(vm)` to see how much the VM is tracking. To cap garbage collector growth across the whole process, use `atom_set_heap_limit`.
+
+Use `AtomRoot` when you keep an Atom value across host calls or store it in C heap memory. Host-installed BDWGC finalizers can bring an object back after Atom has removed its charge. That requires explicit integration with Atom's accounting.
 
 ### Configuration and ABI types
 
@@ -8144,7 +8153,7 @@ Save the program in [Run your first program](#run-your-first-program) as `hello.
 
 ### Command-line calculator
 
-Save as `calculator.atom` and run `atom run calculator.atom -- 12 '*' 7`. Requires `os`.
+Save as `calculator.atom`. The program reads two numbers and an operator from the command line.
 
 ~~~atom
 use os
@@ -8157,6 +8166,7 @@ try:
     left = convert(f64, os.args[0])
     op = os.args[1]
     right = convert(f64, os.args[2])
+
     if op == '+':
         print(left + right)
     elif op == '-':
@@ -8174,9 +8184,19 @@ catch problem:
     os.exit(1)
 ~~~
 
+Run this command. The quotes keep the shell from expanding the `*` into filenames.
+
+~~~sh
+atom run calculator.atom -- 12 '*' 7
+~~~
+
+~~~text
+84
+~~~
+
 ### Interactive text application
 
-This line-oriented command application uses the C standard input stream through FFI. Save it as `terminal.atom` and run `atom run terminal.atom`. Type `help`, `count` or `quit` after a line break. It handles UTF-8 input by accumulating the bytes of a whole line. The defaults name common libraries on glibc Linux, Windows and macOS. Supply a different C library path as the first argument on systems using another loader name.
+Read one line at a time from the terminal and respond to each command. Save this as `terminal.atom`. It uses FFI to call the system's C library. On systems with a different library name, pass its path after `--`.
 
 ~~~atom
 use binary
@@ -8185,6 +8205,7 @@ use os
 use text
 
 library_name = 'libc.so.6'
+
 if os.platform == 'windows':
     library_name = 'msvcrt.dll'
 elif os.platform == 'macos':
@@ -8194,19 +8215,25 @@ lib = ffi.load(get(os.args, 0, library_name))
 try:
     getchar = ffi.bind(lib, 'getchar', [], i32)
     fflush = ffi.bind(lib, 'fflush', [ptr], i32)
+
     commands = 0
     print('Enter help, count, or quit.')
     fflush(null)
+
     done = false
     while not done:
         line = create(u8, 0)
         loop_byte = getchar()
+
         while loop_byte >= 0 and loop_byte != 10:
             add(line, loop_byte)
             loop_byte = getchar()
+
         if loop_byte < 0 and count(line) == 0:
             break
+
         command = text.trim(binary.text(line))
+
         if command == 'quit':
             done = true
         elif command == 'count':
@@ -8215,15 +8242,24 @@ try:
             print('count reports how many earlier commands ran.')
         else:
             print('Unknown command: {command}')
+
         commands += 1
         fflush(null)
 finally:
     ffi.close(lib)
 ~~~
 
+Run `atom run terminal.atom`, then enter `help`, `count`, and `quit`, one per line. After `help`, `count` reports one earlier command.
+
+~~~text
+Enter help, count, or quit.
+count reports how many earlier commands ran.
+Commands processed: 1
+~~~
+
 ### Dictionary-based inventory
 
-Save as `inventory.atom`. Methods declared with a required first `self` parameter can be extracted as bound callbacks. The factory builds separate state for each inventory.
+Save as `inventory.atom`. Each call to `inventory` creates a fresh dictionary of items. Saving `player.deposit` in a variable keeps it tied to that player's inventory.
 
 ~~~atom
 use collection
@@ -8260,6 +8296,8 @@ for name in collection.sort(collection.keys(player.items)):
     print('{player.owner}: {name} × {player.items[name]}')
 ~~~
 
+Run `atom run inventory.atom`.
+
 ~~~text
 Rae: rope × 1
 Rae: torch × 2
@@ -8267,7 +8305,7 @@ Rae: torch × 2
 
 ### Multi-file application
 
-Save as `catalog.atom`.
+Save as `catalog.atom`. This file exports a receipt function and keeps the price calculation private.
 
 ~~~atom
 const shop = 'North Market'
@@ -8280,19 +8318,26 @@ export func receipt(user, quantity, unit_price = 250):
     return '{shop}: {user} owes {amount} cents'
 ~~~
 
-Save as `shop.atom` in the same directory and run `atom run shop.atom -- Rowan`.
+Save as `shop.atom` in the same directory. It imports the receipt function and supplies the customer's name.
 
 ~~~atom
 use os
 use './catalog.atom' as catalog
 
 customer = get(os.args, 0, 'Guest')
+
 print(catalog.receipt(customer, 3))
+~~~
+
+Run `atom run shop.atom -- Rowan`.
+
+~~~text
+North Market: Rowan owes 750 cents
 ~~~
 
 ### JSON configuration loader
 
-Save as `load-config.atom` and run `atom run load-config.atom`. Optionally pass a file path with `-- settings.json`, for example a file containing `{"theme":"dark","volume":55}`. Requires JSON and libuv.
+Save as `load-config.atom`. It reads two settings from JSON and checks that the volume is between 0 and 100. Use a build with the JSON and filesystem modules.
 
 ~~~atom
 use json
@@ -8301,84 +8346,129 @@ use os
 func load_settings(source):
     record = json.decode(source)
     assert(type(record) == dict, 'settings must be an object')
+
     volume = convert(i64, get(record, 'volume', 70))
     assert(volume >= 0 and volume <= 100, 'volume outside 0 to 100')
+
     return {theme = record.theme ?? 'light', volume = volume}
 
 payload = '\{"theme":"dark","volume":55}'
+
 if count(os.args) > 0:
     payload = read(os.args[0])
+
 config = load_settings(payload)
+
 print(json.encode(config, true))
+~~~
+
+Run `atom run load-config.atom` to use the sample settings. To read your own file, add `-- settings.json`.
+
+~~~text
+{
+    "theme": "dark",
+    "volume": 55
+}
 ~~~
 
 ### File processing application
 
-Save as `file-report.atom` and run `atom run file-report.atom -- input.txt`. Requires libuv. It reads the complete UTF-8 file before splitting into Unicode-aware lines.
+Save as `file-report.atom`. It counts lines and Unicode scalars in a UTF-8 file. A final newline ends the last line.
 
 ~~~atom
 use os
 use text
 
 assert(count(os.args) == 1, 'usage: file-report FILE')
+
 filename = os.args[0]
 contents = read(filename)
+
 lines = count(text.split(contents, '\n'))
+
 if contents == '':
     lines = 0
 elif text.ends(contents, '\n'):
     lines -= 1
+
 print('{filename}: {lines} lines, {count(contents)} Unicode scalars')
+~~~
+
+Save this as `input.txt` with LF line endings and a newline after `café`.
+
+~~~text
+one
+café
+~~~
+
+Run `atom run file-report.atom -- input.txt`.
+
+~~~text
+input.txt: 2 lines, 9 Unicode scalars
 ~~~
 
 ### Binary file reader and writer
 
-Save as `binary-file.atom`. This example writes two little-endian counters to a temporary file and then reads them back.
+Save as `binary-file.atom`. Give the two counters names and store each as a four-byte unsigned integer (`u32`). Write them together, then read them back using the same byte order.
 
 ~~~atom
 use binary
 use fs
 
-file = fs.temporary_file()
-try:
-    output = fs.open(file, 'wb')
-    try:
-        write(output, binary.pack(u32, 940, 'little'))
-        write(output, binary.pack(u32, 17, 'little'))
-    finally:
-        fs.close(output)
+layout = binary.layout({first = u32, second = u32})
+counters = create(layout)
+counters.first = 940
+counters.second = 17
 
-    data = read(file, 'rb')
-    assert(count(data) == 8)
-    first = binary.unpack(u32, data[0..4], 'little')
-    second = binary.unpack(u32, data[4..8], 'little')
-    print(first, second)
+path = fs.temporary_file()
+
+try:
+    write(path, binary.pack(layout, counters, 'little'))
+
+    bytes = read(path, 'rb')
+    restored = binary.unpack(layout, bytes, 'little')
+
+    print(restored.first, restored.second)
 finally:
-    fs.remove(file)
+    fs.remove(path)
+~~~
+
+Run `atom run binary-file.atom`. The `finally` block removes the temporary file even if reading it fails.
+
+~~~text
+940 17
 ~~~
 
 ### HTTP client
 
-Run the [HTTP server](#http-server) in another terminal. Save this program as `http-client.atom` and run `atom run http-client.atom -- 18080`. The optional argument selects a matching loopback port.
+Start the [HTTP server](#http-server) in another terminal. Save this program as `http-client.atom`. It sends a request to that server on your own machine.
 
 ~~~atom
 use http
 use os
 
 port = convert(i64, get(os.args, 0, '18080'))
+
 response = http.request({
     url = 'http://127.0.0.1:{port}/greet'
     query = {name = 'Ada'}
     headers = {accept = 'text/plain'}
     timeout = 5
 })
+
 assert(response.status == 200)
 print(response.body)
 ~~~
 
+Run `atom run http-client.atom -- 18080`. Use the same port you gave the server.
+
+~~~text
+Received /greet?name=Ada
+~~~
+
 ### HTTP server
 
-Save as `http-server.atom` and run `atom run http-server.atom -- 18080`. Choose an unused loopback port and use the same one for the client. The server handles one request, then closes its listener. With no client it times out after ten seconds.
+Save as `http-server.atom`. It listens on your machine and sends back the path it received.
 
 ~~~atom
 use http
@@ -8388,6 +8478,7 @@ use os
 func respond(request):
     if request.method != 'GET':
         return {status = 405, body = 'method not allowed'}
+
     return {
         status = 200
         headers = {['content-type'] = 'text/plain; charset=utf-8'}
@@ -8396,15 +8487,18 @@ func respond(request):
 
 port = convert(i64, get(os.args, 0, '18080'))
 listener = http.listen('127.0.0.1', port, {timeout = 10})
+
 try:
     http.serve(listener, respond, 1)
 finally:
     net.close(listener)
 ~~~
 
+Run `atom run http-server.atom -- 18080`, then run the [HTTP client](#http-client) on the same port within ten seconds. The reply appears in the client's terminal. The server closes after serving one request.
+
 ### TCP client and server
 
-Save as `tcp-echo.atom`. The server owns its listener and accepted socket on a worker VM. A channel communicates the ephemeral port. The client reads until EOF after shutting down its write stream. This ASCII request fits one small buffer, but the round trip accumulates all bytes before decoding.
+Save as `tcp-echo.atom`. A worker starts a local server and sends its port number back through a channel. The main program connects to that port and checks that the server echoes its message.
 
 ~~~atom
 use binary
@@ -8415,12 +8509,15 @@ func server(ports):
     listener = net.listen('127.0.0.1', 0, {timeout = 3})
     try:
         task.send(ports, net.local(listener).port)
+
         peer = net.accept(listener)
         try:
             while true:
                 chunk = read(peer, 4096)
+
                 if count(chunk) == 0:
                     break
+
                 write(peer, chunk)
         finally:
             net.close(peer)
@@ -8429,55 +8526,80 @@ func server(ports):
 
 ports = task.channel()
 worker = task.spawn(server, ports)
+
 try:
     port = task.receive(ports, 3).value
     client = net.connect('127.0.0.1', port, {timeout = 3})
     try:
         write(client, 'Echo through TCP')
         net.shutdown(client)
+
         response = create(u8, 0)
         while true:
             chunk = read(client, 4096)
+
             if count(chunk) == 0:
                 break
+
             for byte in chunk:
                 add(response, byte)
+
         assert(binary.text(response) == 'Echo through TCP')
         print(binary.text(response))
     finally:
         net.close(client)
+
     task.wait(worker, 3)
 finally:
     task.close(ports)
     task.cancel(worker)
 ~~~
 
+Run `atom run tcp-echo.atom`. The client reads until the server closes the connection, then decodes the complete reply as text.
+
+~~~text
+Echo through TCP
+~~~
+
 ### UDP communication
 
-Save as `udp-ping.atom`. Two sockets on loopback exchange datagrams with no connection setup. Both use short timeouts.
+Save as `udp-ping.atom`. One local socket sends `ping`. The other sends `pong` back to the address and port in the received packet.
 
 ~~~atom
 use binary
 use net
 
 receiver = net.bind('127.0.0.1', 0, {timeout = 2})
+sender = null
+
 try:
     sender = net.bind('127.0.0.1', 0, {timeout = 2})
-    try:
-        net.send(sender, '127.0.0.1', net.local(receiver).port, 'ping')
-        packet = read(receiver)
-        assert(binary.text(packet.data) == 'ping')
-        net.send(receiver, packet.address, packet.port, 'pong')
-        assert(binary.text(read(sender).data) == 'pong')
-    finally:
-        net.close(sender)
+
+    net.send(sender, '127.0.0.1', net.local(receiver).port, 'ping')
+    packet = read(receiver)
+    assert(binary.text(packet.data) == 'ping')
+
+    net.send(receiver, packet.address, packet.port, 'pong')
+    reply = binary.text(read(sender).data)
+    assert(reply == 'pong')
+
+    print(reply)
 finally:
     net.close(receiver)
+
+    if sender != null:
+        net.close(sender)
+~~~
+
+Run `atom run udp-ping.atom`. The `finally` block closes each socket that opened successfully.
+
+~~~text
+pong
 ~~~
 
 ### Cryptographic hashing
 
-Save as `checksum.atom` and run `atom run checksum.atom -- input.bin`. Requires OpenSSL and filesystem support. It hashes the complete file.
+Save as `checksum.atom`. It reads a file as bytes and prints its SHA-256 hash alongside its name. Use a build with the crypto and filesystem modules.
 
 ~~~atom
 use binary
@@ -8485,14 +8607,28 @@ use crypto
 use os
 
 assert(count(os.args) == 1, 'usage: checksum FILE')
+
 file = os.args[0]
 digest = crypto.hash('sha256', read(file, 'rb'))
+
 print(binary.hex(digest), file)
+~~~
+
+Create `input.bin` with the four bytes `Atom` and no trailing newline. On a POSIX shell, run the following commands.
+
+~~~sh
+printf '%s' Atom > input.bin
+
+atom run checksum.atom -- input.bin
+~~~
+
+~~~text
+84cab9dc1be553ca2dd6520ed4702ce1c98b3896b4546159d8891baf06c8b312 input.bin
 ~~~
 
 ### SQLite database application
 
-Save as `notes.atom`. Requires the optional SQLite build. It stores and lists notes in an in-memory database. For persistence pass a filename with `-- notes.sqlite`.
+Save as `notes.atom`. It adds a note to an in-memory database and reads it back. This example requires SQLite support.
 
 ~~~atom
 use os
@@ -8500,21 +8636,30 @@ use sqlite
 
 func seed(connection):
     sqlite.exec(connection, 'create table if not exists notes (id integer primary key, text text)')
+
     return sqlite.exec(connection, 'insert into notes (text) values (?)', ['Pack test supplies'])
 
 connection = sqlite.open(get(os.args, 0, ':memory:'))
 try:
     sqlite.transaction(connection, seed)
+
     rows = sqlite.query(connection, 'select id, text from notes order by id')
+
     for note in rows:
         print('{note.id}. {note.text}')
 finally:
     sqlite.close(connection)
 ~~~
 
+Run `atom run notes.atom`. To keep the notes between runs, add `-- notes.sqlite`. Each run adds one more note to that file.
+
+~~~text
+1. Pack test supplies
+~~~
+
 ### ZIP archive handling
 
-Save as `zip-note.atom`. Requires archive support. It serializes an archive to a temporary file, lists the entries and reads the selected content.
+Save as `zip-note.atom`. It writes a note into a ZIP file, lists the note's path and size, then reads its text back. Use a build with archive and filesystem support.
 
 ~~~atom
 use archive
@@ -8524,18 +8669,28 @@ use fs
 file = fs.temporary_file()
 try:
     write(file, archive.zip({['notes/readme.txt'] = 'Saved from Atom'}))
+
     zipped = read(file, 'rb')
+
     for name, size in archive.list(zipped):
         print(name, size)
+
     documents = archive.unzip(zipped, 1024)
     print(binary.text(documents['notes/readme.txt']))
 finally:
     fs.remove(file)
 ~~~
 
+Run `atom run zip-note.atom`. The program removes the temporary ZIP when it's finished.
+
+~~~text
+notes/readme.txt 15
+Saved from Atom
+~~~
+
 ### Coroutine-based game behavior
 
-Save as `enemy-turns.atom`. Each resume advances one behavior through a single frame. Cancellation runs the cleanup of the suspended coroutine.
+Save as `enemy-turns.atom`. A coroutine moves an enemy once per resume, then pauses until the next frame. When the caller cancels it, the `finally` block marks the enemy inactive.
 
 ~~~atom
 use task
@@ -8560,6 +8715,8 @@ task.cancel(behavior)
 assert(not enemy.active and task.status(behavior) == 'cancelled')
 ~~~
 
+Run `atom run enemy-turns.atom`.
+
 ~~~text
 frame 0, x = 2
 frame 1, x = 4
@@ -8568,7 +8725,7 @@ frame 2, x = 6
 
 ### Multithreaded worker application
 
-Save as `workers.atom`. A producer and a consumer share a bounded channel. They can run concurrently even while the caller waits. The program also distributes independent calculations with `task.parallel`.
+Save as `workers.atom`. One worker sends the numbers 1 through 5 and another adds them up. The channel can hold two messages at a time. A second example in the same script squares three numbers with `task.parallel`.
 
 ~~~atom
 use task
@@ -8582,11 +8739,15 @@ func produce(queue, limit):
 
 func consume(queue):
     total = 0
+
     while true:
         message = task.receive(queue, 3)
+
         if not message.open:
             break
+
         total += message.value
+
     return total
 
 func square(value):
@@ -8595,11 +8756,14 @@ func square(value):
 queue = task.channel(2)
 producer = task.spawn(produce, queue, 6)
 consumer = task.spawn(consume, queue)
+
 try:
     assert(task.wait(consumer, 4) == 15)
     task.wait(producer, 4)
+
     results = task.parallel([2, 3, 4], square, 2)
     assert(results[2] == 16)
+
     print('Consumed sequence, then computed squares.')
 finally:
     task.close(queue)
@@ -8607,9 +8771,15 @@ finally:
     task.cancel(consumer)
 ~~~
 
+Run `atom run workers.atom`. The program checks that the sum is 15 and the last square is 16 before printing its result.
+
+~~~text
+Consumed sequence, then computed squares.
+~~~
+
 ### Packed particle simulation
 
-Save as `particles.atom`. All particles have the same nested data layout. A loop binding is a live record view.
+Save as `particles.atom`. Each particle stores a position, a velocity, and a lifespan in one packed record. Updating a particle inside the loop changes the original array.
 
 ~~~atom
 use binary
@@ -8638,13 +8808,15 @@ assert(particles[0].position.x > 0.99 and particles[0].position.x < 1.01)
 print(count(particles), binary.stride(particle), binary.size(particles))
 ~~~
 
+Run `atom run particles.atom`. The three numbers are the particle count, the bytes per record, and the buffer size in bytes on typical platforms.
+
 ~~~text
 256 20 5120
 ~~~
 
 ### Native C library binding
 
-Build this C fixture as a shared library for the architecture of the Atom executable. Save as `native_fixture.c`. On Linux use `cc -std=c17 -fPIC -shared native_fixture.c -o native_fixture.so`. On macOS use `cc -std=c17 -dynamiclib native_fixture.c -o native_fixture.dylib`. On MinGW use `gcc -std=c17 -shared native_fixture.c -o native_fixture.dll`.
+Call a small C library from Atom. Save this as `native_fixture.c`. It exports a few functions so you can see how numbers, records, and callbacks cross the boundary.
 
 ~~~c
 #include <stdarg.h>
@@ -8657,6 +8829,7 @@ Build this C fixture as a shared library for the architecture of the Atom execut
 #endif
 
 typedef struct { float x, y; } Vec2;
+
 typedef int32_t (*Transform)(int32_t);
 
 EXPORT int32_t twice(int32_t value)
@@ -8677,6 +8850,7 @@ EXPORT float dot(Vec2 a, Vec2 b)
 EXPORT void sample_sum(const float *samples, uint32_t count, float *out)
 {
     *out = 0.0f;
+
     for (uint32_t i = 0; i < count; ++i) *out += samples[i];
 }
 
@@ -8689,13 +8863,21 @@ EXPORT double gain(double value, ...)
 {
     va_list trail;
     va_start(trail, value);
+
     double factor = va_arg(trail, double);
     va_end(trail);
+
     return value * factor;
 }
 ~~~
 
-Save as `native.atom` and run `atom run native.atom -- ./native_fixture.so` or pass the platform equivalent. The example covers scalar calls, C records in both directions, arrays and output parameters by pointer, a synchronous callback and an explicitly promoted variadic argument.
+On Linux, build the library with this command. On macOS, use `-dynamiclib` in place of `-fPIC -shared` and use the `.dylib` extension. With MinGW, build with `gcc -std=c17 -shared native_fixture.c -o native_fixture.dll`.
+
+~~~sh
+cc -std=c17 -fPIC -shared native_fixture.c -o native_fixture.so
+~~~
+
+Save the caller as `native.atom`. It binds the C signatures first, then makes the calls and checks their results.
 
 ~~~atom
 use binary
@@ -8708,9 +8890,11 @@ func increment(value):
 library = ffi.load(os.args[0])
 try:
     vec2 = binary.layout({x = f32, y = f32})
+
     twice = ffi.bind(library, 'twice', [i32], i32)
     make_vec = ffi.bind(library, 'make_vec', [f32, f32], vec2)
     dot = ffi.bind(library, 'dot', [vec2, vec2], f32)
+
     sample_sum = ffi.bind(library, 'sample_sum', [ptr, u32, ptr], void)
     apply = ffi.bind(library, 'apply', [ptr, i32], i32)
     gain = ffi.bind(library, 'gain', [f64, f64], f64, 1)
@@ -8722,8 +8906,10 @@ try:
     samples[0] = 1.5
     samples[1] = 2.5
     samples[2] = 3.0
+
     result = create(f32, 1)
     sample_sum(samples, count(samples), result)
+
     assert(result[0] == 7.0 and gain(2, 1.5) == 3.0)
 
     callback = ffi.callback(increment, [i32], i32)
@@ -8731,14 +8917,21 @@ try:
         assert(apply(callback, 41) == 42)
     finally:
         ffi.free(callback)
+
     print('Native calls passed.')
 finally:
     ffi.close(library)
 ~~~
 
+Run `atom run native.atom -- ./native_fixture.so`. On other platforms, pass the library you just built in place of `./native_fixture.so`.
+
+~~~text
+Native calls passed.
+~~~
+
 ### Embedded Atom application
 
-Save as `embed.c`. This host registers an Atom builtin, compiles and runs a short module, roots its exported function and calls it. An embedding application that stores an encoded program can substitute `atom_decode` for `atom_compile` and execute it through the same `atom_run` call.
+Save as `embed.c`. This C program gives Atom a `host_double` function, then calls an Atom function that uses it. The program keeps that function alive after releasing the compiled script.
 
 ~~~c
 #include <atom.h>
@@ -8754,11 +8947,15 @@ static AtomStatus host_double(AtomVM *vm, void *context, size_t argc,
                               const AtomValue *argv, AtomValue *out)
 {
     (void)context;
+
     if (argc != 1 || argv[0].type != ATOM_INT)
         return atom_error(vm, "host_double expects a signed integer");
+
     int64_t input = argv[0].as.integer;
+
     if (input < INT64_MIN / 2 || input > INT64_MAX / 2)
         return atom_error(vm, "host_double overflow");
+
     *out = atom_int(input * 2);
     return ATOM_OK;
 }
@@ -8774,7 +8971,9 @@ int main(void)
         .instruction_limit = 100000,
         .heap_limit = 8 * 1024 * 1024,
     };
+
     AtomVM *vm = atom_vm_new(&config);
+
     if (!vm) return 1;
 
     const char script[] =
@@ -8786,48 +8985,75 @@ int main(void)
     AtomProgram *program = NULL;
     AtomRoot *callback = NULL;
     AtomValue exports, function;
+
     AtomStatus status = atom_register(vm, "host_double", host_double, NULL);
+
     if (status == ATOM_OK) status = atom_compile(vm, &source, &program);
+
     if (status == ATOM_OK) status = atom_run(vm, program, &exports);
+
     if (status == ATOM_OK) status = atom_module_get(vm, exports, "answer", &function);
+
     if (status == ATOM_OK) {
         callback = atom_root_new(function);
+
         if (!callback) status = ATOM_NO_MEMORY;
     }
+
     atom_program_free(program);
 
     AtomValue input = atom_int(21), result;
+
     if (status == ATOM_OK)
         status = atom_call(vm, atom_root_get(callback), 1, &input, &result);
+
     if (status == ATOM_OK && result.type == ATOM_INT) {
         printf("Answer: %" PRId64 "\n", result.as.integer);
     } else {
         if (status == ATOM_OK) status = atom_error(vm, "answer must return a signed integer");
         const AtomDiagnostic *error = atom_diagnostic(vm);
         fprintf(stderr, "%s\n", error && error->message ? error->message : "Atom failed");
+
         if (error && error->trace) fputs(error->trace, stderr);
     }
+
     if (callback) atom_root_free(callback);
     atom_vm_free(vm);
     return status == ATOM_OK ? 0 : 1;
 }
 ~~~
 
-Save as `CMakeLists.txt` next to `embed.c`. Configure with `cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/atom-sdk`, then `cmake --build build`. Use `Atom::Shared` in `target_link_libraries` to build against the shared SDK.
+Save as `CMakeLists.txt` next to `embed.c`. The example links the Atom runtime into the executable.
 
 ~~~cmake
 cmake_minimum_required(VERSION 3.25)
 project(EmbeddedAtom LANGUAGES C)
+
 find_package(Atom CONFIG REQUIRED)
 
 add_executable(embed embed.c)
 set_target_properties(embed PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+
 target_link_libraries(embed PRIVATE Atom::Static)
+~~~
+
+Replace `/path/to/atom-sdk` with the folder where you installed the SDK.
+
+~~~sh
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/atom-sdk
+cmake --build build
+
+./build/embed
+~~~
+
+~~~text
+21
+Answer: 42
 ~~~
 
 ### Raylib graphical application
 
-Install or build the shared raylib 6.0 library for your OS and architecture. In the raylib source distribution build with `cmake -S . -B build -DBUILD_SHARED_LIBS=ON -DBUILD_EXAMPLES=OFF` and `cmake --build build`. Provide the actual path to the shared library when invoking Atom. A desktop display and compatible raylib graphics backend are needed to open a window. [raylib 6.0 release](https://github.com/raysan5/raylib/releases/tag/6.0)
+Open a window and draw a banner by calling raylib from Atom. You'll need a desktop display and the raylib 6.0 shared library for your system. If you build raylib from source, enable `BUILD_SHARED_LIBS` in CMake.
 
 Save this reusable FFI module as `ray.atom`.
 
@@ -8862,21 +9088,24 @@ export func open_graphics(filename):
         ffi.bind(library, 'IsWindowReady', [], bool)
         ffi.bind(library, 'WindowShouldClose', [], bool)
         ffi.bind(library, 'CloseWindow', [], void)
+
         ffi.bind(library, 'SetTargetFPS', [i32], void)
         ffi.bind(library, 'BeginDrawing', [], void)
         ffi.bind(library, 'EndDrawing', [], void)
         ffi.bind(library, 'ClearBackground', [Color], void)
         ffi.bind(library, 'DrawRectangleRec', [Rectangle, Color], void)
         ffi.bind(library, 'DrawText', [cstring, i32, i32, i32, Color], void)
+
         ffi.bind(library, 'IsKeyPressed', [i32], bool)
         ffi.bind(library, 'CheckCollisionRecs', [Rectangle, Rectangle], bool)
+
         return library
     catch problem:
         ffi.close(library)
         throw problem
 ~~~
 
-Save as `window.atom` next to `ray.atom`. Run `atom run window.atom -- /path/to/libraylib.so`. Pass `--verify-window` after the library path to draw three frames in a hidden window. Pass `--verify` for an ABI smoke check using raylib's rectangle collision function without opening a window.
+Save as `window.atom` next to `ray.atom`. The draw loop paints the background, draws the banner, and writes its label.
 
 ~~~atom
 use './ray.atom' as gfx
@@ -8884,41 +9113,48 @@ use ffi
 use os
 
 ray = gfx.open_graphics(os.args[0])
-try:
-    mode = get(os.args, 1, '')
-    if mode == '--verify':
-        assert(ray.CheckCollisionRecs(gfx.rectangle(0, 0, 5, 5), gfx.rectangle(4, 4, 5, 5)))
-        return
-    if mode == '--verify-window':
-        ray.SetConfigFlags(128) // FLAG_WINDOW_HIDDEN
-    ray.InitWindow(480, 240, 'Atom and raylib')
-    assert(ray.IsWindowReady())
-    try:
-        ray.SetTargetFPS(60)
-        night = gfx.color(19, 30, 46)
-        light = gfx.color(220, 241, 244)
-        banner = gfx.rectangle(32, 74, 416, 6)
-        frames = 0
-        while not ray.WindowShouldClose():
-            ray.BeginDrawing()
-            try:
-                ray.ClearBackground(night)
-                ray.DrawRectangleRec(banner, light)
-                ray.DrawText('Atom and raylib', 32, 35, 28, light)
-            finally:
-                ray.EndDrawing()
-            frames += 1
-            if mode == '--verify-window' and frames == 3:
-                break
-    finally:
-        ray.CloseWindow()
-finally:
+mode = get(os.args, 1, '')
+
+if mode == '--verify':
+    overlaps = ray.CheckCollisionRecs(gfx.rectangle(0, 0, 5, 5), gfx.rectangle(4, 4, 5, 5))
     ffi.close(ray)
+    assert(overlaps)
+    return
+
+if mode == '--verify-window':
+    ray.SetConfigFlags(128) // FLAG_WINDOW_HIDDEN
+
+ray.InitWindow(480, 240, 'Atom and raylib')
+assert(ray.IsWindowReady())
+ray.SetTargetFPS(60)
+
+night = gfx.color(19, 30, 46)
+light = gfx.color(220, 241, 244)
+banner = gfx.rectangle(32, 74, 416, 6)
+
+frames = 0
+
+while not ray.WindowShouldClose():
+    ray.BeginDrawing()
+    ray.ClearBackground(night)
+    ray.DrawRectangleRec(banner, light)
+    ray.DrawText('Atom and raylib', 32, 35, 28, light)
+    ray.EndDrawing()
+
+    frames += 1
+
+    if mode == '--verify-window' and frames == 3:
+        break
+
+ray.CloseWindow()
+ffi.close(ray)
 ~~~
+
+Run `atom run window.atom -- /path/to/libraylib.so`, using your actual library path. You should see a window labeled **Atom and raylib**. Add `--verify` after the library path to check the collision binding without opening a window, or `--verify-window` to draw three hidden frames.
 
 ### Small complete game
 
-Save as `lane-runner.atom` next to `ray.atom`. Run `atom run lane-runner.atom -- /path/to/libraylib.so`. Use the arrow keys to change lanes, collect the falling squares, and press Space to restart after five catches or misses. Escape closes the window. `--verify` after the library path tests the game rules and collision bindings without opening the window. `--verify-window` renders three hidden frames.
+Save as `lane-runner.atom` next to [`ray.atom` from the raylib example](#raylib-graphical-application). The game tracks catches and misses separately. The arrow keys move the player between lanes.
 
 ~~~atom
 use './ray.atom' as gfx
@@ -8938,6 +9174,7 @@ func x_position(lane):
 func hit(ray, state):
     player = gfx.rectangle(x_position(state.lane), 340, 44, 12)
     square = gfx.rectangle(x_position(state.drop), state.y, 24, 24)
+
     return ray.CheckCollisionRecs(player, square)
 
 func next_drop(state):
@@ -8946,6 +9183,7 @@ func next_drop(state):
 
 func advance(ray, state):
     state.y += 4
+
     if hit(ray, state):
         state.score += 1
         next_drop(state)
@@ -8957,28 +9195,35 @@ ray = gfx.open_graphics(os.args[0])
 try:
     mode = get(os.args, 1, '')
     state = reset()
+
     if mode == '--verify':
         state.lane = 0
         state.y = 332
         advance(ray, state)
         assert(state.score == 1 and state.drop == 2)
+
         state.y = 361
         advance(ray, state)
         assert(state.missed == 1)
         return
+
     if mode == '--verify-window':
         ray.SetConfigFlags(128)
+
     ray.InitWindow(384, 400, 'Lane Runner')
     assert(ray.IsWindowReady())
     try:
         ray.SetTargetFPS(60)
+
         background = gfx.color(23, 37, 51)
         player_color = gfx.color(155, 222, 210)
         drop_color = gfx.color(255, 192, 105)
         hud = gfx.color(244, 246, 247)
+
         frames = 0
         while not ray.WindowShouldClose():
             finished = state.score >= 5 or state.missed >= 5
+
             if finished:
                 if ray.IsKeyPressed(space):
                     state = reset()
@@ -8986,6 +9231,7 @@ try:
             else:
                 if ray.IsKeyPressed(lane_left) and state.lane > 0:
                     state.lane -= 1
+
                 if ray.IsKeyPressed(lane_right) and state.lane < 2:
                     state.lane += 1
                 advance(ray, state)
@@ -8996,18 +9242,26 @@ try:
                 ray.DrawRectangleRec(gfx.rectangle(x_position(state.lane), 340, 44, 12), player_color)
                 ray.DrawRectangleRec(gfx.rectangle(x_position(state.drop), state.y, 24, 24), drop_color)
                 ray.DrawText('Caught: {state.score}  Missed: {state.missed}', 14, 372, 18, hud)
+
                 if finished:
                     ray.DrawText('Space to play again', 82, 180, 20, hud)
             finally:
                 ray.EndDrawing()
+
             frames += 1
+
             if mode == '--verify-window' and frames == 3:
                 break
+
     finally:
         ray.CloseWindow()
 finally:
     ffi.close(ray)
 ~~~
+
+Run `atom run lane-runner.atom -- /path/to/libraylib.so` with the path to your raylib library. Catch falling squares with the arrow keys. After five catches or misses, press Space to restart.
+
+Add `--verify` after the library path to check the scoring and collision rules without opening a window. Use `--verify-window` to draw three hidden frames.
 
 ## Appendices
 

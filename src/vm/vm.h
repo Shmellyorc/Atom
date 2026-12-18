@@ -74,6 +74,8 @@ struct AtomVM
     bool (*debug_step)(void *context, Frame *frame);
     void (*debug_error)(void *context, Frame *frame, const AtomDiagnostic *diagnostic);
     void *debug_context;
+    Frame *debug_exception_frames;
+    bool debug_exception_reported;
 };
 
 static inline void *vm_identity(AtomVM *vm)

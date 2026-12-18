@@ -8,7 +8,7 @@
 typedef struct
 {
     uint32_t target;
-    bool cancellation;
+    bool cleanup;
 } FrameHandler;
 
 struct Frame
@@ -45,6 +45,10 @@ vm_execute_bound(AtomVM *vm, const Function *function, size_t argc, const AtomVa
 AtomStatus vm_execute_method(AtomVM *vm, AtomValue target, size_t argc, const AtomValue *args, AtomValue *out);
 AtomStatus vm_native_entry(AtomVM *vm, Frame *frame, AtomNativeEntry entry, bool jit, AtomValue *out);
 AtomStatus vm_accept_error(AtomVM *vm, Frame *frame, AtomStatus status);
+AtomStatus vm_save_exception(AtomVM *vm, AtomValue *out);
+AtomStatus vm_restore_exception(AtomVM *vm, AtomValue value);
+size_t vm_debug_binding_count(const Frame *frame);
+AtomValue vm_debug_binding_value(const Frame *frame, size_t index);
 AtomStatus vm_dispatch(AtomVM *vm, Frame *frame, AtomValue *out);
 AtomStatus vm_run_frame(AtomVM *vm, Frame *frame, AtomValue *out);
 Table *vm_reuse_array_pair(AtomVM *vm, const Frame *frame);

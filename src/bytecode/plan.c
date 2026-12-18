@@ -10,7 +10,7 @@ typedef struct
 typedef struct
 {
     uint16_t *seen, visit;
-    size_t remaining;
+    size_t remaining, cursor_call_remaining;
 } AliasFlow;
 
 static Registers registers(Word word)
@@ -322,44 +322,120 @@ void bytecode_plan_frames(const ProgramData *program, bool analyze_calls)
     }
 }
 
-// Track aliases through the single-entry body. Only a packed receiver and a register copy may use a cursor.
-static bool cursor_body(
-    const Prototype *function, const uint8_t *entries, size_t first, size_t end, unsigned item, bool *aliases)
+typedef enum
 {
-    aliases[item] = true;
-    bool used = false;
+    CURSOR_UNRELATED,
+    CURSOR_RECORD,
+    CURSOR_FIELD
+} CursorAlias;
+
+static bool cursor_call(Word word, const uint8_t *aliases)
+{
+    Op op = op_of(word);
+    unsigned base = b_of(word), dest = a_of(word);
+    if (op == OP_METHOD)
+    {
+        return !aliases[dest] && !aliases[c_of(word)];
+    }
+    // A method call also reads its receiver from the destination register.
+    if (op == OP_CALL_METHOD && aliases[dest])
+    {
+        return false;
+    }
+    for (unsigned slot = base; slot <= base + c_of(word); ++slot)
+    {
+        if (aliases[slot])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The cursor is private to this frame. A callee can reach it only if an operand
+// refers to it or the body has already exposed it through a capture or a store.
+static bool cursor_body(const Prototype *function,
+                        const uint8_t *entries,
+                        size_t first,
+                        size_t end,
+                        unsigned item,
+                        uint8_t *aliases,
+                        bool *calls)
+{
+    aliases[item] = CURSOR_RECORD;
+    bool used = false, field_escapes = false;
     for (size_t pc = first; pc < end; ++pc)
     {
         Word word = function->code[pc];
         Op op = op_of(word);
+        // Call continuations re-enter the same frame. External control-flow edges
+        // and explicit yields are outside this straight-line proof.
+        if (entries[pc] & NATIVE_BRANCH)
+        {
+            return false;
+        }
+        if (op == OP_CALL || op == OP_CALL_METHOD || op == OP_METHOD)
+        {
+            if (field_escapes || !cursor_call(word, aliases))
+            {
+                return false;
+            }
+            *calls = true;
+            aliases[a_of(word)] = CURSOR_UNRELATED;
+            if (op != OP_CALL)
+            {
+                // METHOD writes the receiver and CALL_METHOD can copy it to the callee slot.
+                aliases[b_of(word)] = CURSOR_UNRELATED;
+            }
+            continue;
+        }
+
         Registers use = registers(word);
-        if (entries[pc] || !use.body)
+        if (!use.body)
         {
             return false;
         }
         bool copy = op == OP_MOVE || op == OP_READ;
-        bool receiver = op == OP_GET || op == OP_MEMBER || op == OP_MEMBER_CHAIN || op == OP_MEMBER_TARGET ||
-                        op == OP_TARGET_GET || op == OP_TARGET_SET || op == OP_SET ||
-                        (op >= OP_RECORD_ADD && op <= OP_RECORD_MUL);
+        bool projection = op == OP_GET || op == OP_MEMBER || op == OP_MEMBER_CHAIN || op == OP_MEMBER_TARGET ||
+                          op == OP_TARGET_GET;
+        bool receiver =
+            projection || op == OP_TARGET_SET || op == OP_SET || (op >= OP_RECORD_ADD && op <= OP_RECORD_MUL);
+        bool scalar = op >= OP_ADD && op <= OP_SHR;
         for (unsigned i = 0; i < use.count; ++i)
         {
-            if (!aliases[use.inputs[i]])
+            CursorAlias alias = aliases[use.inputs[i]];
+            bool private_use = i == 0 && (copy || receiver);
+            if (alias == CURSOR_RECORD)
             {
-                continue;
+                if (!private_use)
+                {
+                    return false;
+                }
+                used |= receiver;
             }
-            if (i != 0 || (!copy && !receiver))
-            {
-                return false;
-            }
-            used |= receiver;
+            field_escapes |= alias == CURSOR_FIELD && !private_use && !scalar;
         }
-        aliases[use.output] = copy && aliases[b_of(word)];
+
+        CursorAlias base = aliases[b_of(word)];
+        CursorAlias result = CURSOR_UNRELATED;
+        if (copy)
+        {
+            result = base;
+        }
+        else if (op == OP_TARGET_GET || (projection && base != CURSOR_UNRELATED))
+        {
+            // A nested view has its own header but can expose packed storage.
+            // TARGET_GET can also read a pending view outside the register file.
+            result = CURSOR_FIELD;
+        }
+        aliases[use.output] = result;
     }
-    return used;
+    return used && (!*calls || !field_escapes);
 }
 
 // Follow an alias until it is overwritten or its frame is discarded.
-static bool alias_dead(const Prototype *function, AliasFlow *flow, size_t start, unsigned slot)
+static bool
+alias_dead(const Prototype *function, AliasFlow *flow, size_t *remaining, size_t start, unsigned slot)
 {
     if (flow->visit == UINT16_MAX)
     {
@@ -374,11 +450,11 @@ static bool alias_dead(const Prototype *function, AliasFlow *flow, size_t start,
         size_t pc = pending[--count];
         while (pc < function->length && flow->seen[pc] != visit)
         {
-            if (!flow->remaining)
+            if (!*remaining)
             {
                 return false;
             }
-            --flow->remaining;
+            --*remaining;
             flow->seen[pc] = visit;
             Word word = function->code[pc++];
             Op op = op_of(word);
@@ -453,11 +529,12 @@ static bool alias_dead(const Prototype *function, AliasFlow *flow, size_t start,
     return true;
 }
 
-static bool borrow_loop(const Prototype *function, const uint8_t *entries, AliasFlow *flow, size_t start)
+static bool
+borrow_loop(const Prototype *function, const uint8_t *entries, AliasFlow *flow, size_t start, bool *calls)
 {
     size_t end;
     if (!native_iterator_loop(function, start, &end) || end - start > 128 || entries[start + 1] ||
-        entries[end - 1])
+        (entries[end - 1] & NATIVE_BRANCH))
     {
         return false;
     }
@@ -467,14 +544,17 @@ static bool borrow_loop(const Prototype *function, const uint8_t *entries, Alias
     {
         return false;
     }
-    bool aliases[UINT8_MAX + 1] = { 0 };
-    if (!cursor_body(function, entries, start + 2, end - 1, item, aliases))
+    uint8_t aliases[UINT8_MAX + 1] = { 0 };
+    if (!cursor_body(function, entries, start + 2, end - 1, item, aliases, calls))
     {
         return false;
     }
+    // The new proof must not exhaust the search budget for existing reuse plans.
+    size_t *remaining = *calls ? &flow->cursor_call_remaining : &flow->remaining;
     for (unsigned slot = 0; slot < function->registers; ++slot)
     {
-        if (aliases[slot] && !alias_dead(function, flow, start, slot))
+        bool live_view = aliases[slot] == CURSOR_RECORD || (*calls && aliases[slot] == CURSOR_FIELD);
+        if (live_view && !alias_dead(function, flow, remaining, start, slot))
         {
             return false;
         }
@@ -519,7 +599,7 @@ static bool reusable_result(const Prototype *function, const uint8_t *entries, A
     }
     for (unsigned i = 0; i < function->registers; ++i)
     {
-        if (aliases[i] && !alias_dead(function, flow, pc, i))
+        if (aliases[i] && !alias_dead(function, flow, &flow->remaining, pc, i))
         {
             return false;
         }
@@ -674,7 +754,7 @@ reusable_array_pair(const Prototype *function, const uint8_t *entries, AliasFlow
     }
     for (unsigned i = 0; i < function->registers; ++i)
     {
-        if (aliases[i] && !alias_dead(function, flow, pc, i))
+        if (aliases[i] && !alias_dead(function, flow, &flow->remaining, pc, i))
         {
             return false;
         }
@@ -848,7 +928,9 @@ void bytecode_plan(Prototype *function)
     }
     uint8_t *entries = loops || record_results || array_results ? native_entry_points(function) : NULL;
     size_t seen_size = function->length * sizeof(uint16_t);
-    AliasFlow flow = { .seen = entries ? mem_atomic(seen_size) : NULL, .remaining = function->length * 8 };
+    AliasFlow flow = { .seen = entries ? mem_atomic(seen_size) : NULL,
+                       .remaining = function->length * 8,
+                       .cursor_call_remaining = function->length * 8 };
     if (flow.seen)
     {
         memset(flow.seen, 0, seen_size);
@@ -858,21 +940,24 @@ void bytecode_plan(Prototype *function)
     {
         packed_iterator_slots(function, entries, packed_iterators);
     }
-    bool useful = false, borrow = false, reuse = false;
+    bool useful = false, borrow = false, borrow_across_calls = false, reuse = false;
     for (size_t pc = 0; pc < function->length; ++pc)
     {
         Op op = op_of(function->code[pc]);
         uint8_t flags = 0;
+        bool loop_calls = false;
         if (op == OP_DICT && small_dictionary(function, pc))
         {
             flags = PLAN_SMALL_DICT;
         }
-        else if (loops && flow.seen && flow.remaining && (op == OP_NEXT || op == OP_NEXT_VALUE) &&
+        else if (loops && flow.seen && (flow.remaining || flow.cursor_call_remaining) &&
+                 (op == OP_NEXT || op == OP_NEXT_VALUE) &&
                  (!array_results || packed_iterators[b_of(function->code[pc])]) &&
-                 borrow_loop(function, entries, &flow, pc))
+                 borrow_loop(function, entries, &flow, pc, &loop_calls))
         {
             flags = PLAN_BORROW_RECORD;
-            borrow = true;
+            borrow |= !loop_calls;
+            borrow_across_calls |= loop_calls;
         }
         plan[pc] = flags;
         useful |= flags != 0;
@@ -891,6 +976,7 @@ void bytecode_plan(Prototype *function)
             }
         }
     }
+    bool result_reuse = reuse;
     // The reuse plans share a frame slot. Keep each function on a single storage layout.
     if (array_results && !borrow && !reuse && flow.seen)
     {
@@ -899,8 +985,17 @@ void bytecode_plan(Prototype *function)
             if (op_of(function->code[pc]) == OP_CALL && reusable_array_pair(function, entries, &flow, pc))
             {
                 plan[pc] |= PLAN_REUSE_ARRAY_PAIR;
+                result_reuse = true;
                 useful = true;
             }
+        }
+    }
+    // Preserve established result reuse when only call-containing loops could borrow.
+    if (borrow_across_calls && result_reuse)
+    {
+        for (size_t pc = 0; pc < function->length; ++pc)
+        {
+            plan[pc] &= ~PLAN_BORROW_RECORD;
         }
     }
     mem_free(flow.seen);

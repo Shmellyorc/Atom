@@ -210,6 +210,37 @@ try:
 finally:
     ffi.free(callback)
 
+func update_via_callback(records, invoke, callback):
+    for item in records:
+        item.value += invoke(callback, item.value * 1)
+
+func save_via_callback(records, invoke, callback, shared):
+    for item in records:
+        shared.current = item
+        invoke(callback, 0)
+
+cursor_records = create(pair, 3)
+for index, item in cursor_records:
+    item.value = index + 1
+cursor_shared = {current = null}
+cursor_saved = []
+func record_callback(value):
+    if value == 0:
+        add(cursor_saved, cursor_shared.current)
+    return value * 2
+cursor_callback = ffi.callback(record_callback, [i64], i64)
+try:
+    empty_records = create(pair, 0)
+    for warmup in 0..12:
+        update_via_callback(empty_records, library.invoke, cursor_callback)
+        save_via_callback(empty_records, library.invoke, cursor_callback, cursor_shared)
+    update_via_callback(cursor_records, library.invoke, cursor_callback)
+    save_via_callback(cursor_records, library.invoke, cursor_callback, cursor_shared)
+    assert(count(cursor_saved) == 3 and cursor_saved[0] != cursor_saved[1])
+    assert(cursor_saved[0].value == 3 and cursor_saved[1].value == 6 and cursor_saved[2].value == 9)
+finally:
+    ffi.free(cursor_callback)
+
 try:
     formatter = ffi.bind(library, 'format_numbers', [ptr, u64, cstring, i32, f64], i32, 3)
     dest = create(u8, 64)

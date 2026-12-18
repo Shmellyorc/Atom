@@ -62,8 +62,50 @@ func owned_resize(records):
         total += item.position.x
     return total
 
+func borrowed_call(records, transform):
+    for item in records:
+        item.position.y += transform(item.position.x * 1)
+
+func borrowed_method(records, operations):
+    for item in records:
+        item.position.y += operations.transform(item.position.x * 1)
+
+func borrowed_mutation(records, shrink):
+    total = 0
+    for item in records:
+        total += item.position.x
+        shrink(0)
+    return total
+
+func owned_derived_argument(records, observe):
+    for item in records:
+        observe(item.position)
+
+func owned_shared_call(records, shared, observe):
+    for item in records:
+        shared.current = item
+        observe(0)
+
+func owned_derived_store(records, shared, observe):
+    for item in records:
+        shared.current = item.position
+        observe(0)
+
+func owned_captured_call(records, seen):
+    func observe(dummy):
+        add(seen, item)
+    for item in records:
+        observe(0)
+
 func cursor_pair(value):
     return [value, value + 1]
+
+func array_pair_with_record_calls(items):
+    total = 0
+    for item in items:
+        pair = cursor_pair(item.position.x + 0)
+        total += pair[0] + pair[1]
+    return total
 
 func array_pair_path():
     items = []
@@ -92,6 +134,7 @@ func mixed_pair_path(choose_packed, packed):
 layout = { position = { x = f64, y = f64 } }
 records = create(layout, 3)
 borrowed_update(records)
+assert(array_pair_with_record_calls(records) == 69)
 assert(array_pair_path() == 20 and mixed_pair_path(false, records) == 20)
 assert(mixed_pair_path(true, records) == 49)
 assert(borrowed_total(records) == 96 and borrowed_total(records[1..3]) == 66)
@@ -132,5 +175,73 @@ try:
     assert(false)
 catch error:
     assert(error == 'packed view was invalidated by removal')
+
+call_records = create(layout, 3)
+borrowed_update(call_records)
+// Let MIR reach its call threshold before the nonempty assertions.
+empty_records = create(layout, 0)
+for warmup in 0..12:
+    borrowed_call(empty_records, null)
+    borrowed_method(empty_records, null)
+    assert(borrowed_mutation(empty_records, null) == 0)
+    owned_derived_argument(empty_records, null)
+    owned_shared_call(empty_records, null, null)
+    owned_derived_store(empty_records, null, null)
+    owned_captured_call(empty_records, null)
+
+func double_after_collection(value):
+    runtime.collect()
+    return value * 2
+func transform(self, value):
+    return value * self.factor
+borrowed_call(call_records, double_after_collection)
+borrowed_method(call_records, {transform = transform, factor = 3})
+assert(call_records[0].position.y == 70 and call_records[2].position.y == 82)
+
+func pause(value):
+    yield value
+    return value
+job = create(coroutine, borrowed_call, call_records, pause)
+assert(task.resume(job) == 10 and task.resume(job) == 11 and task.resume(job) == 12)
+assert(task.resume(job) == null)
+assert(call_records[0].position.y == 80 and call_records[2].position.y == 94)
+
+func fail_call(value):
+    throw 'cursor callback failed'
+try:
+    borrowed_call(call_records, fail_call)
+    assert(false)
+catch error:
+    assert(error == 'cursor callback failed' and call_records[0].position.y == 80)
+
+call_seen = []
+shared = {current = null}
+func remember_shared(dummy):
+    if dummy == 0:
+        add(call_seen, shared.current)
+owned_shared_call(call_records, shared, remember_shared)
+owned_captured_call(call_records, call_seen)
+owned_derived_store(call_records, shared, remember_shared)
+func remember_child(child):
+    add(call_seen, child)
+owned_derived_argument(call_records, remember_child)
+runtime.collect()
+assert(count(call_seen) == 12)
+for base in [0, 3]:
+    assert(call_seen[base] != call_seen[base + 1])
+    assert(call_seen[base].position.x == 10 and call_seen[base + 1].position.x == 11)
+for base in [6, 9]:
+    assert(call_seen[base] != call_seen[base + 1])
+    assert(call_seen[base].x == 10 and call_seen[base + 1].x == 11)
+
+func shrink_first(index):
+    remove(call_records, index)
+invalidated = call_records[0..3]
+try:
+    borrowed_mutation(invalidated, shrink_first)
+    assert(false)
+catch error:
+    assert(error == 'packed view was invalidated by removal')
+assert(borrowed_mutation(call_records, shrink_first) == 11 and count(call_records) == 1)
 
 print('packed cursor and ownership checks passed')

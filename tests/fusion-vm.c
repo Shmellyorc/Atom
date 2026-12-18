@@ -146,7 +146,8 @@ static void verify_cursor_plan(const ProgramData *program)
     for (size_t i = 0; i < program->count; ++i)
     {
         const Prototype *function = program->functions[i];
-        bool array_path = !strcmp(function->name, "array_pair_path");
+        bool array_path = !strcmp(function->name, "array_pair_path") ||
+                          !strcmp(function->name, "array_pair_with_record_calls");
         bool mixed_path = !strcmp(function->name, "mixed_pair_path");
         if (array_path || mixed_path)
         {
@@ -177,7 +178,7 @@ static void verify_cursor_plan(const ProgramData *program)
         assert(planned == borrowed);
         ++checked;
     }
-    assert(checked == 12);
+    assert(checked == 20);
 }
 
 static void verify_frame_plans(const ProgramData *program)

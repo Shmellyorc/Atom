@@ -181,3 +181,71 @@ Atom and Go report cumulative managed bytes per warmed invocation. Lua and LuaJI
 ## Verification
 
 The Linux release build, GCC ASan and UBSan with leak detection, and the installed SDK built with the pinned toolchain passed the full conformance suite. The size-64 expanded workload matrix also passed under the sanitizers. The primary run checked 26,370 cold and warmed workload samples across 237 case and size combinations. The second seed checked 158 case and size combinations. The formatting check used ClangFormat 22.1.8. Hosted conformance covers Linux, Windows, and macOS on x86-64 and ARM64. [Build and conformance workflow](https://github.com/Shmellyorc/Atom/actions/workflows/ci.yml)
+
+## Local GCC profile-guided optimization
+
+The December 5, 2026 experiment used GCC 16.2.0 on the Ryzen 7 1700X workstation. It profiled the CLI and static runtime, including the runtime linked into generated AOT applications. The AOT application C used the usual C17 compilation flags. Training covered the language, configuration, calculator, file, coroutine, parallel, and packed particle examples, plus inventory, event dispatch, binary processing, JSON, worker, and FFI workloads. The benchmark gate used seeds 37 and 61. Additional holdouts covered pathfinding, text processing, graphs, and collection algorithms.
+
+| Measurement | Profile-use change |
+| --- | ---: |
+| Permanent CLI gate, geometric mean | −6.9% |
+| VM indirect calls, longer paired retest | +9.9% |
+| Extra holdouts, VM / JIT / AOT geometric means | −0.8% / −2.2% / −4.3% |
+| CLI startup / AOT application build | −2.8% / −9.1% |
+| Generated application startup on the two test cores | 4.09 → 4.15 ms / 10.24 → 9.61 ms |
+| CLI executable size | 12,851,880 → 12,844,776 bytes |
+| Generated AOT executable size | 8,723,960 → 8,748,752 bytes |
+
+The baseline rebuild took 3.88 s. The instrumented rebuild, training, and profile-use rebuild took 4.32 s, 55.33 s, and 3.85 s respectively. The profile-use build consumed 96 profile files with missing and mismatched profiles treated as errors. Local SDK conformance and VM, JIT, and AOT smoke checks against the glibc 2.41 build passed. GCC reported possible uninitialized uses in the profile-use JSON build.
+
+To reproduce the experiment, instrument `atom_cli` and `atom_static` with `-fprofile-generate=<directory>` and `-fprofile-update=atomic`, and link the CLI tools with `-fprofile-generate=<directory>`. Link the training AOT artifacts with `-lgcov` so the instrumented runtime can write its counters. Rebuild in the same object directory with `-fprofile-use=<directory>`, `-fprofile-partial-training`, `-Werror=missing-profile`, and `-Werror=coverage-mismatch`, then compare the installed SDKs with the permanent CLI gate. The repeated indirect-call slowdown keeps PGO a local, opt-in experiment. [CLI gate](../benchmarks/README.md)
+
+## MIR literal reads and native follow-up
+
+MIR and AOT use the same bytecode analysis to recognize an immediate, in-bounds read of an array literal built from constants and unchanged local registers. MIR polls at the original reserve and append instructions, keeps the original instruction positions for accounting, and uses ordinary array construction under either heap limit. The local embedding probe checked 843 matching results against `80649a7`, including every instruction-limit boundary in the probe, diagnostic line and column, callback interruption with and without accounting, aliasing, and per-VM and process-wide heap limits.
+
+In 15 randomized pairs on each of two physical cores with GCC 16.2.0, the 200,000-call MIR literal probe took 74% less time and managed allocations fell from 28.8 MB to 6.2 kB. The permanent suite's workload modules had zero eligible immediate reads across their 21 array reserve sites.
+
+The permanent application suite tested entities, inventory, tiles, pathfinding, and event dispatch at size 4096 with seeds 37 and 61. Across their warmed medians, the candidate's geometric mean change was +0.2% in the VM, +1.3% in MIR, and −1.4% in AOT. All checksums matched.
+
+The full paired CLI gate changed by −0.3% overall. VM scalar FFI took 4.5% longer in its extended retest and 5.1% longer in a targeted retest on two additional cores. Hardware-counter runs showed a 5.0–7.1% increase in cycles with effectively identical retired instruction counts. A diagnostic GNU linker build placed JIT code in separate output sections and gave the hot VM and FFI functions identical offsets in the two executables. In this control, the timing difference moved to between −1.5% and −0.9%. The result points to native code placement, and the normal build's repeated slowdown keeps the candidate local.
+
+### Packed collections
+
+Replacing pathfinding's dynamic queue entries with a fixed packed i64 queue in a source control reduced allocation by 60% and AOT time by 27–29%. At the same size, disassembly shows that the temporary array in `visit` is passed to `add` and read back in `distance`. The existing packed-record alias analysis treats call operands as escaping. Automatic flattening needs to establish the builtin and callee identities, follow ownership of the containing collection across calls, and check for observable identity, mutation, and aliases. That gives a path for optimizing local collections that share these properties.
+
+A separate runtime experiment gave exact i64 indices and values a direct packed-scalar load and store. On the permanent size-4096 workloads it reduced elapsed time for `packed_i64` by 5–8% across VM and MIR. It changed the already-packed queue's JIT time by about +0.2% and −1.2% on the two seed and core combinations. The JIT f64 controls slowed by 3.6–5.5%. This path remains an experiment.
+
+An AOT experiment relaxed the static eligibility rule for using the existing dense-read guard. The resulting executable ran pathfinding 4.9–6.4% faster in 11 randomized pairs per seed and slowed inventory by 5.1% on both cores. Tiles, entities, and packed records stayed within 1.1%. The mixed results keep this experiment local. Using the previously built Go 1.27.4 suite executable in these runs, the current size-4096 AOT pathfinding case took 68–72 times as long as Go and the tiles case took about 15 times as long.
+
+### Function calls
+
+The fixed-call experiment lets MIR pass decoded callee and destination register addresses to the existing AOT call helper. It still prepares frames, checks the arguments, and supports normal runtime dispatch. Across two seeds and cores, paired size-4096 runs reduced JIT execution time by 4–6% for direct calls, 5–7% for indirect calls, and 3–4% for pathfinding. Tiles and inventory changed by around 1% or less. The experiment also matched the 843-result embedding check and remains local.
+
+The earlier source control that substituted three simple leaf calls ran 85% faster in MIR. Those leaf regions cover almost all fixed calls in the direct-call workload. The same eligibility rules cover none of the fixed calls observed in pathfinding, where the main callees do more work and can call builtins. The frame-safety analysis can help identify a wider set of specialization candidates. A guarded implementation still needs arity, target identity and stack checks, original polling, and the callee's diagnostic context. These measurements are from one workstation.
+
+## Isolated MIR fixed calls
+
+The fixed-call follow-up starts from `80649a7`. MIR passes predecoded register addresses and arity to the existing AOT helper for ordinary calls. Method dispatch and FFI record reuse use their established paths. The helper still enters ordinary frames and reports errors at the original bytecode position. The Release and ASan/UBSan suites passed with GCC 16.2.0. A warmed call site switched among script and native targets, defaults, and rest arguments, then checked an arity error. VM, MIR, and AOT each counted 95,928 instructions in that fixture.
+
+The permanent paired gate ran 1.3% faster overall. MIR direct and indirect calls ran 4.5% and 3.9% faster, respectively. In the five application workloads at size 4096, the warmed MIR geometric mean was 0.8% faster across seeds 37 and 61. Pathfinding was 0.7% slower on one seed and 1.4% faster on the other. VM scalar FFI slowed by 12.0% on the longer gate retest, so the fixed-call implementation remains in a local experimental branch.
+
+A separate MIR prototype reused the native entry-point analysis to prove that recent producers had set the argument slots for a fixed call. It skipped repeated argument checks and still used normal frame setup, callee validation, and source locations. Compared with the fixed-call branch in paired tests, it reduced direct and indirect call time by about 2% and recursion time by 6–8%. Pathfinding gained up to 1.3%. Inventory slowed by 0.4% and 2.8%, and default/variadic argument timings varied by seed. This prototype remains local.
+
+### Temporary collection analysis
+
+A local census of the permanent benchmark bytecode found small array literals passed into calls in both tiles and pathfinding. The returned pair in `make_pair` is a narrower opportunity because the observed caller consumes only the two constant-indexed elements. The existing packed-record alias analysis already follows register copies and tracks escape points. Extending it across a known call would require proving the callee identity, the uses of the returned value, and the absence of observable aliases. The existing literal-read checks supply the evaluation-order and budget constraints for any such specialization.
+
+A paired source control returned the scalar sum from the callee and kept the ordinary call boundary. At size 4096, allocations fell from about 459 kB to under 0.3 kB per invocation and elapsed time fell 79–82% across VM, MIR, and AOT on both seeds. The control moves arithmetic into the callee, so a compiler implementation would still need to preserve the original instruction accounts and diagnostic locations.
+
+## Automatic reuse of returned scalar pairs
+
+The returned-pair experiment starts from `80649a7`. The compiler reuses the existing bytecode entry-point and alias analysis to prove that a call result is consumed through constant indices 0 and 1 and that its aliases die before the next reuse. The runtime verifies the actual callee and i64 operands. The producer proof admits a straight-line two-element array with scalar values. It runs its ordinary frame, array appends, and return. The caller reuses a Table with atomic scalar backing storage. Dynamic targets outside the proof, escaping results, coroutine execution, and either heap limit use ordinary array construction.
+
+In 15 randomized pairs on each of two physical cores, at size 4096 and seeds 37 and 61, the prototype reduced warm time by 62–63% in the VM, about 65% in MIR, and 69% in AOT. Managed allocation fell from about 459 kB to 0.44–0.45 kB per invocation. The permanent expanded matrix at size 4096 measured 59–60%, 59–62%, and 63–66% less time respectively. MIR at size 64 varied by seed. In a separate paired run against the existing Go 1.27.4 executable, Atom AOT time for this workload fell from 389–403 times Go's to 132–144 times Go's.
+
+Release and ASan/UBSan conformance passed with GCC 16.2.0. The embedding probe matched 866 observations in each execution mode for results, instruction counts, diagnostic locations, and heap behavior. Both builds performed all 240 pair allocations when a process limit was installed before or after bytecode planning, or when a per-VM budget was configured. The unmetered candidate reused those pairs. The baseline and candidate also emitted byte-identical AOT C for this probe.
+
+The CLI gate changed by +0.1% overall. The longer retest measured +9.1% for VM scalar FFI, +5.6% for VM coroutine switching, and +8.3% for MIR entities. The candidate stays local. In the improved AOT returned-pair case, sampled user-space cycles included 19.4% in the VM dispatcher and 17.1% in frame setup. These costs remain after the repeated allocation has gone.
+
+The standalone collector report, experimental patches, and verified portability limits are recorded upstream. [BDWGC issue #1019](https://github.com/bdwgc/bdwgc/issues/1019)

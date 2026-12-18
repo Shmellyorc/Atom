@@ -20,5 +20,12 @@ function! AtomIndent() abort
     let block = text =~# '^\s*\%(\%(export\s\+\)\?func\|if\|elif\|else\|while\|for\|try\|catch\|finally\)\>.*:\s*$'
     let opens = text =~# '[[{(]\s*$'
     let closes = getline(v:lnum) =~# '^\s*[]})]'
-    return max([0, width + (closes && !opens ? -shiftwidth() : !closes && (block || opens) ? shiftwidth() : 0)])
+
+    if closes && !opens
+        return max([0, width - shiftwidth()])
+    endif
+    if !closes && (block || opens)
+        return width + shiftwidth()
+    endif
+    return width
 endfunction

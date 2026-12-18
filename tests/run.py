@@ -83,6 +83,51 @@ def native_bindings(atom, work, env, jit):
             assert all(f"at {frame} (" in error for frame in frames), error
 
 
+def finally_diagnostics(atom, work, env, jit):
+    source = TESTS / "finally-diagnostics.atom"
+    imported = TESTS / "fixtures" / "finally-module.atom"
+    standalone = TESTS / "finally-origin.atom"
+    cases = (
+        (standalone, (), "cleanup", "assertion failed", (("<module>", standalone, "2:11"),)),
+        (source, ("nested",), "handled during cleanup\nouter cleanup", "division by zero",
+         (("fail", source, "4:7"), ("nested", source, "9:17"), ("<module>", source, "20:11"))),
+        (source, ("import",), "import cleanup", "thrown: throw site",
+         (("fail", imported, "3:5"), ("<module>", imported, "5:5"), ("<module>", source, "23:9"))),
+        (source, ("rethrow",), "rethrow cleanup", "thrown: first", (("<module>", source, "31:13"),)),
+        (source, ("replacement",), "replacement cleanup", "thrown: cleanup failed",
+         (("<module>", source, "39:13"),)),
+        (source, ("normal",), "normal body\nnormal cleanup\nvalue cleanup\nerror cleanup\nrecovered", "", ()),
+        (source, ("coroutine",), "paused", "thrown: before suspension",
+         (("suspend_cleanup", source, "80:13"),)),
+        (source, ("coroutine-caught",), "paused\ncaught outside", "", ()),
+        (source, ("pending",), "inner cleanup", "thrown: original", (("<module>", source, "95:9"),)),
+        (source, ("cleanup-runtime",), "", "assertion failed", (("<module>", source, "108:15"),)),
+    )
+    for program in (standalone, source):
+        native = work / f"{program.stem}-native{EXE}"
+        bytecode = work / f"{program.stem}.atomb"
+        command(atom, "build", program, "-o", native, env=env)
+        command(atom, "compile", program, "-o", bytecode, env=env)
+        runtimes = [(atom, "run", program, "--vm", "--"), (atom, "run", bytecode, "--vm", "--"), (native,)]
+        if jit:
+            runtimes.append((atom, "run", program, "--jit", "--"))
+        for case_program, args, output, message, frames in cases:
+            if case_program != program:
+                continue
+            for runtime in runtimes:
+                actual, error = command(*runtime, *args, env=env, expected=bool(message))
+                assert actual == output, (runtime, args, actual, error)
+                if frames:
+                    _, path, position = frames[0]
+                    lines = error.replace("\\", "/").splitlines()
+                    assert lines[0] == f"{path.as_posix()}:{position}: error: {message}", (runtime, args, error)
+                    trace = [line.strip() for line in lines[1:] if line.startswith("  at ")]
+                    assert trace == [f"at {name} ({path.as_posix()}:{pos})" for name, path, pos in frames], error
+                else:
+                    assert not error, (runtime, args, error)
+    print("Finally exception diagnostics, cleanup, and recovery passed.", flush=True)
+
+
 def build_control(atom, work, env, package, resource):
     driver = work / f"build-control{EXE}"
     command(env["ATOM_CC"], "-std=c17", str(TESTS / "build-control.c"), "-o", driver, env=env)
@@ -331,6 +376,7 @@ def main():
                           encoding="ascii")
         command(atom, "run", target, "--vm", env=env)
     jit = LINUX and not options.no_jit
+    finally_diagnostics(atom, work, env, jit)
     dispatch_source = TESTS / "dispatch-guarantees.atom"
     wide_instruction_counts = set()
     for mode in (("vm", "jit", "aot") if jit else ("vm", "aot")):

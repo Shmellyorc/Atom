@@ -84,7 +84,162 @@ def debug_wide(executable, fixture, directory):
         assert d.process.wait(timeout=10) == 0
 
 
+def debug_finally(executable):
+    tests = Path(__file__).resolve().parents[1]
+    source = tests / "finally-diagnostics.atom"
+    imported = tests / "fixtures" / "finally-module.atom"
+    cases = (
+        ("nested", "division by zero", (
+            ("fail", source, 4, 7), ("nested", source, 9, 17), ("<module>", source, 20, 11))),
+        ("import", "thrown: throw site", (
+            ("fail", imported, 3, 5), ("<module>", imported, 5, 5), ("<module>", source, 23, 9))),
+        ("replacement", "thrown: cleanup failed", (("<module>", source, 39, 13),)),
+        ("normal", "", ()),
+        ("coroutine", "thrown: before suspension", (("suspend_cleanup", source, 80, 13),)),
+        ("coroutine-caught", "", ()),
+    )
+    for case, message, frames in cases:
+        with Debugger(executable) as d:
+            d.request("initialize")
+            d.request("launch", program=str(source), args=[case])
+            d.event("initialized")
+            d.request("setExceptionBreakpoints", filters=["uncaught"])
+            if case == "nested":
+                d.request("setBreakpoints", source={"path": str(source)}, breakpoints=[{"line": 14}])
+            d.request("configurationDone")
+            if case == "nested":
+                assert d.event("stopped")["reason"] == "breakpoint"
+                d.request("continue")
+            if message:
+                stopped = d.event("stopped")
+                assert stopped["reason"] == "exception" and stopped["text"] == message, stopped
+                info = d.request("exceptionInfo")
+                trace = info["details"]["stackTrace"].replace("\\", "/").splitlines()
+                assert info["description"] == message
+                assert trace == [f"  at {name} ({path.as_posix()}:{line}:{column})"
+                                 for name, path, line, column in frames], info
+                stack = d.request("stackTrace")["stackFrames"]
+                assert [(f["name"], Path(f["source"]["path"]), f["line"], f["column"]) for f in stack] == list(frames)
+                if case == "import":
+                    scopes = d.request("scopes", frameId=1)["scopes"]
+                    bindings = d.request("variables",
+                                         variablesReference=scopes[0]["variablesReference"])["variables"]
+                    assert any(item["name"] == "marker" and "throw site" in item["value"] for item in bindings)
+                    assert "throw site" in d.request("evaluate", expression="marker", frameId=1)["result"]
+                d.request("continue")
+            assert d.event("exited")["exitCode"] == bool(message)
+            d.event("terminated")
+            assert d.process.wait(timeout=10) == 0
+
+
+def start_uncaught(d, source):
+    d.request("initialize")
+    d.request("launch", program=str(source))
+    d.event("initialized")
+    d.request("setExceptionBreakpoints", filters=["uncaught"])
+    d.request("configurationDone")
+
+
+def debug_snapshot_bindings(executable, directory):
+    source = directory / "snapshot-bindings.atom"
+    source.write_text("func enclosure():\n"
+                      "    state = {value = 1}\n"
+                      "    func fail():\n"
+                      "        scalar = 10\n"
+                      "        original = state\n"
+                      "        try:\n"
+                      "            throw 'pending'\n"
+                      "        finally:\n"
+                      "            original.value = 2\n"
+                      "            state = {value = 3}\n"
+                      "            scalar = 99\n"
+                      "    fail()\n"
+                      "enclosure()\n")
+    with Debugger(executable) as d:
+        start_uncaught(d, source)
+        assert d.event("stopped")["reason"] == "exception"
+        for frame_id, expression, expected in (
+            (1, "scalar", "10"), (1, "state.value", "2"), (1, "original.value", "2"), (2, "state.value", "2"),
+        ):
+            assert d.request("evaluate", frameId=frame_id, expression=expression)["result"] == expected
+        captures = d.request("scopes", frameId=1)["scopes"][1]
+        values = d.request("variables", variablesReference=captures["variablesReference"])["variables"]
+        state = next(item for item in values if item["name"] == "state")
+        children = d.request("variables", variablesReference=state["variablesReference"])["variables"]
+        assert [(item["name"], item["value"]) for item in children] == [("value", "2")]
+        d.request("continue")
+        assert d.event("exited")["exitCode"] == 1
+
+
+def debug_snapshot_limit(executable, directory):
+    source = directory / "deep-snapshot.atom"
+    parameters = ", ".join(f"p{i} = {i}" for i in range(300))
+    locals_ = "".join(f"        v{i} = {i}\n" for i in range(1500))
+    source.write_text("func entry():\n"
+                      "    token = 77\n"
+                      f"    func dive(n, {parameters}):\n"
+                      + locals_
+                      + "        if n > 0:\n"
+                        "            return dive(n - 1)\n"
+                        "        assert(token == 77)\n"
+                        "        throw 'deep'\n"
+                        "    dive(72)\n"
+                        "try:\n"
+                        "    entry()\n"
+                        "finally:\n"
+                        "    print('cleanup')\n")
+    with Debugger(executable) as d:
+        start_uncaught(d, source)
+        assert d.event("stopped")["reason"] == "exception"
+        tail = d.request("stackTrace", startFrame=72, levels=3)
+        assert tail["totalFrames"] == 75
+        assert [frame["name"] for frame in tail["stackFrames"]] == ["dive", "entry", "<module>"]
+        assert len(d.request("exceptionInfo")["details"]["stackTrace"].splitlines()) == 75
+        for expression, expected in (("p299", "299"), ("v1499", "1499"), ("token", "77")):
+            assert d.request("evaluate", frameId=1, expression=expression)["result"] == expected
+        oldest_call = tail["stackFrames"][0]["id"]
+        d.request("evaluate", frameId=oldest_call, expression="v1499", error="binding unavailable")
+        scope = d.request("scopes", frameId=oldest_call)["scopes"][0]
+        assert not d.request("variables", variablesReference=scope["variablesReference"])["variables"]
+        d.request("continue")
+        assert d.event("exited")["exitCode"] == 1
+
+
+def debug_snapshot_retention(executable, directory):
+    source = directory / "snapshot-retention.atom"
+    locals_ = "".join(f"    v{i} = {i}\n" for i in range(255))
+    source.write_text("use runtime\n"
+                      "func fail():\n"
+                      "    throw 'temporary'\n"
+                      "func repeat():\n"
+                      + locals_
+                      + "    for i in 0..5000:\n"
+                        "        try:\n"
+                        "            fail()\n"
+                        "        finally:\n"
+                        "            if i == 50 or i == 4999:\n"
+                        "                runtime.collect()\n"
+                        "                stats = runtime.memory()\n"
+                        "                print(stats.heap - stats.free)\n"
+                        "            continue\n"
+                        "repeat()\n")
+    with Debugger(executable) as d:
+        start_uncaught(d, source)
+        assert d.event("exited")["exitCode"] == 0
+        d.event("terminated")
+        output = "".join(message["body"]["output"] for message in d.messages
+                         if message.get("event") == "output" and message["body"]["category"] == "stdout")
+        first, last = map(int, output.splitlines())
+        assert last - first < 8 * 1024 * 1024, (first, last)
+
+
 if __name__ == "__main__":
+    executable = Path(sys.argv[1]).resolve()
     with TemporaryDirectory(prefix="atom-debug-") as root:
-        debug_wide(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(root))
-    print("DAP source mapping, wide variables, watches, imports, recursion, coroutines, FFI, and errors passed.")
+        directory = Path(root)
+        debug_wide(executable, Path(sys.argv[2]).resolve(), directory)
+        debug_snapshot_bindings(executable, directory)
+        debug_snapshot_limit(executable, directory)
+        debug_snapshot_retention(executable, directory)
+    debug_finally(executable)
+    print("DAP source mapping, wide variables, watches, imports, coroutines, FFI, and exception snapshots passed.")

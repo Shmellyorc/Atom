@@ -328,7 +328,8 @@ static void variables(Debugger *d, yyjson_val *args, yyjson_mut_doc *doc, yyjson
         return;
     }
     const Prototype *proto = frame->function->prototype;
-    for (size_t i = 0; count && i < proto->debug_binding_count; ++i)
+    size_t bindings = vm_debug_binding_count(frame);
+    for (size_t i = 0; count && i < bindings; ++i)
     {
         DebugBinding binding = proto->debug_bindings[i];
         if ((binding.kind == DEBUG_CAPTURE) != captures)
@@ -340,7 +341,7 @@ static void variables(Debugger *d, yyjson_val *args, yyjson_mut_doc *doc, yyjson
             --skip;
             continue;
         }
-        variable(d, doc, items, binding.name, strlen(binding.name), debug_binding_value(frame, binding));
+        variable(d, doc, items, binding.name, strlen(binding.name), vm_debug_binding_value(frame, i));
         --count;
     }
 }
